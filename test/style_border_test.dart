@@ -166,4 +166,42 @@ void main() {
       expect(out, contains('╭'));
     });
   });
+
+  group('border foreground per background and profile', () {
+    const adaptive = AdaptiveColor(
+      light: RgbColor(1, 1, 1),
+      dark: RgbColor(2, 2, 2),
+    );
+    const complete = CompleteColor(ansi256: 99, ansi: 5);
+    const base = Style(
+      border: Border.normal,
+      borderForeground: RgbColor(3, 3, 3),
+      profile: ColorProfile.trueColor,
+    );
+    setUp(() {
+      final dark = Style.hasDarkBackground;
+      addTearDown(() => Style.hasDarkBackground = dark);
+    });
+    String open(Style style) => style.render('x').split('+').first;
+
+    test('adaptive follows the background', () {
+      final style = base.withAdaptiveBorderForeground(adaptive);
+      Style.hasDarkBackground = true;
+      expect(open(style), '\x1b[38;2;2;2;2m');
+      Style.hasDarkBackground = false;
+      expect(open(style), '\x1b[38;2;1;1;1m');
+      expect(open(const Style().inherit(style).withBorder(Border.normal)),
+          '\x1b[38;2;1;1;1m');
+    });
+
+    test('complete follows the profile and falls back for a missing one', () {
+      final style = base.withBorderForegroundComplete(complete);
+      expect(open(style), '\x1b[38;2;3;3;3m');
+      expect(open(style.withProfile(ColorProfile.ansi256)), '\x1b[38;5;99m');
+      expect(open(style.withProfile(ColorProfile.ansi)), '\x1b[35m');
+      expect(open(style.withProfile(ColorProfile.noColor)), '');
+      expect(open(style.withHeight(null).withProfile(ColorProfile.ansi)),
+          '\x1b[35m');
+    });
+  });
 }

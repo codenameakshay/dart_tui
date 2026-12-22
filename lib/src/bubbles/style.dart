@@ -68,6 +68,8 @@ final class Style {
     this.margin = const EdgeInsets.all(0),
     this.border = Border.none,
     this.borderForeground,
+    this.borderForegroundComplete,
+    this.adaptiveBorderForeground,
     this.borderBackground,
     this.marginBackground,
     this.borderTitle = '',
@@ -148,6 +150,14 @@ final class Style {
 
   /// Foreground (text) color of the border characters themselves.
   final RgbColor? borderForeground;
+
+  /// [borderForeground] per terminal colour profile. Takes precedence over
+  /// [adaptiveBorderForeground] and [borderForeground].
+  final CompleteColor? borderForegroundComplete;
+
+  /// [borderForeground] for a light or dark background, chosen as for
+  /// [adaptiveForeground]. Takes precedence over [borderForeground].
+  final AdaptiveColor? adaptiveBorderForeground;
 
   /// Background color of the border characters.
   final RgbColor? borderBackground;
@@ -278,6 +288,10 @@ final class Style {
       );
   Style withBorderForeground(RgbColor value) =>
       copyWith(borderForeground: value);
+  Style withBorderForegroundComplete(CompleteColor value) =>
+      copyWith(borderForegroundComplete: value);
+  Style withAdaptiveBorderForeground(AdaptiveColor value) =>
+      copyWith(adaptiveBorderForeground: value);
   Style withBorderBackground(RgbColor value) =>
       copyWith(borderBackground: value);
   Style withMarginBackground(RgbColor value) =>
@@ -358,6 +372,8 @@ final class Style {
       margin: margin,
       border: border,
       borderForeground: borderForeground,
+      borderForegroundComplete: borderForegroundComplete,
+      adaptiveBorderForeground: adaptiveBorderForeground,
       borderBackground: borderBackground,
       marginBackground: marginBackground,
       borderTitle: borderTitle,
@@ -403,6 +419,8 @@ final class Style {
     EdgeInsets? margin,
     Border? border,
     RgbColor? borderForeground,
+    CompleteColor? borderForegroundComplete,
+    AdaptiveColor? adaptiveBorderForeground,
     RgbColor? borderBackground,
     RgbColor? marginBackground,
     String? borderTitle,
@@ -446,6 +464,10 @@ final class Style {
       margin: margin ?? this.margin,
       border: border ?? this.border,
       borderForeground: borderForeground ?? this.borderForeground,
+      borderForegroundComplete:
+          borderForegroundComplete ?? this.borderForegroundComplete,
+      adaptiveBorderForeground:
+          adaptiveBorderForeground ?? this.adaptiveBorderForeground,
       borderBackground: borderBackground ?? this.borderBackground,
       marginBackground: marginBackground ?? this.marginBackground,
       borderTitle: borderTitle ?? this.borderTitle,
@@ -499,6 +521,10 @@ final class Style {
       margin: margin,
       border: border,
       borderForeground: borderForeground ?? parent.borderForeground,
+      borderForegroundComplete:
+          borderForegroundComplete ?? parent.borderForegroundComplete,
+      adaptiveBorderForeground:
+          adaptiveBorderForeground ?? parent.adaptiveBorderForeground,
       borderBackground: borderBackground ?? parent.borderBackground,
       marginBackground: marginBackground ?? parent.marginBackground,
       borderTitle: borderTitle.isNotEmpty ? borderTitle : parent.borderTitle,
@@ -853,7 +879,15 @@ final class Style {
   String _borderAnsiOpen() {
     final p = profile ?? defaultProfile;
     final open = StringBuffer();
-    if (borderForeground case final c?) open.write(_rgbSgr(c, 38, p));
+    final foreground = _resolveColor(
+      explicitComplete: borderForegroundComplete,
+      explicitRgb: borderForeground,
+      adaptive: adaptiveBorderForeground,
+      isBackground: false,
+    );
+    if (foreground != null) {
+      open.write(_colorCode(foreground, foreground: true));
+    }
     if (borderBackground case final c?) open.write(_rgbSgr(c, 48, p));
     return open.toString();
   }
