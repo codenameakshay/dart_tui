@@ -1634,6 +1634,10 @@ String gradientBackground(
   if (chars.isEmpty) return '';
   final profile = Style.defaultProfile;
   final fgCode = foreground != null ? _extractFgCode(foreground, profile) : '';
+  // As in [Style.render], the spaces of such a style get no text styling.
+  final plainSpaces = foreground != null &&
+      (!foreground.underlineSpaces && fgCode.contains('\x1b[4') ||
+          !foreground.strikethroughSpaces && fgCode.contains('\x1b[9m'));
   final b = StringBuffer();
   final n = colors.length - 1;
   for (var i = 0; i < chars.length; i++) {
@@ -1641,7 +1645,10 @@ String gradientBackground(
     final seg = (t * n).floor().clamp(0, n - 1);
     final localT = (t * n) - seg;
     final c = blend(colors[seg], colors[seg + 1], localT);
-    b.write('${_rgbSgr(c, 48, profile)}$fgCode${chars[i]}');
+    final bgCode = _rgbSgr(c, 48, profile);
+    b.write(plainSpaces && chars[i] == ' '
+        ? '\x1b[0m$bgCode '
+        : '$bgCode$fgCode${chars[i]}');
   }
   if (profile != ColorProfile.noColor || fgCode.isNotEmpty) b.write('\x1b[0m');
   return b.toString();
