@@ -3,7 +3,7 @@
 A two-pane, read-only Gmail client built on `dart_tui`. Messages on the left,
 selected message body on the right, Gmail search on `/`, pagination on `[` / `]`.
 
-![layout](./layout.png)
+![gmail](https://dart-tui.vercel.app/gifs/gmail.gif)
 
 ## Requirements
 
@@ -25,6 +25,13 @@ If that prints JSON with a `messages` array, you're good.
 dart run example/gmail/main.dart
 ```
 
+To try it without a Gmail account, put the stand-in `gws` with made-up mail
+first on `PATH` (macOS and Linux):
+
+```sh
+PATH="$PWD/example/gmail/demo:$PATH" dart run example/gmail/main.dart
+```
+
 ## Keys
 
 | Key | Action |
@@ -44,13 +51,14 @@ dart run example/gmail/main.dart
 ```
 example/gmail/
 ├── main.dart                  # entry point
+├── demo/gws                   # stand-in `gws` with made-up mail
 ├── gws/runner.dart            # Process.run('gws', …) wrapper
 ├── gmail/
 │   ├── models.dart            # MessageSummary, Message, EmailAddress
 │   ├── source.dart            # GmailSource interface
 │   └── gws_source.dart        # shells to `gws gmail +triage` / `+read`
 └── app/
-    ├── model.dart             # AppModel (Elm-style update/view)
+    ├── model.dart             # AppModel (Elm-style update/view), screen Layout
     ├── messages.dart          # MessagesLoaded / MessageBodyLoaded / LoadFailed
     └── views/
         ├── message_list.dart  # left pane renderer
