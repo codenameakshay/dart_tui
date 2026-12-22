@@ -868,6 +868,7 @@ final class CellRenderer implements TeaRenderer {
           final attrs = state.sgrOpenSequence;
           final hyperlink = state.hyperlinkOpenSequence;
           for (final cluster in plainText.characters) {
+            if (cluster == '\ufeff') continue; // Takes no cell.
             cells.add(_Cell(cluster, attrs, hyperlink));
             final width = graphemeWidth(cluster);
             for (var column = 1; column < width; column++) {

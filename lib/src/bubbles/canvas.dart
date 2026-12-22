@@ -175,6 +175,7 @@ final class Canvas {
   ) {
     for (final char in text.characters) {
       if (col >= gridRow.length) break;
+      if (char == '\ufeff') continue; // Takes no cell.
       final charWidth = graphemeWidth(char);
       if (col >= 0) {
         gridRow[col] = _Cell(char: char, ansiOpen: ansiOpen);

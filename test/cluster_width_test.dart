@@ -1,6 +1,8 @@
 // Clusters of more than two cells, such as the Hindi न्दी (three).
 import 'package:characters/characters.dart';
 import 'package:dart_tui/dart_tui.dart';
+import 'package:dart_tui/src/ansi_state.dart';
+import 'package:dart_tui/src/bubbles/chart.dart' show ChartGrid;
 import 'package:dart_tui/src/renderer.dart';
 import 'package:dart_tui/testing.dart' show CaptureSink;
 import 'package:test/test.dart';
@@ -168,5 +170,65 @@ void main() {
         }
       }
     }
+  });
+
+  test('ViewportModel keeps columns when the left edge cuts one', () {
+    String at(int offset, {int highlight = 1, int width = 6}) => ViewportModel(
+          content: 'a${_wide}bc\n${'x' * 20}',
+          width: width,
+          height: 1,
+          softWrap: false,
+          highlightStyle: Style(transform: (text) => '<$text>'),
+          highlights: [
+            ViewportHighlight(line: 0, start: highlight, end: highlight + 1),
+          ],
+        ).scrollRight(offset).view().content;
+    expect(at(1), '<$_wide>bc');
+    expect(at(2), '<  >bc');
+    expect(at(3), '< >bc');
+    expect(at(4), 'bc');
+    expect(at(2, width: 1), '< >');
+    // A highlight of another character leaves the blanks alone.
+    expect(at(2, highlight: 0), '  bc');
+    expect(at(2, highlight: 2), '  <b>c');
+  });
+
+  test('ChartGrid blanks all cells of one that it covers in part', () {
+    for (var x = 0; x < 3; x++) {
+      final grid = ChartGrid(5, 1)
+        ..text(0, 0, '${_wide}ab', const Style(), 5)
+        ..put(x, 0, '|', const Style());
+      expect(grid.render(), '${'   '.replaceRange(x, x + 1, '|')}ab');
+    }
+  });
+
+  test('U+FEFF takes no cell in a CellRenderer frame or a Canvas', () {
+    final sink = StringBuffer();
+    CellRenderer(
+      output: CaptureSink(sink),
+      defaultAltScreen: true,
+      defaultHideCursor: false,
+    )
+      ..render(View(content: 'xyz'))
+      ..render(View(content: '\ufeffab'));
+    expect(_screen('$sink', 4, 1).single, ['a', 'b', ' ', ' ']);
+    expect((Canvas(4, 1)..paint(0, 0, 'ab\ufeff')).render(), 'ab  ');
+  });
+
+  test('colour codes before a mark do not change the width', () {
+    for (final (letter, mark) in [
+      ('क', 'ि'),
+      ('क्', 'ष'),
+      ('ก', 'ำ'),
+      ('น', '\u0e49\u0e33'), // tone mark and SARA AM
+      ('क', '\u0902\u093f'),
+      ('カ', 'ﾞ'),
+    ]) {
+      final text = '$letter\x1b[31m$mark';
+      expect(tokenizeAnsi(text).fold<int>(0, (w, token) => w + token.width),
+          getWidth(text));
+    }
+    // A virama alone takes a cell, so the parts here are wider than the whole.
+    expect(getWidth(truncateLeft('aक\x1b[31m\u094db', 1)), 1);
   });
 }

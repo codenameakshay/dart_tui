@@ -2,28 +2,37 @@ import 'package:characters/characters.dart';
 
 /// Returns the number of terminal cells occupied by one grapheme cluster.
 ///
-/// An emoji or a wide character takes two. Any other cluster takes one for its
-/// first letter, and one for each spacing mark or joined letter after it, so a
-/// cluster such as `न्दी` takes three. Terminals add them up in the same way.
+/// An emoji takes two. Any other cluster takes one for its first letter, or two
+/// when that is wide, and one for each spacing mark or joined letter after it,
+/// so a cluster such as `न्दी` takes three. Terminals add them up in the same way.
 int graphemeWidth(String grapheme) {
   if (grapheme.isEmpty) return 0;
 
   var hasVisibleRune = false;
-  var isWide = false;
-  var isFirst = true;
+  var first = -1;
+  var hasAdded = false;
   var width = 1;
   for (final rune in grapheme.runes) {
     if (!_isZeroWidth(rune)) hasVisibleRune = true;
     // U+FE0F asks for the emoji form. U+FE0E does not make a wide character
     // narrow: terminals still draw it in two cells.
-    if (rune == 0xfe0f || _isWide(rune)) isWide = true;
-    if (!isFirst && !isWide && _addsCell(rune)) width++;
-    isFirst = false;
+    if (rune == 0xfe0f || _isWide(rune)) {
+      if (width < 2) width = 2;
+    } else if (first >= 0 && _addsCell(rune)) {
+      width++;
+      hasAdded = true;
+    }
+    if (first < 0) first = rune;
   }
 
   if (!hasVisibleRune) return 0;
-  return isWide ? 2 : width;
+  // Without a letter, the first mark has no cell for the others to add to.
+  // The table has most letters, and is faster to search.
+  if (!hasAdded || _addsCell(first)) return width;
+  return _startsWithMark.hasMatch(grapheme) ? width - 1 : width;
 }
+
+final _startsWithMark = RegExp(r'^[\p{Mn}\p{Me}\u200c\u200d]', unicode: true);
 
 /// Returns the terminal-cell width of [text], measured by grapheme cluster.
 int textWidth(String text) {

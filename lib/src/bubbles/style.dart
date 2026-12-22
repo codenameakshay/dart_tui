@@ -1427,12 +1427,16 @@ String truncate(String s, int maxWidth) => _truncateVisible(s, maxWidth);
 String truncateLeft(String s, int maxWidth) {
   final totalWidth = _visibleWidth(s);
   if (totalWidth <= maxWidth) return s;
-  final dropWidth = totalWidth - maxWidth.clamp(0, totalWidth);
+  final tokens = tokenizeAnsi(s);
+  // A code inside a grapheme can make the parts wider than the whole.
+  final partsWidth = tokens.fold<int>(0, (w, token) => w + token.width);
+  final dropWidth = (partsWidth > totalWidth ? partsWidth : totalWidth) -
+      maxWidth.clamp(0, totalWidth);
   final state = AnsiStateTracker();
   final kept = StringBuffer();
   var dropped = 0;
   var keeping = false;
-  for (final token in tokenizeAnsi(s)) {
+  for (final token in tokens) {
     if (token.isControl) {
       state.accept(token.value);
       if (keeping) kept.write(token.value);
