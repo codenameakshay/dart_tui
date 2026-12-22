@@ -11,6 +11,7 @@ import 'package:dart_tui/dart_tui.dart'
         detectColorProfile,
         getWidth,
         renderMarkdown;
+import 'package:path/path.dart' as p;
 
 import 'apply.dart';
 import 'backup.dart';
@@ -531,7 +532,7 @@ final class _UpgradeCommand extends _Command {
       onProgram: onProgram,
     );
     if (ending.upgrade case final upgrade?) {
-      _printSuccess(upgrade.plan);
+      _printSuccess(upgrade.plan, tested: upgrade.runTests);
     } else if (ending.exitCode == ExitCode.success) {
       logger.info(ending.message);
     } else {
@@ -549,6 +550,9 @@ final class _UpgradeCommand extends _Command {
     final args = argResults!;
     final report = await _working('Looking for newer versions',
         () => readReport(project, _run, cancel: cancel));
+    if (fvmNotice(project) case final notice? when !_json) {
+      logger.warn(notice);
+    }
     if (!selects && !asks) {
       _json
           ? _printJson('report', _reportJson(project, report))
@@ -691,7 +695,7 @@ final class _UpgradeCommand extends _Command {
           },
         });
       } else {
-        _printSuccess(plan);
+        _printSuccess(plan, tested: upgrade.runTests);
       }
       return ExitCode.success;
     }
@@ -762,7 +766,7 @@ final class _UpgradeCommand extends _Command {
       ? globalResults!.flag('color')
       : !logger.isPlain && detectColorProfile() != ColorProfile.noColor;
 
-  void _printSuccess(Plan plan) {
+  void _printSuccess(Plan plan, {required bool tested}) {
     final installed = plan.installed();
     final moved = {
       for (final MapEntry(:key, :value) in installed.entries)
@@ -779,6 +783,18 @@ final class _UpgradeCommand extends _Command {
             '$target: another package or the SDK holds it back.');
       }
     }
+    final withTests = [
+      for (final pubspec in plan.project.pubspecs)
+        if (io.Directory(p.join(pubspec.directory, 'test')).existsSync())
+          pubspec,
+    ];
+    if (tested || moved.isEmpty || withTests.isEmpty) return;
+    final flutter = withTests.any((pubspec) => pubspec.usesFlutter);
+    final places = [
+      for (final pubspec in withTests) plan.project.shown(pubspec.directory),
+    ];
+    logger.info('Tests were not run. Next: ${flutter ? 'flutter' : 'dart'} test'
+        '${places.join() == '.' ? '' : ' in ${places.join(', ')}'}');
   }
 
   void _printReport(Report report, {required bool hint}) {
@@ -832,6 +848,9 @@ final class _UpgradeCommand extends _Command {
   Map<String, Object?> _reportJson(Project project, Report report) => {
         'project': project.name,
         'flutter': project.usesFlutter,
+        'notices': [
+          if (fvmNotice(project) case final notice?) notice,
+        ],
         'pubspecs': [
           for (final pubspec in project.pubspecs) project.shown(pubspec.path),
         ],

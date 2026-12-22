@@ -278,6 +278,19 @@ void main() {
     expect(t.screen, contains('[ Close ]'));
   });
 
+  test('the first screen says when fvm has not set up its Flutter', () async {
+    start(FakeTools(sampleOutdated()).run, files: {
+      'pubspec.yaml': samplePubspec.replaceFirst(
+          'sdk: ^3.5.0', 'sdk: ^3.5.0\n  flutter: any'),
+      '.fvmrc': '{"flutter": "3.24.0"}',
+    });
+    await loaded();
+    expect(t.screen, contains('fvm asks for Flutter 3.24.0;'));
+    await t.press('a');
+    await t.press('enter');
+    expect(t.screen, contains('fvm asks for Flutter 3.24.0;'));
+  });
+
   test('the details never cover the versions in the list', () async {
     const name = 'a_package_with_quite_a_long_name';
     start(FakeTools([pub(name, '10.0.0', resolvable: '11.0.0')]).run,

@@ -140,7 +140,8 @@ In a pub workspace it upgrades the workspace as a whole, from whichever member
 you start it, and changes every `pubspec.yaml` that declares a package.
 
 For a Flutter project it runs `flutter pub`, with the SDK in
-`.fvm/flutter_sdk` when there is one.
+`.fvm/flutter_sdk` when there is one. When `.fvmrc` asks for a version that is
+not set up there, it says so and uses the `flutter` on your PATH.
 
 ## Not upgraded
 

@@ -7,6 +7,7 @@ import 'package:dart_tui/dart_tui.dart' show stripAnsi;
 import 'package:path/path.dart' as p;
 
 import 'errors.dart';
+import 'pubspec.dart';
 
 /// Asks a running tool to stop, and tells who is running.
 final class Cancel {
@@ -274,4 +275,23 @@ String sdkTool(String root, {required bool flutter}) {
   }
   final exe = Platform.resolvedExecutable;
   return p.basenameWithoutExtension(exe) == 'dart' ? exe : 'dart';
+}
+
+/// What to say when [project] asks fvm for a Flutter version that
+/// is not set up, so [sdkTool] takes the one on PATH; null when all is well.
+String? fvmNotice(Project project) {
+  final root = project.root;
+  if (sdkTool(root, flutter: project.usesFlutter) != 'flutter') return null;
+  try {
+    final json =
+        jsonDecode(File(p.join(root, '.fvmrc')).readAsStringSync()) as Object?;
+    if (json case {'flutter': final String version}
+        when RegExp(r'^[\w.+@/-]{1,40}$').hasMatch(version)) {
+      return 'fvm asks for Flutter $version; this is the one on PATH. '
+          'Run `fvm install`.';
+    }
+  } on Exception {
+    // No .fvmrc, or not a valid one.
+  }
+  return null;
 }

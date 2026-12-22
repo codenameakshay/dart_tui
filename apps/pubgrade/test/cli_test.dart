@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:pubgrade/src/backup.dart';
 import 'package:pubgrade/src/cli.dart';
 import 'package:pubgrade/src/errors.dart';
+import 'package:pubgrade/src/pubspec.dart';
 import 'package:pubgrade/src/tools.dart';
 import 'package:test/test.dart';
 
@@ -121,6 +122,29 @@ void main() {
     expect(tools.calls.last, 'dart pub upgrade yaml --no-example');
     expect(result.out, contains('Upgraded 4 packages.'));
     expect(Backup.find(root), isNull);
+  });
+
+  test('after a success, says which tests to run when none were', () async {
+    Future<String> out(Map<String, String> files, [String? flag]) async {
+      final root = makeProject(
+          {'pubspec.yaml': 'dependencies:\n  a: ^1.0.0\n', ...files});
+      return (await runCli(['--all', if (flag != null) flag, '-C', root],
+              FakeTools([pub('a', '1.0.0', resolvable: '2.0.0')]).run))
+          .out;
+    }
+
+    const test = {'test/a_test.dart': ''};
+    expect(await out(test), endsWith('Tests were not run. Next: dart test\n'));
+    expect(await out(test, '--test'), isNot(contains('were not run')));
+    expect(await out({}), isNot(contains('were not run')));
+    expect(
+        await out({
+          'pubspec.yaml': 'workspace: [app]\ndependencies:\n  a: ^1.0.0\n',
+          'app/pubspec.yaml': 'name: app\nresolution: workspace\n'
+              'dependencies: {flutter: {sdk: flutter}}\n',
+          'app/test/a_test.dart': '',
+        }),
+        endsWith('Next: flutter test in app\n'));
   });
 
   test('--package picks by name, also pinned and held back ones', () async {
@@ -454,6 +478,32 @@ dev_dependencies:
       expect(sdkTool(root, flutter: true),
           p.join(root, '.fvm', 'flutter_sdk', 'bin', name));
       expect(sdkTool(makeProject({}), flutter: true), 'flutter');
+    });
+
+    test('says when the Flutter that fvm should use is not set up', () async {
+      const pubspec = 'dependencies:\n  flutter:\n    sdk: flutter\n'
+          '  a: ^1.0.0\n';
+      String at(String fvmrc, [Map<String, String> more = const {}]) =>
+          makeProject({'pubspec.yaml': pubspec, '.fvmrc': fvmrc, ...more});
+      final tools = FakeTools([pub('a', '1.0.0', resolvable: '2.0.0')]);
+      final root = at('{"flutter": "3.24.0"}');
+      const notice = 'fvm asks for Flutter 3.24.0; this is the one on PATH. '
+          'Run `fvm install`.';
+      expect((await runCli(['-C', root], tools.run)).err, contains(notice));
+      final json = await runCli(['--json', '-C', root], tools.run);
+      expect(jsonOf(json)['notices'], [notice]);
+
+      final name = Platform.isWindows ? 'flutter.bat' : 'flutter';
+      for (final fine in [
+        at('{"flutter": "3.24.0"}', {'.fvm/flutter_sdk/bin/$name': ''}),
+        at('{"flutter": "\\u001b[2J"}'),
+        at('[]'),
+        at('no json'),
+        makeProject({'pubspec.yaml': pubspec}),
+        makeProject({'pubspec.yaml': '{}', '.fvmrc': '{"flutter": "3.24.0"}'}),
+      ]) {
+        expect(fvmNotice(Project.load(fine)), isNull);
+      }
     });
 
     test('a project that does not resolve today can still be fixed', () async {

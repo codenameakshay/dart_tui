@@ -17,7 +17,15 @@ import 'tools.dart';
 const _title = Style(foreground256: 5, isBold: true);
 const _accent = Style(foreground256: 6, isBold: true);
 const _bold = Style(isBold: true);
-const _dim = Style(foreground256: 8);
+
+/// Bright black, the 16-colour grey, is too dark to read in many themes.
+/// These are 8:1 on black and 6:1 on white.
+const _dim = Style(
+  adaptiveForeground: AdaptiveColor(
+    light: RgbColor(95, 95, 95),
+    dark: RgbColor(160, 160, 160),
+  ),
+);
 const _good = Style(foreground256: 2);
 const _warn = Style(foreground256: 3);
 const _bad = Style(foreground256: 1);
@@ -181,6 +189,8 @@ final class UpgraderModel extends Model {
     styles: const InputStyles(placeholder: _dim),
   );
   bool _filtering = false;
+
+  late final _fvmNotice = fvmNotice(project);
 
   Plan? _plan;
   Upgrade? _upgrade;
@@ -383,6 +393,7 @@ final class UpgraderModel extends Model {
       _targets[candidate] = candidate.bestTarget;
     }
     _buildRows();
+    _status = _fvmNotice ?? '';
     return null;
   }
 
@@ -1158,6 +1169,7 @@ final class UpgraderModel extends Model {
   (String, Layout, String, List<(String, String)>) _reviewView() {
     final plan = _plan!;
     final notes = [
+      if (_fvmNotice case final notice?) _warn.render(notice),
       if (_uncommitted.isNotEmpty)
         _warn.render('${_uncommitted.join(', ')} has uncommitted changes.'),
       if (plan.lockOnly.isNotEmpty)
@@ -1275,7 +1287,7 @@ final class UpgraderModel extends Model {
       );
 }
 
-/// The app's 16 colours for markdown, so changelogs fit light and dark themes.
+/// The app's colours for markdown, so changelogs fit light and dark themes.
 const _markdown = MarkdownStyles(
   headings: [_title, _title, _accent],
   strong: _bold,
