@@ -352,16 +352,37 @@ final class Project {
       p.posix.joinAll(p.split(p.relative(path, from: root)));
 
   /// The versions in the lockfile; empty when there is none.
-  Map<String, String> lockedVersions() {
+  Map<String, String> lockedVersions() => {
+        for (final MapEntry(:key, :value) in _locked().entries)
+          if (value case {'version': final String version}) '$key': version,
+      };
+
+  Map<Object?, Object?> _locked() {
     try {
       final yaml = loadYaml(lockfile.readAsStringSync());
-      return {
-        if (yaml case {'packages': final YamlMap packages})
-          for (final MapEntry(:key, :value) in packages.entries)
-            if (value case {'version': final String version}) '$key': version,
-      };
+      if (yaml case {'packages': final YamlMap packages}) return packages;
     } on Exception {
-      return const {};
+      // No lockfile, or not a valid one.
     }
+    return const {};
+  }
+
+  /// The package server that [package] comes from, or null for pub's default.
+  String? serverOf(String package) {
+    if (_locked()[package] case {'description': {'url': final String url}}) {
+      return url;
+    }
+    for (final pubspec in pubspecs) {
+      for (final section in ['dependencies', 'dev_dependencies']) {
+        final entry = pubspec.root[section];
+        if (entry is! YamlMap) continue;
+        switch (entry[package]) {
+          case {'hosted': final String url} ||
+                {'hosted': {'url': final String url}}:
+            return url;
+        }
+      }
+    }
+    return Platform.environment['PUB_HOSTED_URL'];
   }
 }

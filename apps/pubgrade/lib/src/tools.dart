@@ -40,6 +40,7 @@ typedef RunTool = Future<ToolResult> Function(
   String executable,
   List<String> arguments, {
   required String workingDirectory,
+  Map<String, String>? environment,
   void Function(String line)? onLine,
   Cancel? cancel,
 });
@@ -65,6 +66,7 @@ Future<ToolResult> runTool(
   String executable,
   List<String> arguments, {
   required String workingDirectory,
+  Map<String, String>? environment,
   void Function(String line)? onLine,
   Cancel? cancel,
 }) async {
@@ -77,6 +79,7 @@ Future<ToolResult> runTool(
       executable,
       arguments,
       workingDirectory: workingDirectory,
+      environment: environment,
       runInShell: needsWindowsShell(executable),
     );
   } on ProcessException {

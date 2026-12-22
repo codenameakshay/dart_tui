@@ -237,6 +237,56 @@ void main() {
     }
   });
 
+  test('changelog downloads from the server of the package', () async {
+    final root = makeProject({
+      'pubspec.yaml': 'name: demo\nenvironment:\n  sdk: ^3.5.0\n'
+          'dependencies:\n'
+          '  alpha: {hosted: "${server.url}", version: 1.0.1}\n'
+          '  zero: {hosted: "${server.url}", version: 0.1.0}\n',
+    });
+    // pub's default server is not the one that has the packages.
+    final env = {
+      ...environment(),
+      'PUB_HOSTED_URL': 'http://localhost:1',
+      // An empty cache in a folder with a space.
+      'PUB_CACHE': p.join(shared.path, 'other cache'),
+    };
+    Future<ProcessResult> at(String tool, List<String> args) =>
+        Process.run(tool, args, workingDirectory: root, environment: env);
+    final got = await at(Platform.resolvedExecutable, ['pub', 'get']);
+    expect(got.exitCode, 0, reason: '${got.stderr}');
+    final before = snapshot(root);
+
+    final json = jsonOf(await at(app, ['changelog', 'alpha', '--json']));
+    expect(json['status'], 'changelog');
+    expect(json['link'], '${server.url}/packages/alpha');
+    final sections = (json['sections'] as List).cast<Map<String, Object?>>();
+    expect(sections.map((s) => s['version']), ['2.0.0', '1.2.0']);
+    expect(sections.map((s) => s['breakingVersion']), [true, false]);
+    expect(sections.last['text'], '## 1.2.0\n\n- Add `newName`.');
+
+    // The archive is where the upgrade looks for it, and nothing else moved.
+    final package = File(p.join(root, '.dart_tool', 'package_config.json'));
+    final uri = RegExp(r'"(file:[^"]*)alpha-1\.0\.1"')
+        .firstMatch(package.readAsStringSync())!
+        .group(1)!;
+    expect(File(p.join(p.fromUri(uri), 'alpha-2.0.0', 'pubspec.yaml')),
+        predicate((File file) => file.existsSync()));
+    expect(snapshot(root), before);
+
+    final plain = await at(app, ['changelog', 'alpha@latest']);
+    expect(plain.exitCode, 0);
+    expect(plain.stdout, contains('• BREAKING: remove `oldName`.'));
+    expect(plain.stdout, isNot(contains('\x1b')));
+    final none = await at(app, ['changelog', 'zero']);
+    expect(none.exitCode, 0);
+    expect(none.stderr, contains('zero 0.2.0 has no changelog.'));
+    final unknown = await at(app, ['changelog', 'nothing', '--json']);
+    expect(unknown.exitCode, ExitCode.usage);
+    expect(jsonOf(unknown)['status'], 'error');
+    expect((await at(app, ['changelog'])).exitCode, ExitCode.usage);
+  });
+
   test('a second run while an upgrade is active reports busy, not unfinished',
       () async {
     final root = await project({

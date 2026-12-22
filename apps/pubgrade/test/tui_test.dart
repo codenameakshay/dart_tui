@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:dart_tui/dart_tui.dart' show getWidth;
 import 'package:dart_tui/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:pubgrade/src/backup.dart';
@@ -37,7 +39,8 @@ void main() {
   test('shows the dependencies before pub has answered', () async {
     final answer = Completer<void>();
     final fake = FakeTools(sampleOutdated());
-    start((exe, args, {required workingDirectory, onLine, cancel}) async {
+    start((exe, args,
+        {required workingDirectory, environment, onLine, cancel}) async {
       await answer.future;
       return fake.run(exe, args, workingDirectory: workingDirectory);
     });
@@ -161,6 +164,12 @@ void main() {
     await t.waitFor((s) => s.contains('failed: run the tests'));
     expect(t.screen, contains('Actual: 41'));
     await t.press('k');
+    expect(t.screen, contains('Keep the changes?'));
+    await t.press('enter'); // "Back" has the focus.
+    expect(t.screen, isNot(contains('Keep the changes?')));
+    await t.press('k');
+    await t.press('left');
+    await t.press('enter');
     expect((await end()).exitCode, ExitCode.failedKept);
     expect(pubspec(), contains('http: ^1.7.0'));
     expect(Backup.find(root), isNull);
@@ -206,10 +215,217 @@ void main() {
     expect(Backup.find(root), isNull);
   });
 
+  test('Ctrl+C in the keep dialog rolls back', () async {
+    start(FakeTools(sampleOutdated(), onGet: (_, __) async => (1, 'no')).run);
+    final before = snapshot(root);
+    await loaded();
+    for (final key in ['a', 'enter', 'enter']) {
+      await t.press(key);
+    }
+    await t.waitFor((s) => s.contains('failed: get packages'));
+    await t.press('k');
+    await t.press('ctrl+c');
+    expect((await end()).exitCode, ExitCode.rolledBack);
+    expect(snapshot(root), before);
+  });
+
+  test('? explains the app, and the keys behind it do nothing', () async {
+    start(FakeTools(sampleOutdated()).run);
+    await loaded();
+    await t.press('?');
+    expectScreen(t.screen, 'test/goldens/help.txt');
+    await t.press('a');
+    await t.press('q');
+    await t.press('esc');
+    expect(t.screen, contains('0 selected'));
+    expect(t.screen, isNot(contains('How pubgrade works')));
+  });
+
+  group('changelog', () {
+    const http = '# Changelog\r\n\r\n'
+        '## 1.7.0\r\n\r\n* Add `retryDelay` to \x1b[31mRetryClient.\r\n\r\n'
+        '## 1.0.0\r\n\r\n* **BREAKING**: `Client` is an `interface class`.\r\n'
+        '* Fixes.\r\n\r\n'
+        '## 0.13.6\r\n\r\n* old\r\n';
+
+    /// Answers `pub cache add` with [add], which gets the package and can
+    /// write its changelog with the callback; everything else as usual.
+    late List<(String, Cancel)> adds;
+    RunTool tools(
+      Future<(int, String)> Function(
+              String package, Cancel cancel, void Function(String text) write)
+          add,
+    ) {
+      adds = [];
+      final fake = FakeTools(sampleOutdated());
+      final places = <String, Map<String, Object?>>{};
+      return (exe, args,
+          {required workingDirectory, environment, onLine, cancel}) async {
+        if (args case ['pub', 'cache', 'add', final name, _, final version]) {
+          adds.add((name, cancel!));
+          final folder = p.join(root, '.cache', '$name-$version');
+          Directory(folder).createSync(recursive: true);
+          places[name] = {
+            version: {'location': folder},
+          };
+          final (code, output) = await add(name, cancel,
+              File(p.join(folder, 'CHANGELOG.md')).writeAsStringSync);
+          return ToolResult(code, output, [output]);
+        }
+        if (args case ['pub', 'cache', 'list']) {
+          return ToolResult(0, jsonEncode({'packages': places}), const []);
+        }
+        return fake.run(exe, args, workingDirectory: workingDirectory);
+      };
+    }
+
+    /// Moves to http, the second package.
+    Future<void> toHttp() async {
+      await loaded();
+      await t.press('down');
+      await t.press('c');
+    }
+
+    test('shows the versions in between, and n finds what breaks', () async {
+      start(tools((_, __, write) async {
+        write(http);
+        return (0, '');
+      }));
+      await toHttp();
+      await t.waitFor((s) => s.contains('RetryClient'));
+      expectScreen(t.screen, 'test/goldens/changelog.txt');
+      await t.resize(40, 9);
+      expect(t.screen, contains('1.7.0'));
+      await t.press('n');
+      expect(t.screen.split('\n')[1], startsWith('! '));
+      await t.press('n');
+      expect(t.screen, contains('! • BREAKING'));
+      // The second time it comes from the session, not from pub.
+      await t.press('esc');
+      await t.press('c');
+      expect(t.screen, contains('1.7.0'));
+      expect(adds, hasLength(1));
+      await t.press('q');
+      expect(t.screen, contains('› [ ] http'));
+      expect(t.isRunning, isTrue);
+    });
+
+    test('esc stops the download; a late answer is dropped', () async {
+      final late = Completer<void>();
+      start(tools((name, cancel, write) async {
+        if (name == 'http') await late.future;
+        write('## 9.0.0\nabout $name');
+        return (0, '');
+      }));
+      await toHttp();
+      await t.waitFor((s) => s.contains('Downloading http 1.7.0'));
+      expect(t.screen, contains('esc stop'));
+      await t.press('tab');
+      expect(adds.first.$2.requested, isTrue);
+      await t.waitFor((s) => s.contains('about old_thing'));
+      late.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(t.screen, contains('about old_thing'));
+      await t.press('esc');
+      expect(t.screen, contains('0 selected'));
+    });
+
+    test('Ctrl+C stops the download and the app', () async {
+      start(tools((_, cancel, __) async {
+        await cancel.future;
+        return (ExitCode.cancelled, '');
+      }));
+      await toHttp();
+      await t.waitFor((s) => s.contains('Downloading'));
+      await t.press('ctrl+c');
+      expect((await end()).exitCode, ExitCode.cancelled);
+      expect(adds.single.$2.requested, isTrue);
+    });
+
+    test('a failure shows pub\'s words and a link; the next one waits less',
+        () async {
+      var isOffline = true;
+      start(tools((_, cancel, write) async {
+        if (isOffline) return (69, 'Got socket error');
+        await cancel.future;
+        return (ExitCode.cancelled, '');
+      }));
+      await toHttp();
+      await t.waitFor((s) => s.contains('Got socket error'));
+      expect(t.screen,
+          contains('https://pub.dev/packages/http/versions/1.7.0/changelog'));
+      isOffline = false;
+      await t.press('r');
+      await t.waitFor((s) => s.contains('stops after 15 seconds'));
+      await t.press('esc');
+    });
+
+    test('no changelog, or one without versions, says so', () async {
+      start(tools((name, _, write) async {
+        if (name == 'http') write('See our website.');
+        return (0, '');
+      }));
+      await toHttp();
+      await t.waitFor((s) => s.contains('See our website.'));
+      expect(t.screen, contains('could not be told apart'));
+      await t.press('n');
+      expect(t.screen, contains('A changelog can leave it out.'));
+      await t.press('tab');
+      await t.waitFor((s) => s.contains('old_thing 1.0.4 has no changelog.'));
+      await t.press('esc');
+      await t.press('G');
+      await t.press('c');
+      expect(t.screen, contains('no changelog to show'));
+    });
+
+    test('the review shows them too, breaking ones first', () async {
+      start(tools((name, _, write) async {
+        write('## 1.0.0\nabout $name');
+        return (0, '');
+      }));
+      await loaded();
+      await t.press('a');
+      await t.press('enter');
+      await t.press('c');
+      await t.waitFor((s) => s.contains('about http'));
+      expect(t.screen, contains('next package (1/5)'));
+      await t.press('tab');
+      await t.waitFor((s) => s.contains('about lints'));
+      await t.press('esc');
+      expect(t.screen, contains('+  http: ^1.7.0'));
+      await t.press('enter');
+      expect((await end()).exitCode, 0);
+    });
+
+    test('fits any terminal', () async {
+      start(tools((_, __, write) async {
+        write('$http\n${'wide 漢字🎯 ' * 200}');
+        return (0, '');
+      }));
+      await toHttp();
+      await t.waitFor((s) => s.contains('RetryClient'));
+      for (final (width, height) in [
+        (1, 1),
+        (3, 2),
+        (20, 4),
+        (0, 0),
+        (300, 60)
+      ]) {
+        await t.resize(width, height);
+        final lines = t.screen.split('\n');
+        expect(lines.length, height == 0 ? 1 : height);
+        for (final line in lines) {
+          expect(getWidth(line), lessThanOrEqualTo(width));
+        }
+      }
+    });
+  });
+
   test('no network: shows why, and r tries again', () async {
     var tries = 0;
     final fake = FakeTools(sampleOutdated());
-    start((exe, args, {required workingDirectory, onLine, cancel}) async {
+    start((exe, args,
+        {required workingDirectory, environment, onLine, cancel}) async {
       if (exe != 'git' && tries++ == 0) {
         return ToolResult(69, '', ['Got socket error']);
       }
@@ -340,7 +556,7 @@ void main() {
     var called = false;
     final ending = await runUpgrader(
       Project.load(dir),
-      (_, __, {required workingDirectory, onLine, cancel}) async {
+      (_, __, {required workingDirectory, environment, onLine, cancel}) async {
         called = true;
         return ToolResult(0, '', []);
       },

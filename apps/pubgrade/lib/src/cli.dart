@@ -4,10 +4,17 @@ import 'dart:io' as io;
 
 import 'package:dart_tui/cli.dart';
 import 'package:dart_tui/dart_tui.dart'
-    show ColorProfile, Program, Style, detectColorProfile, getWidth;
+    show
+        ColorProfile,
+        Program,
+        Style,
+        detectColorProfile,
+        getWidth,
+        renderMarkdown;
 
 import 'apply.dart';
 import 'backup.dart';
+import 'changelog.dart';
 import 'errors.dart';
 import 'outdated.dart';
 import 'plan.dart';
@@ -38,6 +45,7 @@ List<String> withDefaultCommand(List<String> args) {
   const own = {
     'upgrade',
     'restore',
+    'changelog',
     'help',
     'completion',
     '__complete',
@@ -73,7 +81,7 @@ bool _wantsJson(List<String> args) {
     return false;
   }
   final first = beforeSep.where((a) => !_globalFlags.contains(a)).firstOrNull;
-  return first == 'upgrade';
+  return first == 'upgrade' || first == 'changelog';
 }
 
 void _writeJson(Logger logger, String status, Map<String, Object?> data) =>
@@ -98,6 +106,7 @@ final class _Runner extends CliRunner<int> {
         ) {
     addCommand(_UpgradeCommand(run, isTerminal));
     addCommand(_RestoreCommand());
+    addCommand(_ChangelogCommand(run));
   }
 
   @override
@@ -211,6 +220,75 @@ Future<void> _finish(Logger logger, Backup backup,
     }
   } finally {
     lock.release();
+  }
+}
+
+final class _ChangelogCommand extends _Command {
+  _ChangelogCommand(this._run) {
+    argParser.addFlag('json',
+        negatable: false, help: 'Print one JSON object on stdout.');
+  }
+
+  final RunTool _run;
+
+  @override
+  String get name => 'changelog';
+  @override
+  String get description =>
+      'Print what changed in a package since the version you use.';
+  @override
+  String get invocation => '$appName changelog <package>[@target]';
+
+  @override
+  Future<int> run() {
+    final json = argResults!.flag('json');
+    final rest = argResults!.rest;
+    if (rest.length != 1) usageException('Name one package.');
+    return guarded(() async {
+      final project = Project.load(directory);
+      final report = await readReport(project, _run);
+      final Map<Candidate, Target> picked;
+      try {
+        picked = pickByName(report, rest);
+      } on FormatException catch (e) {
+        throw AppError(ExitCode.usage, e.message);
+      }
+      final candidate = picked.keys.single;
+      final target = candidate.versionFor(picked.values.single)!;
+      final changelog = await readChangelog(project, candidate, target, _run,
+          cancel: Cancel());
+      final link = packageLink(project, candidate.name, target);
+      if (json) {
+        _writeJson(logger, 'changelog', {
+          'name': candidate.name,
+          'from': '${candidate.current}',
+          'to': '$target',
+          'notice': changelog.notice,
+          'link': link,
+          'sections': [
+            for (final section in changelog.sections)
+              {
+                'version': section.version?.toString(),
+                'breakingVersion': section.isBreakingStep,
+                'mentionsBreaking': section.saysBreaking,
+                'text': section.text,
+              },
+          ],
+        });
+        return ExitCode.success;
+      }
+      if (changelog.notice case final notice?) logger.warn(notice);
+      if (changelog.sections.isEmpty) logger.info(link);
+      for (final section in changelog.sections) {
+        logger.info('${renderMarkdown(section.text, plain: true)}\n');
+      }
+      return ExitCode.success;
+    },
+        onError: json
+            ? (error) => _writeJson(logger, 'error', {
+                  'error': {'code': error.exitCode, 'message': error.message},
+                })
+            : null);
   }
 }
 
@@ -350,7 +428,7 @@ final class _UpgradeCommand extends _Command {
             if (!await _recover(backup)) return ExitCode.busy;
           }
           final project = Project.load(directory);
-          if (interactive && !_asksPlainly) {
+          if (interactive && !logger.isPlain) {
             return _fullScreen(project, cancel, (p) => program = p);
           }
           return _lineByLine(project, cancel,
@@ -390,19 +468,6 @@ final class _UpgradeCommand extends _Command {
     }
   }
 
-  /// Whether to ask with plain lines instead of the full screen: the same
-  /// cases as dart_tui's plain mode.
-  // TODO: replace with `logger.isPlain` when dart_tui has it.
-  bool get _asksPlainly {
-    final env = io.Platform.environment;
-    bool on(String name) =>
-        !const {null, '', '0', 'false'}.contains(env[name]?.toLowerCase());
-    return globalResults!.flag('plain') ||
-        env['TERM'] == 'dumb' ||
-        on('ACCESSIBLE') ||
-        on('DART_TUI_ACCESSIBLE');
-  }
-
   /// Offers to put back the files of an upgrade that did not finish. Returns
   /// false when the user wants to decide later.
   Future<bool> _recover(Backup backup) async {
@@ -415,7 +480,7 @@ final class _UpgradeCommand extends _Command {
     final answer = await _prompt(
       () => logger.chooseOne(question,
           choices: const [restore, keep, later], defaultValue: restore),
-      plain: _asksPlainly,
+      plain: logger.isPlain,
     );
     if (answer == later) return false;
     await _finish(logger, backup, discard: answer == keep);
@@ -666,7 +731,7 @@ final class _UpgradeCommand extends _Command {
 
   bool get _usesColor => globalResults!.wasParsed('color')
       ? globalResults!.flag('color')
-      : !_asksPlainly && detectColorProfile() != ColorProfile.noColor;
+      : !logger.isPlain && detectColorProfile() != ColorProfile.noColor;
 
   void _printSuccess(Plan plan) {
     final installed = plan.installed();

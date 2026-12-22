@@ -178,7 +178,7 @@ void main() {
         joinReport(project, [pub('a', '1.0.0', resolvable: '2.0.0')]);
     final plan = Plan(project, {report.candidates.first: Target.resolvable});
     final upgrade = Upgrade(plan, (e, a,
-        {required workingDirectory, onLine, cancel}) async {
+        {required workingDirectory, environment, onLine, cancel}) async {
       Directory(p.join(root, '.dart_tool', 'pubgrade', 'backup'))
           .deleteSync(recursive: true);
       return ToolResult(0, '', []);

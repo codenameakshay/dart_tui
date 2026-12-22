@@ -242,7 +242,7 @@ void main() {
     final root = makeProject({'pubspec.yaml': samplePubspec});
     final fake = FakeTools(sampleOutdated());
     final result = await runCli(['--all', '-C', root], (exe, args,
-        {required workingDirectory, onLine, cancel}) async {
+        {required workingDirectory, environment, onLine, cancel}) async {
       if (exe == 'git') {
         File(p.join(root, 'pubspec.yaml'))
             .writeAsStringSync('$samplePubspec# edited\n');
@@ -279,7 +279,11 @@ void main() {
       final before = snapshot(root);
       final result = await runCli(
           ['--all', '-C', root],
-          (_, __, {required workingDirectory, onLine, cancel}) async =>
+          (_, __,
+                  {required workingDirectory,
+                  environment,
+                  onLine,
+                  cancel}) async =>
               ToolResult(
                   69, '', ['Got socket error trying to find package http.']));
       expect(result.code, ExitCode.unavailable);
@@ -422,7 +426,7 @@ dev_dependencies:
       final root = makeProject({'pubspec.yaml': flutterApp});
       final fake = FakeTools([pub('meta', '1.9.0', resolvable: '1.16.0')]);
       final result = await runCli(['--json', '-C', root], (exe, args,
-          {required workingDirectory, onLine, cancel}) async {
+          {required workingDirectory, environment, onLine, cancel}) async {
         final result =
             await fake.run(exe, args, workingDirectory: workingDirectory);
         return ToolResult(
@@ -435,7 +439,8 @@ dev_dependencies:
       final root = makeProject({'pubspec.yaml': flutterApp});
       final result = await runCli(
           ['--all', '-C', root],
-          (exe, args, {required workingDirectory, onLine, cancel}) =>
+          (exe, args,
+                  {required workingDirectory, environment, onLine, cancel}) =>
               // The real runner, with a tool that is not there.
               runTool('no-such-$exe', args,
                   workingDirectory: workingDirectory));

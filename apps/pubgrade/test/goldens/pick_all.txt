@@ -21,4 +21,4 @@ not upgraded here                                           │
                                                             │
                                                             │
 
-space select   enter review   a all   b non-breaking   t target   / filter   q quit
+space select  enter review  c changelog  ? help  q quit  a all  b non-breaking  t target  / filter

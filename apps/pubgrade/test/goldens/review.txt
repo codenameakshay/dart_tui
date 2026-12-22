@@ -20,5 +20,5 @@ pubgrade  my_app  review 5 upgrades
  dev_dependencies:
 -  lints: ^2.0.0
 +  lints: ^6.1.0
-
-enter apply   t run tests: off   esc back   q quit
+Enter writes this. If something fails, you can roll back.
+enter apply  t run tests: off  c changelogs  esc back  q quit

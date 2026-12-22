@@ -227,6 +227,68 @@ class PubgradeTest(unittest.TestCase):
         self.assertEqual(self.sums(root), before)
         self.assert_usable(app)
 
+    def test_changelog(self):
+        root = self.project()
+        before = self.sums(root)
+        app = self.start(root)
+        app.wait("0 selected")
+        app.key("c")
+        app.wait("BREAKING: remove")
+        self.assertIn("breaking by its version number", app.text())
+        # The changelog tries to clear the screen; only the app may do that.
+        self.assertNotIn(b"Add \x1b[2J", app.output)
+        app.key("\x1b")
+        app.wait("0 selected")
+        self.assertEqual(self.sums(root), before)
+        app.key("q")
+        self.assertEqual(app.finish(), 130)
+        self.assert_usable(app)
+
+    def downloads(self) -> str:
+        """The running `pub cache add` commands of these tests."""
+        return subprocess.run(["pgrep", "-fl", "cache add slow --version 2.0.0"],
+                              stdout=subprocess.PIPE, text=True).stdout
+
+    def test_ctrl_c_during_a_changelog_download(self):
+        root = self.project()
+        before = self.sums(root)
+        for keys in ("\x03", "\x1b"):
+            app = self.start(root)
+            app.wait("0 selected")
+            app.key("j")
+            app.key("c")
+            app.wait("Downloading slow 2.0.0")
+            end = time.monotonic() + TIMEOUT
+            while not self.downloads():
+                self.assertLess(time.monotonic(), end)
+                time.sleep(0.05)
+            app.key(keys)
+            if keys == "\x1b":
+                app.wait("0 selected")
+                while self.downloads():
+                    self.assertLess(time.monotonic(), end)
+                    time.sleep(0.05)
+                app.key("q")
+            self.assertEqual(app.finish(), 130)
+            self.assertEqual(self.downloads(), "")
+            self.assertEqual(self.sums(root), before)
+            self.assert_usable(app)
+
+    def test_ctrl_c_during_the_changelog_command(self):
+        root = self.project()
+        app = self.start(root, "changelog", "slow")
+        end = time.monotonic() + TIMEOUT
+        while not self.downloads():
+            self.assertLess(time.monotonic(), end)
+            app._read(0.05)
+        app.key("\x03")
+        self.assertIn(app.finish(), (130, -signal.SIGINT))
+        end = time.monotonic() + 10
+        while self.downloads():
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.05)
+        self.assert_usable(app)
+
     def test_sigterm_in_the_middle(self):
         root, before, app = self.in_the_middle()
         app.output = b""
