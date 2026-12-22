@@ -176,6 +176,21 @@ String _dropIndent(String line, int count) {
   return line.substring(indent < count ? indent : count);
 }
 
+/// Index right after the closing `-->` (or `>` for `<!-->` / `<!--->`),
+/// or -1 when [text] does not close the comment opened at [open].
+int _commentEnd(String text, int open) {
+  if (open + 4 < text.length && text.codeUnitAt(open + 4) == 0x3e) {
+    return open + 5;
+  }
+  if (open + 5 < text.length &&
+      text.codeUnitAt(open + 4) == 0x2d &&
+      text.codeUnitAt(open + 5) == 0x3e) {
+    return open + 6;
+  }
+  final end = text.indexOf('-->', open + 4);
+  return end < 0 ? -1 : end + 3;
+}
+
 final class _BlockParser {
   final references = <String, String>{};
 
@@ -274,19 +289,42 @@ final class _BlockParser {
 
       if (!openComment && _comment.hasMatch(line)) {
         var end = i;
-        var from = line.indexOf('<!--') + 4;
-        while (end < lines.length && !lines[end].contains('-->', from)) {
-          end++;
-          from = 0;
-        }
-        if (end < lines.length) {
+        var at = line.indexOf('<!--');
+        var lastLine = -1;
+        var lastPos = -1;
+        while (true) {
+          var close = _commentEnd(lines[end], at);
+          if (close < 0) {
+            end++;
+            while (end < lines.length && !lines[end].contains('-->')) {
+              end++;
+            }
+            if (end >= lines.length) {
+              openComment = true;
+              break;
+            }
+            close = lines[end].indexOf('-->') + 3;
+          }
           final rest = lines[end];
-          i = end;
-          lines[i] = rest.substring(rest.indexOf('-->', from) + 3).trimLeft();
-          if (lines[i].isEmpty) i++;
+          while (close < rest.length &&
+              (rest.codeUnitAt(close) == 0x20 ||
+                  rest.codeUnitAt(close) == 0x09)) {
+            close++;
+          }
+          lastLine = end;
+          lastPos = close;
+          if (!rest.startsWith('<!--', close)) break;
+          at = close;
+        }
+        if (lastLine >= 0) {
+          i = lastLine;
+          if (lastPos >= lines[i].length) {
+            i++;
+          } else {
+            lines[i] = lines[i].substring(lastPos);
+          }
           continue;
         }
-        openComment = true;
       }
 
       final table = _parseTable(lines, i);
@@ -297,10 +335,15 @@ final class _BlockParser {
       }
 
       if (_definition.firstMatch(line) case final match?) {
-        references.putIfAbsent(
-            normalizeLabel(match[1]!), () => _destination(match[2]!));
-        i++;
-        continue;
+        final raw = match[2]!;
+        if (raw.length <= _maxDestination + 2) {
+          final dest = _destination(raw);
+          if (dest.length <= _maxDestination) {
+            references.putIfAbsent(normalizeLabel(match[1]!), () => dest);
+            i++;
+            continue;
+          }
+        }
       }
 
       // A paragraph, or a heading underlined with = or -.
@@ -788,9 +831,9 @@ final class _InlineParser {
       return;
     }
     if (!_openComment && text.startsWith('<!--', _pos)) {
-      final end = text.indexOf('-->', _pos + 4);
+      final end = _commentEnd(text, _pos);
       if (end >= 0) {
-        _replace(end + 3, '');
+        _replace(end, '');
         return;
       }
       _openComment = true;
@@ -885,18 +928,20 @@ final class _InlineParser {
   (String, int)? _inlineTarget(int start) {
     var i = _skipSpace(start);
     final from = i;
-    final limit = from + _maxDestination < text.length
-        ? from + _maxDestination
-        : text.length;
-    if (i < limit && text.codeUnitAt(i) == 0x3c) {
+    if (i < text.length && text.codeUnitAt(i) == 0x3c) {
+      final maxEnd = from + _maxDestination + 2;
+      final limit = maxEnd < text.length ? maxEnd : text.length;
       for (i++; i < limit; i++) {
         final c = text.codeUnitAt(i);
         if (c == 0x3e) break;
         if (c == 0x0a || c == 0x3c) return null;
         if (c == 0x5c) i++;
       }
+      if (i >= limit) return null;
       i++;
     } else {
+      final maxEnd = from + _maxDestination + 1;
+      final limit = maxEnd < text.length ? maxEnd : text.length;
       var depth = 0;
       for (; i < limit; i++) {
         final c = text.codeUnitAt(i);
@@ -905,9 +950,8 @@ final class _InlineParser {
         if (c == 0x29 && depth-- == 0) break;
         if (c == 0x5c) i++;
       }
-      if (depth > 0) return null;
+      if (depth > 0 || i >= limit) return null;
     }
-    if (i >= limit) return null;
     final destination = _destination(text.substring(from, i));
 
     final space = _skipSpace(i);

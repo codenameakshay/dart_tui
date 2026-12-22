@@ -46,7 +46,8 @@ const _document = '''
 final _ownCodes = RegExp(
     '\x1b\\[[0-9;:]*m|\x1b]8;;(?:(?:https?://|mailto:)[\x21-\x7e]*)?\x1b\\\\',
     caseSensitive: false);
-final _controls = RegExp('[\x00-\x09\x0b-\x1f\x7f-\x9f\u202a-\u202e]');
+final _controls =
+    RegExp('[\x00-\x09\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ufeff]');
 
 String _generate(Random random) {
   final out = StringBuffer();
@@ -71,12 +72,15 @@ String _generate(Random random) {
   return out.toString();
 }
 
-void _check(String source, int width, String reason) {
+void _check(String source, int width, String reason, {int? maxLength}) {
   for (final plain in [true, false]) {
     final out = renderMarkdown(source,
         width: width, plain: plain, hyperlinks: width.isEven);
     final text = plain ? out : out.replaceAll(_ownCodes, '');
     expect(text, isNot(contains(_controls)), reason: reason);
+    if (maxLength != null) {
+      expect(text.length, lessThan(maxLength), reason: reason);
+    }
     for (final line in text.split('\n')) {
       if (getWidth(line) > width) {
         fail('${getWidth(line)} cells in a width of $width: '
@@ -125,14 +129,33 @@ void main() {
       'nested emphasis': '${'*a **a ' * n}${' b** b*' * n}',
       'stars': '${'*' * n}a${'*' * n}',
       'table header': '| ${'h' * n} |\n|-|\n${'a\n' * n}',
+      'single-line comments': '<!-- -->' * n,
+      'long ref def': '[a]: ${'x' * n}\n\n${'[a]' * 1000}',
+      // Six columns force narrow-table list mode at width 20 (6 * 4 - 3 > 20).
+      'table br label':
+          '| x${'<br>' * 1000}x | b | c | d | e | f |\n|-|-|-|-|-|-|\n'
+              '${'| 1 |\n' * 1000}',
+      'table mark label':
+          '| x${'\u0301' * 1000} | b | c | d | e | f |\n|-|-|-|-|-|-|\n'
+              '${'| 1 |\n' * 1000}',
     };
     inputs.forEach((name, source) {
       test(name.codeUnits.take(20).toString(), () {
         final time = Stopwatch()..start();
-        _check(source, 20, name);
+        _check(source, 20, name, maxLength: 500000);
         // Each takes well under 0.5 s. A quadratic scan would take minutes.
         expect(time.elapsedMilliseconds, lessThan(15000));
       });
     });
+  });
+
+  test('single-line comments scale linearly', () {
+    final source = '<!-- -->' * 60000;
+    final time = Stopwatch()..start();
+    final out = renderMarkdown(source, width: 20, plain: true);
+    time.stop();
+    expect(out, isEmpty);
+    // Linear parsing takes tens of milliseconds; O(N^2) slicing takes seconds.
+    expect(time.elapsedMilliseconds, lessThan(1500));
   });
 }

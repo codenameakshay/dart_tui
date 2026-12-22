@@ -460,8 +460,9 @@ final class _Renderer {
 
   List<String> _table(MdTable table, int width, Style base) {
     final columns = table.header.length;
+    final gridWidth = math.min(width, 500);
     // Too many columns for even one cell each: do not lay them out.
-    if (columns * 4 - 3 > width) return _tableAsList(table, width, base);
+    if (columns * 4 - 3 > gridWidth) return _tableAsList(table, width, base);
 
     final headerStyle = _over(styles.tableHeader, base);
     final header = [
@@ -477,7 +478,7 @@ final class _Renderer {
         natural[c] = math.max(natural[c], _naturalWidth(row[c]));
       }
     }
-    final widths = _columnWidths(natural, width - 3 * (columns - 1));
+    final widths = _columnWidths(natural, gridWidth - 3 * (columns - 1));
     if (widths == null) return _tableAsList(table, width, base);
 
     final border = _over(styles.tableBorder, base);
@@ -495,7 +496,7 @@ final class _Renderer {
     }
 
     return [
-      if (header.any((cell) => cell.isNotEmpty)) ...[
+      if (header.any((cell) => _naturalWidth(cell) > 0)) ...[
         ...row(header),
         _paint([for (final w in widths) '─' * w].join('─┼─'), border),
       ],
@@ -560,11 +561,7 @@ final class _Renderer {
     }
     // Labels repeat in every row, so a long one must not multiply.
     final labels = [
-      for (final cell in table.header)
-        truncate(
-          _inlines(cell, style).map((run) => run.text).join().trim(),
-          40,
-        ),
+      for (final cell in table.header) _tableLabel(_inlines(cell, style)),
     ];
     final out = <String>[];
     for (final row in table.rows) {
@@ -582,6 +579,24 @@ final class _Renderer {
       out.addAll(lines);
     }
     return out;
+  }
+
+  static final _whitespace = RegExp(r'\s+');
+
+  static String _tableLabel(List<_Run> runs) {
+    final raw =
+        runs.map((run) => run.text).join().replaceAll(_whitespace, ' ').trim();
+    if (raw.isEmpty) return '';
+    final out = StringBuffer();
+    var cells = 0;
+    for (final char in raw.characters) {
+      final w = graphemeWidth(char);
+      if (cells == 0 && (w == 0 || char == ' ')) continue;
+      if (cells + w > 40 || out.length + char.length > 120) break;
+      out.write(char);
+      cells += w;
+    }
+    return cells == 0 ? '' : out.toString().trimRight();
   }
 
   static int _naturalWidth(List<_Run> runs) => runs

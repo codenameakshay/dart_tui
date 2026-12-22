@@ -160,6 +160,21 @@ void main() {
       expect(
           marked('&#42;a&#42; &#91;x](https://x.y)'), startsWith('*a* [x](<a'));
     });
+
+    test('empty HTML comment <!--> does not swallow following text', () {
+      expect(
+        plain('Before <!--> Middle <!-- end --> After'),
+        'Before Middle After',
+      );
+      expect(plain('a <!-- b --> <!-- open'), 'a <!-- open');
+    });
+
+    test('empty HTML comment <!---> does not swallow following text', () {
+      expect(
+        plain('Before <!---> Middle <!-- end --> After'),
+        'Before Middle After',
+      );
+    });
   });
 
   group('blocks', () {
@@ -192,6 +207,8 @@ void main() {
       'a\n    b': 'a b',
       '<!-- a\n\nb --> c\n\nd': 'c\n\nd',
       '<!-- open\n\nb': '<!-- open\n\nb',
+      '<!-->\nKeep this!\n<!-- end -->\nAfter': 'Keep this!\n\nAfter',
+      '<!--->\nKeep this!\n<!-- end -->': 'Keep this!',
       '<p align="center">\n  <b>a</b>\n</p>\n<p>b</p>': 'a\nb',
       'a | b\n--|--\n1 | 2': 'a │ b\n──┼──\n1 │ 2',
       '| a |\n|---|': 'a\n─',
@@ -216,6 +233,11 @@ void main() {
         () {
       expect(plain('```\na\n\n```'), '  a');
       expect(styled('```\na\n\n```'), isNot(endsWith('\n')));
+    });
+
+    test('consecutive HTML comments with an unclosed tail', () {
+      expect(plain('<!--> <!-- open'), '<!-- open');
+      expect(plain('<!-- a --> <!-- open'), '<!-- open');
     });
   });
 
@@ -310,6 +332,13 @@ void main() {
         expect(line, endsWith('\x1b]8;;\x1b\\'));
       }
     });
+
+    test('accept an inline destination of exact length 2000', () {
+      final url = 'https://${'a' * 1992}';
+      expect(url.length, 2000);
+      expect(styled('[ok]($url)'), contains('\x1b]8;;$url\x1b\\'));
+      expect(stripAnsi(styled('[ok]($url)')), 'ok');
+    });
   });
 
   group('detectHyperlinks', () {
@@ -387,6 +416,12 @@ void main() {
     test('a very long URL is not made clickable', () {
       final out = styled('[a](https://x.y/${'é' * 900})');
       expect(out, isNot(contains('\x1b]8')));
+    });
+
+    test('long link reference definitions do not multiply across references',
+        () {
+      final source = '[a]: ${'x' * 3000}\n\n${'[a]' * 1000}';
+      expect(plain(source).length, lessThan(20000));
     });
 
     test('tabs in angle-bracket link destinations do not leak or overflow', () {
@@ -518,6 +553,44 @@ void main() {
     test('with thousands of columns do not multiply', () {
       final source = '${'|a' * 5000}\n${'|-' * 5000}\n${'|x\n' * 5000}';
       expect(plain(source).length, lessThan(100000));
+    });
+
+    test('collapse <br> in list-form header labels', () {
+      final out = plain('| a<br>b | c |\n|-|-|\n| 1 | 2 |', 4);
+      expect(out, startsWith('a b:'));
+      expect(out, isNot(startsWith('a\nb:')));
+    });
+
+    test('omit a zero-width-only header row in grid form', () {
+      expect(plain('| \u20e3 | |\n|-|-|\n| 1 | 2 |', 20), '1 │ 2');
+    });
+
+    test('omit a zero-width-only header label in list form', () {
+      final out = plain('| \u20e3 | |\n|-|-|\n| 1 | 2 |', 1);
+      expect(out, plain('| | |\n|-|-|\n| 1 | 2 |', 1));
+      expect(out, isNot(contains(':')));
+    });
+
+    test('do not multiply list-form labels with <br>', () {
+      final brTable =
+          '| x${'<br>' * 500}x | b | c | d |\n|-|-|-|-|\n${'| 1 |\n' * 500}';
+      expect(plain(brTable, 10).length, lessThan(50000));
+    });
+
+    test('do not multiply list-form labels with combining marks', () {
+      final markTable =
+          '| x${'\u0301' * 500} | b | c | d |\n|-|-|-|-|\n${'| 1 |\n' * 500}';
+      expect(plain(markTable, 10).length, lessThan(50000));
+    });
+
+    test('with many columns do not multiply at huge widths', () {
+      final wideTable = '${'|a' * 500}\n${'|-' * 500}\n${'|x\n' * 500}';
+      expect(plain(wideTable, 100000).length, lessThan(50000));
+    });
+
+    test('with wide headers do not multiply padding at huge widths', () {
+      final paddedTable = '| ${'a' * 2000} |\n|-:|\n${'| x |\n' * 2000}';
+      expect(plain(paddedTable, 100000).length, lessThan(1500000));
     });
   });
 
