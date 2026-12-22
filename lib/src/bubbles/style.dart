@@ -521,8 +521,11 @@ final class Style {
       final withBorder = _applyBorder(closed);
       final withMargin = _applyMargin(withBorder);
       final joined = withMargin.join('\n');
-      // Lines closed for the frame stay closed, unless the title opens a style.
-      final isClosed = !identical(closed, constrained) && borderTitle.isEmpty;
+      // Lines closed for the frame stay closed, unless the title or a border
+      // character opens a style.
+      final isClosed = !identical(closed, constrained) &&
+          borderTitle.isEmpty &&
+          !border._hasEscape;
       result = _wrapAnsi(isClosed ? joined : balanceAnsiState(joined));
     }
     return transform != null ? transform!(result) : result;
@@ -630,19 +633,19 @@ final class Style {
     if (width <= 0) return List.filled(lines.length, '');
     final tooWide = [for (final line in lines) _visibleWidth(line) > width];
     if (!tooWide.contains(true)) return lines;
-    final state = AnsiStateTracker();
+    var state = AnsiStateTracker();
     final out = <String>[];
     var reopen = '';
     for (final (i, line) in lines.indexed) {
       if (tooWide[i]) {
         out.add('$reopen${_truncateVisible(line, width, state)}');
+        state = _compactState(state);
         reopen = state.openSequence;
       } else {
         out.add('$reopen$line');
         reopen = '';
-        for (final token in tokenizeAnsi(line)) {
-          if (token.isControl) state.accept(token.value);
-        }
+        _acceptLine(state, line);
+        state = _compactState(state);
       }
     }
     return out;
@@ -650,7 +653,8 @@ final class Style {
 
   /// Gives every line its own complete styling when a border or margin will go
   /// around it: their resets would end a style that spans lines, and that
-  /// style would colour them.
+  /// style would colour them. The colours of this [Style] are opened again
+  /// after each closed line, for the border and margin on its right.
   List<String> _closeLinesInFrame(List<String> lines) {
     final hasFrame = border.enabled ||
         marginBackground != null ||
@@ -661,10 +665,42 @@ final class Style {
     if (!hasFrame || !lines.any((line) => line.contains('\x1b'))) return lines;
     final widths = [for (final line in lines) _visibleWidth(line)];
     final maxW = widths.fold<int>(0, (m, w) => w > m ? w : m);
-    return balanceAnsiState([
-      for (final (i, line) in lines.indexed) '$line${' ' * (maxW - widths[i])}',
-    ].join('\n'))
-        .split('\n');
+    // Without a border, a margin background fills short lines itself.
+    final padsLines = border.enabled || marginBackground == null;
+    final outerOpen =
+        copyWith(hyperlinkUrl: '')._wrapAnsi('\x00').split('\x00').first;
+    var state = AnsiStateTracker();
+    final out = <String>[];
+    for (final (i, line) in lines.indexed) {
+      final reopen = state.openSequence;
+      _acceptLine(state, line);
+      final close = state.closeSequence;
+      final pad = padsLines ? ' ' * (maxW - widths[i]) : '';
+      out.add('$reopen$line$pad$close${close.isEmpty ? '' : outerOpen}');
+      state = _compactState(state);
+    }
+    return out;
+  }
+
+  static void _acceptLine(AnsiStateTracker state, String line) {
+    if (!line.contains('\x1b')) return;
+    for (final token in tokenizeAnsi(line)) {
+      if (token.isControl) state.accept(token.value);
+    }
+  }
+
+  /// Drops codes that a later identical code repeats. Without this, text that
+  /// ends its colours with `ESC[39m` and never resets would reopen every
+  /// earlier colour on each line.
+  static AnsiStateTracker _compactState(AnsiStateTracker state) {
+    if (state.sgrOpenSequence.length < 256) return state;
+    final codes = {
+      for (final token in tokenizeAnsi(state.openSequence).reversed)
+        token.value,
+    };
+    final compact = AnsiStateTracker();
+    codes.toList().reversed.forEach(compact.accept);
+    return compact;
   }
 
   static List<String> _distributeVerticalPadding(
@@ -1287,13 +1323,15 @@ String _truncateVisible(String s, int maxWidth, [AnsiStateTracker? state]) {
     if (isCut) continue;
     if (currentWidth + token.width > maxWidth) {
       b.write(open.closeSequence);
-      if (state == null) break;
       isCut = true;
+      if (state == null) break;
       continue;
     }
     b.write(token.value);
     currentWidth += token.width;
   }
+  // A code inside a grapheme can make the parts narrower than the whole.
+  if (!isCut) b.write(open.closeSequence);
   return b.toString();
 }
 
@@ -1478,6 +1516,10 @@ final class Border {
     this.showBottom = true,
     this.showLeft = true,
   });
+
+  bool get _hasEscape =>
+      '$topLeft$topRight$bottomLeft$bottomRight$horizontal$vertical'
+          .contains('\x1b');
 
   static const none = Border(
     enabled: false,

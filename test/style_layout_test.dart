@@ -91,6 +91,76 @@ void main() {
     });
   });
 
+  group('a frame around styled text', () {
+    test('keeps the outer style on its right side', () {
+      const bg = '\x1b[48;5;4m';
+      expect(
+        const Style(background256: 4, border: Border.normal)
+            .render('\x1b[1mhi\x1b[22m')
+            .split('\n')[1],
+        '$bg|\x1b[1mhi\x1b[22m$_reset$bg|$_reset',
+      );
+      expect(
+        const Style(background256: 4, margin: EdgeInsets.only(right: 1))
+            .render('\x1b[31mhi'),
+        '$bg\x1b[31mhi$_reset$bg $_reset',
+      );
+    });
+
+    test('closes lines that end in CRLF', () {
+      expect(
+        const Style(border: Border.normal).render('\x1b[31mab\r\ncd'),
+        '+--+\n|\x1b[31mab\r$_reset|\n|\x1b[31mcd$_reset|\n+--+',
+      );
+    });
+
+    test('fills the rows added by height with the margin background', () {
+      const style = Style(
+        height: 2,
+        margin: EdgeInsets.only(left: 1),
+        marginBackground: _blue,
+      );
+      final plain = style.render('ab').split('\n');
+      final styled = style.render('\x1b[31mab$_reset').split('\n');
+      expect(styled[1], plain[1]);
+    });
+
+    test('does not leak a style opened by a border character', () {
+      final out = const Style(
+        border: Border(
+          enabled: true,
+          topLeft: '+',
+          topRight: '+',
+          bottomLeft: '+',
+          bottomRight: '+',
+          horizontal: '-',
+          vertical: '\x1b[32m|',
+        ),
+      ).render('\x1b[1mhi$_reset');
+      expect(out, endsWith(_reset));
+    });
+
+    test('does not repeat every earlier colour on each line', () {
+      final text = [
+        for (var i = 0; i < 400; i++) '\x1b[3${i % 8}mline $i\x1b[39m',
+      ].join('\n');
+      for (final style in const [
+        Style(border: Border.normal),
+        Style(width: 4),
+      ]) {
+        final lines = style.render(text).split('\n');
+        expect(lines.map((line) => line.length), everyElement(lessThan(600)));
+        final last = lines.lastWhere((line) => line.contains('line'));
+        final open = last.substring(0, last.indexOf('line'));
+        expect(open, endsWith('\x1b[37m'));
+      }
+    });
+  });
+
+  test('truncate closes a style when a code splits a grapheme', () {
+    expect(truncate('\x1b[31m1\x1b[1m\ufe0f\u20e3', 1), endsWith(_reset));
+  });
+
   test('styling changes no layout, and a frame changes no content', () {
     final random = Random(7);
     const words = ['a', 'to', 'hello', '界', '🙂🙂', 'wrapping', '', '\n'];
