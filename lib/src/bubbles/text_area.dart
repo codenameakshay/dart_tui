@@ -5,6 +5,7 @@ import '../grapheme_width.dart';
 import '../model.dart';
 import '../msg.dart';
 import '../view.dart';
+import 'nested_style.dart';
 import 'style.dart';
 
 /// Style configuration for [TextAreaModel].
@@ -27,7 +28,6 @@ final class TextAreaStyles {
     text: Style(foregroundRgb: RgbColor(205, 214, 244)),
     placeholder: Style(
       foregroundRgb: RgbColor(108, 112, 134),
-      isDim: true,
       isItalic: true,
     ),
   );
@@ -501,7 +501,8 @@ final class TextAreaModel extends Model {
   @override
   View view() {
     if (value.isEmpty && !focused) {
-      return newView(styles.placeholder.render(placeholder));
+      return newView(
+          faintWithoutColour(styles.placeholder).render(placeholder));
     }
     final rows = _visualRows;
     final start = visibleScrollOffset;

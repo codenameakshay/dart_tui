@@ -9,6 +9,7 @@ import '../msg.dart';
 import '../view.dart';
 import 'key_map.dart';
 import 'overlay.dart';
+import 'nested_style.dart';
 import 'style.dart';
 import 'text_input.dart';
 
@@ -128,7 +129,8 @@ final class CommandPaletteStyles {
   /// Applied to the whole selected row, which also starts with `›`.
   final Style selected;
 
-  /// Applied to disabled commands.
+  /// Applied to disabled commands. Where its colour is not written, such as
+  /// with `NO_COLOR`, they are faint.
   final Style disabled;
 
   /// Applied to the letters that match the query, on top of the style of the
@@ -161,7 +163,6 @@ final class CommandPaletteStyles {
     ),
     disabled: Style(
       foregroundRgb: RgbColor(108, 112, 134), // Overlay0
-      isDim: true,
     ),
     match: Style(
       foregroundRgb: RgbColor(249, 226, 175), // Yellow
@@ -185,7 +186,7 @@ final class CommandPaletteStyles {
       backgroundRgb: RgbColor(204, 208, 218),
       isBold: true,
     ),
-    disabled: Style(foregroundRgb: RgbColor(140, 143, 161), isDim: true),
+    disabled: Style(foregroundRgb: RgbColor(140, 143, 161)),
     match: Style(
       foregroundRgb: RgbColor(136, 57, 239),
       isBold: true,
@@ -606,7 +607,7 @@ final class CommandPaletteModel<T> extends Model
         ? styles.selected
         : command.enabled
             ? styles.title
-            : styles.disabled;
+            : faintWithoutColour(styles.disabled);
     final marker = truncate(isSelected ? '› ' : '  ', width);
     final room = width - getWidth(marker);
 

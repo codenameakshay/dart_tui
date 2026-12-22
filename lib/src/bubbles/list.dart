@@ -89,7 +89,6 @@ final class FullListStyles {
     ),
     description: Style(
       foregroundRgb: RgbColor(166, 173, 200), // Subtext0
-      isDim: true,
     ),
     cursor: Style(
       foregroundRgb: RgbColor(203, 166, 247), // Mauve
@@ -104,11 +103,9 @@ final class FullListStyles {
     ),
     statusBar: Style(
       foregroundRgb: RgbColor(88, 91, 112), // Surface2
-      isDim: true,
     ),
     noResults: Style(
       foregroundRgb: RgbColor(166, 173, 200),
-      isDim: true,
     ),
   );
 

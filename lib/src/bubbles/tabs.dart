@@ -37,7 +37,6 @@ final class TabsStyles {
     ),
     inactiveTab: Style(
       foregroundRgb: RgbColor(166, 173, 200), // Subtext0
-      isDim: true,
     ),
     divider: Style(
       foregroundRgb: RgbColor(88, 91, 112), // Surface2

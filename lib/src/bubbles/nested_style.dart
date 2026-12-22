@@ -1,3 +1,4 @@
+import '../msg.dart' show ColorProfile;
 import 'style.dart';
 
 /// A reset, alone or in front of other codes: `ESC[0m`, `ESC[m`, `ESC[0;31m`.
@@ -25,4 +26,19 @@ String renderAround(Style style, String text) {
     final rest = match[1] ?? '';
     return '\x1b[0m$open${rest.isEmpty ? '' : '\x1b[${rest}m'}';
   }));
+}
+
+/// [style], or a faint version of it where its text colour is not written, such
+/// as with `NO_COLOR`.
+///
+/// For text that needs to look different, such as a placeholder. Faint on top
+/// of a muted colour is too dark: many terminals draw it at half brightness.
+Style faintWithoutColour(Style style) {
+  final hasColour = style.foregroundRgb != null ||
+      style.foreground256 != null ||
+      style.foregroundComplete != null ||
+      style.adaptiveForeground != null;
+  final isWritten =
+      (style.profile ?? Style.defaultProfile) != ColorProfile.noColor;
+  return hasColour && !isWritten && style.isDim == null ? style.dim() : style;
 }

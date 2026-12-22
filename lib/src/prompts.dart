@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:characters/characters.dart';
 
 import 'bubbles/multi_select.dart';
+import 'bubbles/nested_style.dart';
 import 'bubbles/style.dart';
 import 'cmd.dart';
 import 'model.dart';
@@ -35,8 +36,8 @@ String _answered(String title, String answer) {
   final lineBreaks = RegExp(r'\r\n|[\r\n]');
   String oneLine(String text) => text.replaceAll(lineBreaks, ' ');
   final oneLineTitle = oneLine(title);
-  final shown =
-      const Style(foreground256: 14, isDim: true).render(oneLine(answer));
+  final shown = faintWithoutColour(const Style(foreground256: 14))
+      .render(oneLine(answer));
   return oneLineTitle.isEmpty ? shown : '$oneLineTitle $shown';
 }
 

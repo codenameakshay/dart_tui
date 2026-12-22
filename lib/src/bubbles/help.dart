@@ -45,7 +45,6 @@ final class HelpStyles {
     ),
     description: Style(
       foregroundRgb: RgbColor(166, 173, 200), // Subtext0
-      isDim: true,
     ),
     separator: Style(
       foregroundRgb: RgbColor(88, 91, 112), // Surface2

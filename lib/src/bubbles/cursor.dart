@@ -2,6 +2,7 @@ import '../cmd.dart';
 import '../model.dart';
 import '../msg.dart';
 import '../view.dart';
+import 'nested_style.dart';
 import 'style.dart';
 
 /// The visual shape rendered for the cursor character.
@@ -37,7 +38,6 @@ final class CursorStyles {
     ),
     blurred: Style(
       foregroundRgb: RgbColor(88, 91, 112), // Surface2
-      isDim: true,
     ),
   );
 }
@@ -116,7 +116,7 @@ final class CursorModel extends Model {
   @override
   View view() {
     if (!focused) {
-      return newView(styles.blurred.render(_char));
+      return newView(faintWithoutColour(styles.blurred).render(_char));
     }
     if (!visible) return newView(' ');
     return newView(styles.focused.render(_char));
