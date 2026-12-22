@@ -9,6 +9,13 @@ Set Height 520
 Set Theme "Dracula"
 Set PlaybackSpeed 1.0
 
+# VHS does not say that it has true colour, so tell the app.
+Hide
+Type "export COLORTERM=truecolor; clear"
+Enter
+Sleep 300ms
+Show
+
 Type "dart run tool/bin/themes.dill   # a dark terminal"
 Enter
 Sleep 2.5s
