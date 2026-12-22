@@ -133,10 +133,15 @@ void main() {
     final c = _Run(false);
     await c.waitFor('OLD count=7');
     await c.stop();
-    expect(registrations, 2);
+    expect(registrations, 4);
     expect(
       handlers.keys,
-      unorderedEquals(['ext.dart_tui.reassemble', 'ext.dart_tui.devStatus']),
+      unorderedEquals([
+        'ext.dart_tui.reassemble',
+        'ext.dart_tui.devStatus',
+        'ext.dart_tui.inspect',
+        'ext.dart_tui.model',
+      ]),
     );
   });
 
