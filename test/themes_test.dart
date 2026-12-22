@@ -89,6 +89,74 @@ void main() {
     }
   });
 
+  test('16 colours keep the colour of statuses and chart series', () {
+    // Slots 0, 7, 8 and 15 are black, grey and white.
+    const grey = {0, 7, 8, 15};
+    int slot(Style style) {
+      final code = int.parse(
+          RegExp(r'\x1b\[(3\d|9\d)m').firstMatch(style.render('x'))![1]!);
+      return code >= 90 ? code - 82 : code - 30;
+    }
+
+    Style.defaultProfile = ColorProfile.ansi;
+    for (final theme in Theme.builtIn) {
+      for (final dark in [true, false]) {
+        Style.hasDarkBackground = dark;
+        // On purpose: no green is readable on every dark and light terminal,
+        // and high-contrast-light uses black for green and yellow.
+        final statuses = [
+          if (theme != Theme.auto && theme != Theme.highContrastLight) ...[
+            theme.success,
+            theme.warning,
+          ],
+          theme.error,
+        ];
+        for (final style in statuses) {
+          expect(grey, isNot(contains(slot(style))), reason: theme.name);
+        }
+        for (final styles in [theme.chartStyles, ChartStyles.defaults]) {
+          final slots = [for (final style in styles.series) slot(style)];
+          // The first series can be the accent, which is text on auto.
+          expect(slots.skip(1).any(grey.contains), isFalse,
+              reason: '${theme.name}: $slots');
+          for (var i = 1; i < slots.length; i++) {
+            expect(slots[i], isNot(slots[i - 1]),
+                reason: '${theme.name}: $slots');
+          }
+        }
+      }
+    }
+  });
+
+  test('a 16-colour slot does not change the other profiles', () {
+    Style plain(Style style) => Style(
+        foregroundRgb: style.foregroundRgb,
+        adaptiveForeground: style.adaptiveForeground);
+    for (final profile in [ColorProfile.trueColor, ColorProfile.ansi256]) {
+      Style.defaultProfile = profile;
+      for (final style in [
+        for (final theme in [
+          Theme.catppuccin,
+          Theme.nord,
+          Theme.dracula,
+          Theme.auto
+        ]) ...[
+          theme.success,
+          theme.warning,
+          theme.error,
+          ...theme.chartStyles.series,
+        ],
+        ...ChartStyles.defaults.series,
+      ]) {
+        final colors = Style(
+            foregroundRgb: style.foregroundRgb,
+            foregroundComplete: style.foregroundComplete,
+            adaptiveForeground: style.adaptiveForeground);
+        expect(colors.render('x'), plain(style).render('x'));
+      }
+    }
+  });
+
   group('without colour', () {
     for (final theme in Theme.builtIn) {
       test('${theme.name} marks the selection and the focus', () {

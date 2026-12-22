@@ -108,20 +108,31 @@ final class Theme {
     ),
     accent: Style(
       foregroundRgb: RgbColor(203, 166, 247), // #CBA6F7 Mauve
+      foregroundComplete: CompleteColor(ansi: 13),
       isBold: true,
     ),
     highlight: Style(
       backgroundRgb: RgbColor(49, 50, 68), // #313244 Surface0
     ),
-    success: Style(foregroundRgb: RgbColor(166, 227, 161)), // #A6E3A1 Green
-    warning: Style(foregroundRgb: RgbColor(249, 226, 175)), // #F9E2AF Yellow
-    error: Style(foregroundRgb: RgbColor(243, 139, 168)), // #F38BA8 Red
+    success: Style(
+      foregroundRgb: RgbColor(166, 227, 161), // #A6E3A1 Green
+      foregroundComplete: CompleteColor(ansi: 10),
+    ),
+    warning: Style(
+      foregroundRgb: RgbColor(249, 226, 175), // #F9E2AF Yellow
+      foregroundComplete: CompleteColor(ansi: 11),
+    ),
+    error: Style(
+      foregroundRgb: RgbColor(243, 139, 168), // #F38BA8 Red
+      foregroundComplete: CompleteColor(ansi: 9),
+    ),
     border: Style(
       foregroundRgb: RgbColor(88, 91, 112), // #585B70 Surface2
       border: Border.rounded,
     ),
     focusBorder: Style(
       foregroundRgb: RgbColor(203, 166, 247), // #CBA6F7 Mauve
+      foregroundComplete: CompleteColor(ansi: 13),
       border: Border.rounded,
     ),
   );
@@ -139,20 +150,31 @@ final class Theme {
     ),
     accent: Style(
       foregroundRgb: RgbColor(136, 192, 208), // #88C0D0 Nord8 Frost
+      foregroundComplete: CompleteColor(ansi: 14),
       isBold: true,
     ),
     highlight: Style(
       backgroundRgb: RgbColor(59, 66, 82), // #3B4252 Nord1
     ),
-    success: Style(foregroundRgb: RgbColor(163, 190, 140)), // #A3BE8C Nord14
-    warning: Style(foregroundRgb: RgbColor(235, 203, 139)), // #EBCB8B Nord13
-    error: Style(foregroundRgb: RgbColor(191, 97, 106)), // #BF616A Nord11
+    success: Style(
+      foregroundRgb: RgbColor(163, 190, 140), // #A3BE8C Nord14
+      foregroundComplete: CompleteColor(ansi: 10),
+    ),
+    warning: Style(
+      foregroundRgb: RgbColor(235, 203, 139), // #EBCB8B Nord13
+      foregroundComplete: CompleteColor(ansi: 11),
+    ),
+    error: Style(
+      foregroundRgb: RgbColor(191, 97, 106), // #BF616A Nord11
+      foregroundComplete: CompleteColor(ansi: 9),
+    ),
     border: Style(
       foregroundRgb: RgbColor(76, 86, 106), // #4C566A Nord3
       border: Border.box,
     ),
     focusBorder: Style(
       foregroundRgb: RgbColor(136, 192, 208), // #88C0D0 Nord8
+      foregroundComplete: CompleteColor(ansi: 14),
       border: Border.box,
     ),
   );
@@ -170,20 +192,31 @@ final class Theme {
     ),
     accent: Style(
       foregroundRgb: RgbColor(189, 147, 249), // #BD93F9 Purple
+      foregroundComplete: CompleteColor(ansi: 13),
       isBold: true,
     ),
     highlight: Style(
       backgroundRgb: RgbColor(68, 71, 90), // #44475A Current Line
     ),
-    success: Style(foregroundRgb: RgbColor(80, 250, 123)), // #50FA7B Green
-    warning: Style(foregroundRgb: RgbColor(255, 184, 108)), // #FFB86C Orange
-    error: Style(foregroundRgb: RgbColor(255, 85, 85)), // #FF5555 Red
+    success: Style(
+      foregroundRgb: RgbColor(80, 250, 123), // #50FA7B Green
+      foregroundComplete: CompleteColor(ansi: 10),
+    ),
+    warning: Style(
+      foregroundRgb: RgbColor(255, 184, 108), // #FFB86C Orange
+      foregroundComplete: CompleteColor(ansi: 11),
+    ),
+    error: Style(
+      foregroundRgb: RgbColor(255, 85, 85), // #FF5555 Red
+      foregroundComplete: CompleteColor(ansi: 9),
+    ),
     border: Style(
       foregroundRgb: RgbColor(98, 114, 164), // #6272A4 Comment
       border: Border.rounded,
     ),
     focusBorder: Style(
       foregroundRgb: RgbColor(189, 147, 249), // #BD93F9 Purple
+      foregroundComplete: CompleteColor(ansi: 13),
       border: Border.rounded,
     ),
   );
@@ -381,12 +414,14 @@ final class Theme {
       ),
     ),
     warning: Style(
+      foregroundComplete: CompleteColor(ansi: 3),
       adaptiveForeground: AdaptiveColor(
         light: RgbColor(142, 85, 8),
         dark: RgbColor(249, 226, 175),
       ),
     ),
     error: Style(
+      foregroundComplete: CompleteColor(ansi: 9),
       adaptiveForeground: AdaptiveColor(
         light: RgbColor(210, 15, 57),
         dark: RgbColor(243, 139, 168),
@@ -596,10 +631,16 @@ final class Theme {
       return ChartStyles(
         series: [
           accent.unsetBold(),
-          for (final color in _series)
+          for (final (color, ansi) in _series)
             if (first == null ||
                 _distance(first, dark ? color.dark : color.light) > 60)
-              Style(foregroundRgb: dark ? color.dark : color.light),
+              Style(
+                foregroundRgb: dark ? color.dark : color.light,
+                // The bright slots are pale on a light background.
+                foregroundComplete: ansi == null
+                    ? null
+                    : CompleteColor(ansi: dark ? ansi : ansi % 8),
+              ),
         ],
         axis: _line,
         label: muted,
@@ -614,10 +655,14 @@ final class Theme {
     return ChartStyles(
       series: [
         accent.unsetBold(),
-        for (final color in _series)
+        for (final (color, ansi) in _series)
           if ((firstLight == null || _distance(firstLight, color.light) > 60) &&
               (firstDark == null || _distance(firstDark, color.dark) > 60))
-            Style(adaptiveForeground: color),
+            Style(
+              adaptiveForeground: color,
+              foregroundComplete:
+                  ansi == null ? null : CompleteColor(ansi: ansi),
+            ),
       ],
       axis: _line,
       label: muted,
@@ -643,32 +688,50 @@ final class Theme {
         textArea: textAreaStyles,
       );
 
-  // The series of [ChartStyles.defaults]. The dark magenta is lighter, because
-  // the original becomes black, on a black background, at 16 colours.
+  // The series of [ChartStyles.defaults]: the colour, and its slot at 16
+  // colours. The dark magenta is lighter than the original.
   static const _series = [
-    AdaptiveColor(
-      light: RgbColor(122, 76, 232), // Violet
-      dark: RgbColor(163, 132, 245),
+    (
+      AdaptiveColor(
+        light: RgbColor(122, 76, 232), // Violet
+        dark: RgbColor(163, 132, 245),
+      ),
+      13
     ),
-    AdaptiveColor(
-      light: RgbColor(200, 80, 0), // Orange
-      dark: RgbColor(236, 122, 51),
+    (
+      AdaptiveColor(
+        light: RgbColor(200, 80, 0), // Orange
+        dark: RgbColor(236, 122, 51),
+      ),
+      9
     ),
-    AdaptiveColor(
-      light: RgbColor(0, 132, 106), // Aqua
-      dark: RgbColor(0, 176, 146),
+    (
+      AdaptiveColor(
+        light: RgbColor(0, 132, 106), // Aqua
+        dark: RgbColor(0, 176, 146),
+      ),
+      6
     ),
-    AdaptiveColor(
-      light: RgbColor(154, 112, 0), // Gold
-      dark: RgbColor(201, 143, 16),
+    (
+      AdaptiveColor(
+        light: RgbColor(154, 112, 0), // Gold
+        dark: RgbColor(201, 143, 16),
+      ),
+      3
     ),
-    AdaptiveColor(
-      light: RgbColor(37, 125, 224), // Blue
-      dark: RgbColor(74, 155, 240),
+    (
+      AdaptiveColor(
+        light: RgbColor(37, 125, 224), // Blue
+        dark: RgbColor(74, 155, 240),
+      ),
+      null // The nearest colours are cyan and bright cyan.
     ),
-    AdaptiveColor(
-      light: RgbColor(201, 58, 120), // Magenta
-      dark: RgbColor(238, 116, 164),
+    (
+      AdaptiveColor(
+        light: RgbColor(201, 58, 120), // Magenta
+        dark: RgbColor(238, 116, 164),
+      ),
+      9
     ),
   ];
 

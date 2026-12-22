@@ -54,7 +54,8 @@ final class ChartStyles {
   /// Defaults for light and dark terminal backgrounds.
   ///
   /// The six series colours have a contrast of at least 3:1 on both, and
-  /// neighbours stay apart for red-green colour-blind readers.
+  /// neighbours stay apart for red-green colour-blind readers. At 16 colours
+  /// there are fewer: use the markers of a line chart to tell series apart.
   static const ChartStyles defaults = ChartStyles(
     series: [
       Style(
@@ -62,24 +63,28 @@ final class ChartStyles {
           light: RgbColor(122, 76, 232), // Violet
           dark: RgbColor(163, 132, 245),
         ),
+        foregroundComplete: CompleteColor(ansi: 13),
       ),
       Style(
         adaptiveForeground: AdaptiveColor(
           light: RgbColor(200, 80, 0), // Orange
           dark: RgbColor(236, 122, 51),
         ),
+        foregroundComplete: CompleteColor(ansi: 9),
       ),
       Style(
         adaptiveForeground: AdaptiveColor(
           light: RgbColor(0, 132, 106), // Aqua
           dark: RgbColor(0, 176, 146),
         ),
+        foregroundComplete: CompleteColor(ansi: 6),
       ),
       Style(
         adaptiveForeground: AdaptiveColor(
           light: RgbColor(154, 112, 0), // Gold
           dark: RgbColor(201, 143, 16),
         ),
+        foregroundComplete: CompleteColor(ansi: 3),
       ),
       Style(
         adaptiveForeground: AdaptiveColor(
@@ -92,6 +97,7 @@ final class ChartStyles {
           light: RgbColor(201, 58, 120), // Magenta
           dark: RgbColor(232, 87, 143),
         ),
+        foregroundComplete: CompleteColor(ansi: 9),
       ),
     ],
     axis: Style(
