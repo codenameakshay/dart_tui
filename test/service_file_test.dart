@@ -45,21 +45,30 @@ void main() {
       final stop = File(stopPath);
       final file = File(serviceFilePath(rootPath));
       var nulls = 0;
-      // What a read without the retries runs into, by error code.
-      final errors = <int?, int>{};
+      // How long plain reads keep failing, in ms, by error code.
+      final errors = <int?, List<int>>{};
       readServiceFile(rootPath);
       sendReady.send(null);
       while (!stop.existsSync()) {
         if (readServiceFile(rootPath) == null) nulls++;
-        try {
-          file.readAsStringSync();
-        } on FileSystemException catch (e) {
-          errors.update(e.osError?.errorCode, (n) => n + 1, ifAbsent: () => 1);
+        final clock = Stopwatch()..start();
+        int? code;
+        var failed = false;
+        while (true) {
+          try {
+            file.readAsStringSync();
+            break;
+          } on FileSystemException catch (e) {
+            failed = true;
+            code = e.osError?.errorCode;
+            if (clock.elapsedMilliseconds > 1000) break;
+          }
         }
+        if (failed) (errors[code] ??= []).add(clock.elapsedMilliseconds);
       }
       return (nulls, errors);
     });
-    late final (int, Map<int?, int>) result;
+    late final (int, Map<int?, List<int>>) result;
     try {
       await ready.first;
       // Many on Windows, to hit the race. Elsewhere each write runs chmod.
@@ -74,6 +83,6 @@ void main() {
       await writer.close();
     }
     final (nulls, errors) = result;
-    expect(nulls, 0, reason: 'errors of plain reads, by code: $errors');
+    expect(nulls, 0, reason: 'ms that plain reads failed, by code: $errors');
   });
 }
