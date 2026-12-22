@@ -56,7 +56,7 @@ platforms. CI does not test them.
 | Console tests: keys, resizing, prompts, `dart_tui create`, `dev` and `devtools`, on Dart 3.5.4 and stable | Windows |
 | Projects made by `dart_tui create`: analyze and test | Linux |
 | Analysis and tests on Dart 3.5.4 | Linux |
-| The example app [pubgrade](apps/pubgrade): analyze and test | Linux, macOS |
+| The example app [pubgrade](apps/pubgrade): analyze and test | Linux, macOS, Windows |
 | Recording scripts and the website build | Linux |
 
 The coverage number leaves out code marked `coverage:ignore`. That includes the
