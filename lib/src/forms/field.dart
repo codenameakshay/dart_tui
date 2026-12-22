@@ -727,7 +727,8 @@ FieldDrawing drawField(
         '${_inline(styles.cursor).render('›')} ${title.first.substring(2)}';
   }
   if (checking) {
-    final note = _inline(styles.description).render('checking…');
+    final note =
+        _inline(faintWithoutColour(styles.description)).render('checking…');
     final fits = width <= 0 || getWidth('${title.last}  $note') <= width;
     fits ? title.last += '  $note' : title.add('    $note');
   }
@@ -737,7 +738,8 @@ FieldDrawing drawField(
   final lines = [
     ...title,
     for (final line in body.lines) '    $line',
-    if (description != null) ...block(description, styles.description, '    '),
+    if (description != null)
+      ...block(description, faintWithoutColour(styles.description), '    '),
   ];
   final error = field.error;
   final errorLines = error == null

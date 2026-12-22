@@ -474,6 +474,7 @@ final class _PartsField<T extends Comparable<T>> extends FormField
   @override
   _Body _body(bool active, FormStyles styles, int room) {
     final look = styles.input ?? InputStyles.defaults;
+    final blank = faintWithoutColour(look.placeholder);
     final value = this.value;
     final shown = active || value == null ? digits : kind.digits(value);
     final line = StringBuffer();
@@ -488,19 +489,20 @@ final class _PartsField<T extends Comparable<T>> extends FormField
 
     for (final (i, typed) in shown.indexed) {
       if (i > 0) {
-        write(kind.separator, digits[i].isEmpty ? look.placeholder : look.text);
+        write(kind.separator, digits[i].isEmpty ? blank : look.text);
       }
       final isHere = active && i == part;
       if (isHere) {
-        final first = typed.isEmpty ? look.placeholder : styles.selectedOption;
+        final first = typed.isEmpty ? blank : styles.selectedOption;
         cursor = width + _leftOf(first) + (isFresh ? 0 : typed.length);
       }
       write(typed, isHere ? styles.selectedOption : look.text);
-      write(kind.blanks[i].substring(typed.length), look.placeholder);
+      write(kind.blanks[i].substring(typed.length), blank);
     }
     final note = value == null ? '' : kind.note(value);
     if (note.isNotEmpty && (room <= 0 || width + 2 + getWidth(note) <= room)) {
-      line.write('  ${_inline(styles.description).render(note)}');
+      line.write(
+          '  ${_inline(faintWithoutColour(styles.description)).render(note)}');
     }
     return _Body([line.toString()], cursor: Cursor(x: cursor, y: 0));
   }
