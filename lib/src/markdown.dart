@@ -398,14 +398,17 @@ final class _Renderer {
   List<String> _code(MdCode code, int width, Style base) {
     final style = _over(styles.codeBlock, base);
     final indent = width - 2 < _minContent ? '' : '  ';
-    final text = code.lines.join('\n').replaceAll('\t', '    ');
+    final text = code.lines.join('\n');
     // One list of runs for each line.
     final lines = [<_Run>[]];
     void add(int start, int end, Style style) {
+      if (start >= end) return;
       final parts = text.substring(start, end).split('\n');
       for (var i = 0; i < parts.length; i++) {
         if (i > 0) lines.add([]);
-        if (parts[i].isNotEmpty) lines.last.add(_Run(parts[i], style));
+        if (parts[i].isNotEmpty) {
+          lines.last.add(_Run(parts[i].replaceAll('\t', '    '), style));
+        }
       }
     }
 

@@ -364,6 +364,28 @@ void main() {
       final out = render('```diff\n+++ a\n--- b\n```');
       expect(stripAnsi(out), '  +++ a\n  --- b');
     });
+
+    test('a tab-indented sh heredoc closes before tabs are expanded', () {
+      final out = render('```sh\ncat <<-EOF\n\thello\n\tEOF\necho after\n```');
+      expect(out, contains('\x1b[38;2;137;180;250mecho\x1b[0m'));
+      expect(
+        stripAnsi(out),
+        '  cat <<-EOF\n      hello\n      EOF\n  echo after',
+      );
+    });
+  });
+
+  group('example/highlight.dart', () {
+    test('missing file exits non-zero with a clean error message', () async {
+      final result = await Process.run(
+        Platform.resolvedExecutable,
+        ['run', 'example/highlight.dart', '.dart_tool/no_such_file.dart'],
+      );
+      expect(result.exitCode, isNot(0));
+      expect(result.stdout, isEmpty);
+      expect(result.stderr, isNotEmpty);
+      expect(result.stderr, isNot(contains('#0')));
+    });
   });
 
   test('the files of this package keep their text', () {

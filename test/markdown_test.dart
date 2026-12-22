@@ -773,6 +773,7 @@ void main() {
 
     test('copyWith replaces each style and keeps the others', () {
       const one = Style(isBlink: true);
+      const oneSyntax = SyntaxStyles(keyword: one);
       final all = const MarkdownStyles().copyWith(
         text: one,
         headings: [one],
@@ -792,6 +793,7 @@ void main() {
         rule: one,
         tableHeader: one,
         tableBorder: one,
+        syntax: oneSyntax,
       );
       List<Object> values(MarkdownStyles s) => [
             s.text, ...s.headings, s.strong, s.emphasis, s.strikethrough, //
@@ -801,6 +803,8 @@ void main() {
           ];
       expect(values(all), everyElement(same(one)));
       expect(values(all.copyWith()), everyElement(same(one)));
+      expect(all.syntax, same(oneSyntax));
+      expect(all.copyWith().syntax, same(oneSyntax));
     });
   });
 

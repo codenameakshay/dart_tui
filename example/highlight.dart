@@ -87,15 +87,21 @@ index 83db48f..bf2a1c4 100644
 ''',
 };
 
-const _extensions = {'yml': 'yaml', 'bash': 'sh', 'patch': 'diff'};
-
 Future<void> main(List<String> args) async {
   if (args.isNotEmpty) {
-    final extension = args.first.split('.').last;
-    final code = File(args.first).readAsStringSync();
-    stdout.write(stdout.hasTerminal
-        ? highlightCode(code, language: _extensions[extension] ?? extension)
-        : code);
+    final String code;
+    try {
+      code = File(args.first).readAsStringSync();
+    } on FileSystemException catch (error) {
+      stderr.writeln('${error.message}: ${args.first}');
+      exitCode = 1;
+      return;
+    }
+    final name = args.first.split(RegExp(r'[/\\]')).last;
+    final dot = name.lastIndexOf('.');
+    final language = dot > 0 ? name.substring(dot + 1) : '';
+    stdout.write(
+        stdout.hasTerminal ? highlightCode(code, language: language) : code);
     return;
   }
   await Program(options: [withAltScreen()]).run(HighlightDemo());
