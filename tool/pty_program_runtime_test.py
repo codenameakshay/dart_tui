@@ -14,6 +14,8 @@ import shutil
 import signal
 import subprocess
 import struct
+import sys
+import tempfile
 import termios
 import time
 import unittest
@@ -22,23 +24,62 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 PROBE = ROOT / "tool" / "pty_program_probe.dart"
 TIMEOUT = 10.0
+# The probe, compiled once: "" is normal, "slow" delays the stdin helper by
+# 400 ms, as a loaded machine does, and "stuck" delays it for a minute.
+PROBES: dict[str, Path] = {}
+DELAYS = {"": 0, "slow": 400, "stuck": 60000}
+
+
+def setUpModule() -> None:
+    directory = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(directory.cleanup)
+    compilers = {}
+    for name, delay in DELAYS.items():
+        PROBES[name] = Path(directory.name) / f"probe{name}.dill"
+        compilers[name] = subprocess.Popen(
+            ["dart", "compile", "kernel",
+             f"-Ddart_tui.test.stdin_delay_ms={delay}",
+             str(PROBE), "-o", str(PROBES[name])],
+            cwd=ROOT, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+    for name, compiler in compilers.items():
+        output, _ = compiler.communicate(timeout=300)
+        if compiler.returncode != 0:
+            raise RuntimeError(f"could not compile {name!r}: {output!r}")
 
 
 class _Probe:
-    def __init__(self, scenario: str, *, rows: int = 24, columns: int = 80):
+    def __init__(
+        self,
+        scenario: str,
+        *,
+        rows: int = 24,
+        columns: int = 80,
+        helper: str = "",
+        in_shell: bool = False,
+        ignore_sighup: bool = False,
+        termios_cc: dict[int, bytes] | None = None,
+    ):
+        command = ["dart", str(PROBES[helper]), scenario]
+        if in_shell:
+            command = [sys.executable, "-c", _SHELL, *command]
         pid, master = pty.fork()
         if pid == 0:
             os.chdir(ROOT)
+            if termios_cc:
+                attrs = termios.tcgetattr(0)
+                for index, value in termios_cc.items():
+                    attrs[6][index] = value
+                termios.tcsetattr(0, termios.TCSANOW, attrs)
+            if ignore_sighup:
+                signal.signal(signal.SIGHUP, signal.SIG_IGN)
             env = os.environ.copy()
-            if scenario.startswith(("logger-", "sync-")):
+            if scenario.startswith(("logger-", "sync-", "next-", "hidden-", "exec-")):
                 env["TERM"] = "xterm-256color"
                 for name in ("CI", "ACCESSIBLE", "DART_TUI_ACCESSIBLE"):
                     env.pop(name, None)
-            os.execvpe(
-                "dart",
-                ["dart", "run", str(PROBE), scenario],
-                env,
-            )
+            os.execvpe(command[0], command, env)
         self.pid = pid
         self.master = master
         self.status: int | None = None
@@ -177,9 +218,43 @@ class _Probe:
         raise AssertionError(message)
 
 
+# A shell with job control, for one job. It starts the job in the foreground,
+# says how it stopped or ended and whether the terminal echoes then, and
+# continues a stopped job after a line ("bg" keeps it in the background).
+_SHELL = r'''
+import os, signal, sys, termios
+signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+def say(text): os.write(1, (text + "\n").encode())
+def flags():
+    lflag = termios.tcgetattr(0)[3]
+    return f"echo={bool(lflag & termios.ECHO)} isig={bool(lflag & termios.ISIG)}"
+job = os.fork()
+if job == 0:
+    os.setpgid(0, 0)
+    os.tcsetpgrp(0, os.getpid())
+    signal.signal(signal.SIGTTOU, signal.SIG_DFL)
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    signal.signal(signal.SIGHUP, signal.SIG_DFL)
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    os.execvp(sys.argv[1], sys.argv[1:])
+say(f"<job {job}>")
+while True:
+    _, status = os.waitpid(job, os.WUNTRACED)
+    os.tcsetpgrp(0, os.getpgrp())
+    if not os.WIFSTOPPED(status):
+        say(f"<ended {os.waitstatus_to_exitcode(status)} {flags()}>")
+        break
+    say(f"<stopped {flags()}>")
+    if os.read(0, 99).strip() != b"bg":
+        os.tcsetpgrp(0, job)
+    os.killpg(job, signal.SIGCONT)
+'''
+
+
 class ProgramRuntimePtyTest(unittest.TestCase):
-    def _probe(self, scenario: str) -> _Probe:
-        probe = _Probe(scenario)
+    def _probe(self, scenario: str, **options) -> _Probe:
+        probe = _Probe(scenario, **options)
         self.addCleanup(probe.close)
         return probe
 
@@ -587,6 +662,341 @@ class ProgramRuntimePtyTest(unittest.TestCase):
         self.assertIn(b"SYNC_AFTER_ASYNC=false", output)
         self.assert_cooked_mode(probe)
 
+    def _next(self, probe: _Probe, lines: list[bytes]) -> bytes:
+        """Types each line in its gap, where nothing reads yet."""
+        for n, line in enumerate(lines):
+            probe.read_until(b"GAP%d" % n)
+            time.sleep(0.05)
+            probe.send(line + b"\r")
+            probe.read_until(b"GOT%d=" % n)
+        output = probe.finish()
+        for n, line in enumerate(lines):
+            self.assertIn(b"GOT%d=[%s]" % (n, line), output)
+        self.assertIn(b"NEXT_DONE", output)
+        self._assert_cursor_shown(output)
+        self.assert_cooked_mode(probe)
+        return output
+
+    def test_line_typed_after_a_program_reaches_the_next_reader(self) -> None:
+        # The helper that reads stdin is slow to stop, so without a wait for it
+        # it takes the line, and nobody gets it.
+        for readers in ("sync", "async", "plain", "syncplain", "child",
+                        "wait-sync"):
+            with self.subTest(readers=readers):
+                probe = self._probe(f"next-{readers}", helper="slow")
+                probe.read_until(b"ENDING_READY")
+                probe.send(b"q")
+                self._next(probe, [b"abc"])
+
+    def test_key_typed_while_a_sync_prompt_draws_is_not_lost(self) -> None:
+        # The hang of test_sync_prompt_after_a_program_gets_the_keys on CI.
+        probe = self._probe("next-late", helper="slow")
+        probe.read_until(b"ENDING_READY")
+        probe.send(b"q")
+        probe.read_until(b"NEXT0")
+        time.sleep(0.05)
+        probe.send(b"abc\r")
+        probe.read_until(b"GOT0=[abc]")
+        probe.finish()
+        self.assert_cooked_mode(probe)
+
+    def test_program_ended_by_ctrl_c_or_an_exception_loses_no_line(self) -> None:
+        for key, ended in ((b"\x03", None), (b"t", b"ENDED_BY=model failed")):
+            with self.subTest(key=key):
+                probe = self._probe("next-sync", helper="slow")
+                probe.read_until(b"ENDING_READY")
+                probe.send(key)
+                output = self._next(probe, [b"abc"])
+                if ended:
+                    self.assertIn(ended, output)
+
+    def test_every_kind_of_reader_in_a_row_gets_its_own_line(self) -> None:
+        probe = self._probe(
+            "next-async-sync-child-child-sync-async-child-plain", helper="slow")
+        probe.read_until(b"ENDING_READY")
+        probe.send(b"q")
+        self._next(probe, [b"one", b"two", b"three", b"four", b"five", b"six",
+                           b"seven", b"eight"])
+
+    def test_answers_typed_ahead_arrive_in_order_and_once(self) -> None:
+        # All in one read of the terminal, together with the key that quits.
+        for readers in ("async-async-sync-plain", "sync-async-syncplain-async"):
+            with self.subTest(readers=readers):
+                probe = self._probe(f"next-{readers}")
+                probe.read_until(b"ENDING_READY")
+                probe.send("qone\rtwéoX\x7f\rthree\rfour\r".encode())
+                output = probe.finish().decode()
+                self.assertIn("GOT0=[one]", output)
+                self.assertIn("GOT1=[twéo]", output)
+                self.assertIn("GOT2=[three]", output)
+                self.assertIn("GOT3=[four]", output)
+                self.assert_cooked_mode(probe)
+
+    def test_late_terminal_reply_is_not_typed_into_the_next_prompt(self) -> None:
+        replies = {
+            "background": (b"q\x1b]11;rgb:1e1e/", b"1e1e/2e2e\x1b\\"),
+            "cursor": (b"q\x1b[12", b";40R"),
+            "capability": (b"q\x1bP1+r524742", b"=31\x1b\\"),
+            "after the Escape key": (b"\x1b\x1b[?20", b"26;2$y"),
+            "all late": (b"q", b"\x1b[?2026;2$y\x1b]11;rgb:1e1e/1e1e/2e2e\x07"),
+        }
+        for name, (first, rest) in replies.items():
+            for reader in ("sync", "async", "plain", "syncplain"):
+                with self.subTest(reply=name, reader=reader):
+                    probe = self._probe(f"next-{reader}", helper="slow")
+                    probe.read_until(b"ENDING_READY")
+                    probe.send(first)
+                    probe.read_until(b"GAP0")
+                    probe.send(rest)
+                    probe.read_until(b"NEXT0")
+                    time.sleep(0.1)
+                    probe.send(b"abc\r")
+                    probe.read_until(b"GOT0=")
+                    self.assertIn(b"GOT0=[abc]", probe.finish())
+                    self.assert_cooked_mode(probe)
+
+    def test_reply_after_esc_in_a_sync_prompt_is_not_typed_into_the_next(self) -> None:
+        for reader in ("sync", "plain"):
+            with self.subTest(reader=reader):
+                probe = self._probe(f"next-sync-{reader}")
+                probe.read_until(b"ENDING_READY")
+                probe.send(b"q")
+                probe.read_until(b"NEXT0")
+                # Esc cancels the prompt, which has read the reply's start too.
+                probe.send(b"\x1b\x1b[?20")
+                probe.read_until(b"GOT0=[null]")
+                probe.send(b"26;2$y")
+                probe.read_until(b"NEXT1")
+                time.sleep(0.1)
+                probe.send(b"abc\r")
+                probe.read_until(b"GOT1=")
+                self.assertIn(b"GOT1=[abc]", probe.finish())
+                self.assert_cooked_mode(probe)
+
+    def test_stuck_stdin_helper_delays_the_exit_for_two_seconds_only(self) -> None:
+        probe = self._probe("next-child", helper="stuck")
+        probe.read_until(b"ENDING_READY")
+        time.sleep(0.2)
+        started = time.monotonic()
+        os.kill(probe.pid, signal.SIGTERM)
+        probe.read_until(b"GAP0")
+        self.assertLess(time.monotonic() - started, 5)
+        probe.send(b"abc\r")
+        self.assertIn(b"NEXT_DONE", probe.finish())
+        self.assert_cooked_mode(probe)
+
+    def _hidden(self, scenario: str, **options) -> tuple[_Probe, int]:
+        """A job of a small shell that asks for a secret in plain mode."""
+        probe = self._probe(scenario, in_shell=True, **options)
+        probe.read_until(b"SECRET:")
+        # The isolate that watches for signals needs a moment to start.
+        time.sleep(0.3)
+        self.assertFalse(termios.tcgetattr(probe.master)[3] & termios.ECHO)
+        job = bytes(probe.data).split(b"<job ", 1)[1].split(b">", 1)[0]
+        return probe, int(job)
+
+    def test_signal_in_a_hidden_plain_prompt_leaves_the_echo_on(self) -> None:
+        for scenario in ("hidden-async", "hidden-sync"):
+            for number in ("ctrl-c", signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                with self.subTest(scenario=scenario, signal=number):
+                    probe, job = self._hidden(scenario)
+                    if number == "ctrl-c":
+                        probe.send(b"hunter\x03")
+                        number = signal.SIGINT
+                    else:
+                        os.kill(job, number)
+                    # Still ended by the signal, as a shell expects.
+                    probe.read_until(b"<ended %d echo=True isig=True>" % -number)
+                    self.assertNotIn(b"hunter", probe.data)
+                    probe.finish()
+                    self.assert_cooked_mode(probe)
+
+    def test_ctrl_c_in_a_hidden_plain_prompt_is_never_swallowed(self) -> None:
+        # The isolate that watches for signals stops at the same moment, and
+        # used to take one in eight of these with it. So try many at once.
+        for scenario in ("hidden-async", "hidden-sync"):
+            with self.subTest(scenario=scenario):
+                probes = [self._probe(scenario, in_shell=True) for _ in range(12)]
+                for probe in probes:
+                    probe.read_until(b"SECRET:")
+                time.sleep(0.3)
+                for probe in probes:
+                    probe.send(b"\x03")
+                for probe in probes:
+                    probe.read_until(b"<ended -2 echo=True isig=True>")
+                    self.assertEqual(probe.data.count(b"SECRET:"), 1)
+
+    def test_ctrl_z_in_a_hidden_plain_prompt_stops_with_echo_and_resumes(self) -> None:
+        for scenario in ("hidden-async", "hidden-sync"):
+            for background in (False, True):
+                with self.subTest(scenario=scenario, background=background):
+                    probe, _ = self._hidden(scenario)
+                    probe.send(b"hunter\x1a")
+                    probe.read_until(b"<stopped echo=True isig=True>")
+                    if background:
+                        probe.send(b"bg\r")
+                        # In the background it stops again and leaves the
+                        # terminal of the shell alone.
+                        probe.read_until_count(b"<stopped echo=True isig=True>", 2)
+                    probe.send(b"fg\r")
+                    probe.read_until_count(b"SECRET:", 2)
+                    lflag = termios.tcgetattr(probe.master)[3]
+                    self.assertFalse(lflag & termios.ECHO)
+                    probe.send(b"swordfish\r")
+                    probe.read_until(b"HIDDEN_ANSWER=[swordfish]")
+                    probe.read_until(b"<ended 0 echo=True isig=True>")
+                    self.assertNotIn(b"hunter", probe.data)
+                    self.assertEqual(probe.data.count(b"swordfish"), 1)
+                    probe.finish()
+                    self.assert_cooked_mode(probe)
+
+    def test_uncaught_error_in_a_hidden_plain_prompt_leaves_the_echo_on(self) -> None:
+        probe, job = self._hidden("hidden-throw")
+        os.kill(job, signal.SIGUSR1)
+        probe.read_until(b"<ended 255 echo=True isig=True>")
+        self.assertIn(b"uncaught while hidden", probe.data)
+        probe.finish()
+        self.assert_cooked_mode(probe)
+
+    def test_hidden_double_stop_does_not_clobber_reused_memory(self) -> None:
+        probe = self._probe("hidden-double-stop")
+        output = probe.finish()
+        self.assertIn(b"DOUBLE_STOP_OK", output)
+        self.assert_cooked_mode(probe)
+
+    def test_signal_between_two_hidden_prompts_leaves_echo_on(self) -> None:
+        for scenario in ("hidden-two-async", "hidden-two-sync"):
+            for delay in (0.0, 0.005, 0.02):
+                with self.subTest(scenario=scenario, delay=delay):
+                    probe = self._probe(scenario, in_shell=True)
+                    probe.read_until(b"SECRET1:")
+                    time.sleep(0.3)
+                    self.assertFalse(termios.tcgetattr(probe.master)[3] & termios.ECHO)
+                    job = int(bytes(probe.data).split(b"<job ", 1)[1].split(b">", 1)[0])
+                    probe.send(b"secret1\r")
+                    probe.read_until(b"SECRET2:")
+                    if delay:
+                        time.sleep(delay)
+                    os.kill(job, signal.SIGTERM)
+                    probe.read_until(b"<ended -15 echo=True isig=True>")
+                    before = bytes(probe.data).split(b"P1_DONE=", 1)[0]
+                    self.assertNotIn(b"secret1", before)
+                    probe.finish()
+                    self.assert_cooked_mode(probe)
+
+    def test_hidden_prompt_ignores_sighup_when_sig_ign(self) -> None:
+        probe = self._probe("hidden-async", ignore_sighup=True)
+        probe.read_until(b"SECRET:")
+        time.sleep(0.3)
+        self.assertFalse(termios.tcgetattr(probe.master)[3] & termios.ECHO)
+        os.kill(probe.pid, signal.SIGHUP)
+        time.sleep(0.2)
+        self.assertFalse(termios.tcgetattr(probe.master)[3] & termios.ECHO)
+        probe.send(b"swordfish\r")
+        probe.read_until(b"HIDDEN_ANSWER=[swordfish]")
+        before = bytes(probe.data).split(b"HIDDEN_ANSWER=", 1)[0]
+        self.assertNotIn(b"swordfish", before)
+        probe.finish()
+        self.assert_cooked_mode(probe)
+
+    def test_hidden_async_prompt_in_worker_isolate_is_refused(self) -> None:
+        probe = self._probe("hidden-worker-async")
+        output = probe.finish()
+        self.assertIn(b"WORKER_ASYNC_REFUSED", output)
+        self.assertNotIn(b"SECRET:", output)
+        self.assert_cooked_mode(probe)
+
+    def test_hidden_prompt_restores_echo_when_stdout_write_throws(self) -> None:
+        for scenario in ("hidden-write-throws-async", "hidden-write-throws-sync"):
+            with self.subTest(scenario=scenario):
+                probe = self._probe(scenario)
+                output = probe.finish()
+                self.assertIn(b"WRITE_THROW_CAUGHT", output)
+                self.assert_cooked_mode(probe)
+
+    def test_hidden_throw_special_eol_preserved(self) -> None:
+        cc = {termios.VEOL: b"\x7f"}
+        if sys.platform == "darwin":
+            cc[termios.VEOL2] = b"\x00"
+        probe, job = self._hidden("hidden-throw", termios_cc=cc)
+        os.kill(job, signal.SIGUSR1)
+        probe.read_until(b"<ended 255 echo=True isig=True>")
+        actual_cc = termios.tcgetattr(probe.master)[6]
+        self.assertEqual(actual_cc[termios.VEOL], b"\x7f")
+        if sys.platform == "darwin":
+            self.assertEqual(actual_cc[termios.VEOL2], b"\x00")
+        probe.finish()
+        self.assert_cooked_mode(probe)
+
+    def test_hidden_bare_throw_without_ctty_restores_echo(self) -> None:
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        os.set_blocking(master, False)
+        try:
+            env = os.environ.copy()
+            env["TERM"] = "xterm-256color"
+            for name in ("CI", "ACCESSIBLE", "DART_TUI_ACCESSIBLE"):
+                env.pop(name, None)
+            proc = subprocess.Popen(
+                ["dart", str(PROBES[""]), "hidden-bare-throw"],
+                cwd=ROOT,
+                env=env,
+                stdin=slave,
+                stdout=slave,
+                stderr=slave,
+                start_new_session=True,
+                close_fds=True,
+            )
+        finally:
+            os.close(slave)
+        data = bytearray()
+        deadline = time.monotonic() + TIMEOUT
+        while proc.poll() is None and time.monotonic() < deadline:
+            readable, _, _ = select.select([master], [], [], 0.1)
+            if readable:
+                try:
+                    data.extend(os.read(master, 65536))
+                except OSError as error:
+                    if error.errno != errno.EIO:
+                        raise
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=2)
+            self.fail(f"probe did not exit before timeout; output={bytes(data)!r}")
+        while True:
+            try:
+                chunk = os.read(master, 65536)
+                if not chunk:
+                    break
+                data.extend(chunk)
+            except OSError as error:
+                if error.errno in (errno.EAGAIN, errno.EWOULDBLOCK, errno.EIO):
+                    break
+                raise
+        self.assertEqual(proc.returncode, 255, bytes(data))
+        self.assertIn(b"BARE_HIDDEN_READY", bytes(data))
+        lflag = termios.tcgetattr(master)[3]
+        self.assertTrue(lflag & termios.ECHO)
+        self.assertTrue(lflag & termios.ISIG)
+
+    def test_exec_settle_race(self) -> None:
+        for helper in ("", "slow"):
+            with self.subTest(helper=helper):
+                probe = self._probe("exec-settle-race", helper=helper)
+                output = probe.finish()
+                self.assertIn(b"EXEC_SETTLE_CHILD", output)
+                self.assertIn(b"EXEC_SETTLE_RACE_OK", output)
+                self.assert_cooked_mode(probe)
+
+    def test_app_that_handles_ctrl_c_itself_exits_with_the_echo_on(self) -> None:
+        for scenario in ("hidden-handled", "hidden-handled-once"):
+            with self.subTest(scenario=scenario):
+                probe, _ = self._hidden(scenario)
+                probe.send(b"\x03")
+                probe.read_until(b"<ended 7 echo=True isig=True>")
+                probe.finish()
+                self.assert_cooked_mode(probe)
+
     def test_sync_prompt_ctrl_c_exits_130_with_terminal_cooked(self) -> None:
         probe = self._probe("sync-exit")
         probe.read_until(b"SYNC_PROMPT")
@@ -639,6 +1049,16 @@ class PlainPipeTest(unittest.TestCase):
         self.assertNotIn(b"\x1b", result.stdout)
         return result.stdout.decode()
 
+    def test_lines_after_a_program_reach_the_next_readers_from_a_pipe(self) -> None:
+        # With the helper slow to stop, and the end of input already there.
+        result = subprocess.run(
+            ["dart", str(PROBES["slow"]), "next-plain-syncplain-plain-syncplain"],
+            cwd=ROOT, input=b"qone\ntwo\nthree\n", capture_output=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for n, answer in enumerate((b"one", b"two", b"three", b"null")):
+            self.assertIn(b"GOT%d=[%s]" % (n, answer), result.stdout)
+
     def test_prompts_chain_answers_from_a_pipe(self) -> None:
         out = self._run("example/prompts_chain.dart", b"2\ny\nAkshay\n")
         self.assertIn("1. Vanilla\n2. Chocolate\n3. Strawberry\n", out)
@@ -679,6 +1099,17 @@ class PlainPipeTest(unittest.TestCase):
         self.assertIn("deploy  = true", out)
         self.assertIn("regions = [iad, sfo]", out)
 
+    def test_hidden_prompts_with_devnull_stdin_return_null(self) -> None:
+        for scenario in ("hidden-async", "hidden-sync"):
+            with self.subTest(scenario=scenario):
+                result = subprocess.run(
+                    ["dart", str(PROBES[""]), scenario],
+                    cwd=ROOT, stdin=subprocess.DEVNULL,
+                    capture_output=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(b"HIDDEN_ANSWER=[null]", result.stdout)
+
 
 class _Tmux:
     """A detached tmux pane: a real terminal emulator with scrollback."""
@@ -690,6 +1121,9 @@ class _Tmux:
             f"cd {shlex.quote(str(ROOT))} && {command}; sleep 60",
         )
         self._tmux("set-option", "-t", "t", "history-limit", "5000")
+
+    def cursor_visible(self) -> bool:
+        return self._tmux("display-message", "-p", "-t", "t", "#{cursor_flag}") == "1\n"
 
     def _tmux(self, *args: str) -> str:
         return subprocess.run(
@@ -727,7 +1161,7 @@ class _Tmux:
 @unittest.skipUnless(shutil.which("tmux"), "tmux is not installed")
 class LoggerTmuxTest(unittest.TestCase):
     def test_logger_progress_and_stdout_stderr_logs_survive_terminal_replay(self) -> None:
-        pane = _Tmux(f"dart run {shlex.quote(str(PROBE))} logger-interleave")
+        pane = _Tmux(f"dart {shlex.quote(str(PROBES['']))} logger-interleave")
         self.addCleanup(pane.close)
         lines = pane.wait_for("INTERLEAVE_DONE")
         text = "\n".join(lines)
@@ -748,12 +1182,12 @@ class LoggerTmuxTest(unittest.TestCase):
 class InlineRenderingTmuxTest(unittest.TestCase):
     """Inline frames keep the shell history above them (#18)."""
 
-    def _run(self, scenario: str) -> _Tmux:
+    def _run(self, scenario: str, rows: int = 24, after: str = "") -> _Tmux:
         command = (
             "printf 'MARK_1\\nMARK_2\\nMARK_3\\n'; "
-            f"dart run {shlex.quote(str(PROBE))} {scenario}; echo AFTER_MARK"
+            f"dart {shlex.quote(str(PROBES['']))} {scenario}; {after}echo AFTER_MARK"
         )
-        pane = _Tmux(command)
+        pane = _Tmux(command, rows=rows)
         self.addCleanup(pane.close)
         return pane
 
@@ -867,6 +1301,23 @@ class InlineRenderingTmuxTest(unittest.TestCase):
                 )
                 for n in (1, 2, 3):
                     self._index(lines, f"MARK_{n}")
+
+    def test_first_frame_taller_than_alt_screen_keeps_the_last_row(self) -> None:
+        for scenario in ("alt-tall", "alt-tall-cell"):
+            with self.subTest(scenario=scenario):
+                pane = self._run(scenario, rows=10, after="stty -a; ")
+                pane.wait_for("ALT_ROW_1 of 10")
+                time.sleep(0.3)
+                # The first frame has 24 rows, the next one the real 10.
+                self.assertEqual(
+                    pane.history()[-10:],
+                    [f"ALT_ROW_{row} of 10" for row in range(1, 11)],
+                )
+                pane.keys("q")
+                text = " ".join(pane.wait_for("AFTER_MARK")).replace(";", " ")
+                self.assertIn(" icanon ", text)
+                self.assertIn(" echo ", text)
+                self.assertTrue(pane.cursor_visible())
 
     def test_sequential_programs_start_below_each_other(self) -> None:
         for scenario in ("inline-chain", "inline-chain-cell"):

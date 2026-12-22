@@ -142,6 +142,8 @@ final class ProgressModel extends Model {
       margin: base.margin,
       border: base.border,
       borderForeground: base.borderForeground,
+      borderForegroundComplete: base.borderForegroundComplete,
+      adaptiveBorderForeground: base.adaptiveBorderForeground,
       borderBackground: base.borderBackground,
       marginBackground: base.marginBackground,
       borderTitle: base.borderTitle,

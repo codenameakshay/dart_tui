@@ -375,9 +375,12 @@ final class TextAreaModel extends Model {
     if (target == location.visualRow) return this;
     final targetRow = rows[target];
     final targetChars = _logicalLines[targetRow.logicalRow].characters.toList();
+    // The end of a wrapped row is the start of the next one.
+    final last =
+        targetRow.end < targetChars.length ? targetRow.end - 1 : targetRow.end;
     var col = targetRow.start;
     var cells = 0;
-    while (col < targetRow.end) {
+    while (col < last) {
       final next = graphemeWidth(targetChars[col]);
       if (cells + next > location.cellColumn) break;
       cells += next;

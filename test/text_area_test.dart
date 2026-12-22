@@ -351,4 +351,38 @@ void main() {
       expect(ta.update(PasteEndMsg()).$1, same(ta));
     });
   });
+
+  test('up and down move one visual row, whatever the characters', () {
+    // Every text of 1 to 8 narrow and wide letters, from every position.
+    var presses = 0;
+    for (var length = 1; length <= 8; length++) {
+      for (var bits = 0; bits < 1 << length; bits++) {
+        final text = [
+          for (var i = 0; i < length; i++) bits >> i & 1 == 0 ? 'a' : '界',
+        ].join();
+        for (var width = 3; width <= 6; width++) {
+          for (var col = 0; col <= length; col++) {
+            final area = TextAreaModel(
+              value: text,
+              width: width,
+              maxHeight: 20,
+              cursorCol: col,
+            );
+            final row = area.view().cursor!.y;
+            for (final (key, step) in [(KeyCode.up, -1), (KeyCode.down, 1)]) {
+              final next = area.update(KeyPressMsg(TeaKey(code: key))).$1
+                  as TextAreaModel;
+              expect(
+                next.view().cursor!.y,
+                (row + step).clamp(0, area.visualLineCount - 1),
+                reason: '$key in "$text", width $width, column $col',
+              );
+              presses++;
+            }
+          }
+        }
+      }
+    }
+    expect(presses, greaterThan(30000));
+  });
 }

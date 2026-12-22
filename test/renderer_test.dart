@@ -642,4 +642,110 @@ void main() {
       expect(buf.toString(), isNot(contains(';1H')));
     });
   });
+
+  group('an alternate-screen frame taller than the terminal', () {
+    for (final cellRenderer in [false, true]) {
+      final name = cellRenderer ? 'CellRenderer' : 'AnsiRenderer';
+      late StringBuffer buf;
+      late int rows;
+
+      TeaRenderer create({bool knowsSize = true}) {
+        final lines = knowsSize ? () => rows : null;
+        return cellRenderer
+            ? CellRenderer(
+                output: CaptureSink(buf),
+                defaultAltScreen: true,
+                defaultHideCursor: false,
+                terminalLines: lines,
+              )
+            : AnsiRenderer(
+                output: CaptureSink(buf),
+                defaultAltScreen: true,
+                defaultHideCursor: false,
+                terminalLines: lines,
+              );
+      }
+
+      setUp(() {
+        buf = StringBuffer();
+        rows = 3;
+      });
+
+      test('$name shows its first rows and never moves below the last one', () {
+        final renderer = create();
+        renderer.render(newView('a\nb\nc\nd\ne'));
+        renderer.render(newView('a\nb\nz'));
+        final out = buf.toString();
+        expect(out, isNot(contains('\x1b[4;1H')));
+        expect(out, isNot(contains('\x1b[5;1H')));
+        expect(out, contains('c'));
+        expect(out, endsWith('\x1b[3;1Hz'));
+      });
+
+      test('$name does not erase rows of a terminal that shrank', () {
+        rows = 5;
+        final renderer = create()..render(newView('a\nb\nc\nd\ne'));
+        rows = 3;
+        buf.clear();
+        renderer.render(newView('a\nb\nz'));
+        expect(buf.toString(), '\x1b[3;1Hz');
+      });
+
+      test('$name shows the rows left out once the terminal grows', () {
+        final renderer = create()..render(newView('a\nb\nc\nd\ne'));
+        rows = 4;
+        buf.clear();
+        renderer.render(newView('a\nb\nc\nd\ne'));
+        expect(buf.toString(), '\x1b[4;1Hd');
+        rows = 9;
+        buf.clear();
+        renderer
+          ..render(newView('a\nb\nc\nd\ne'))
+          ..render(newView('a\nb\nc\nd\ne'));
+        expect(buf.toString(), '\x1b[5;1He');
+      });
+
+      test('$name closes a style that ends in the rows left out', () {
+        create().render(newView('a\nb\n\x1b[31mc\nd\x1b[0m'));
+        expect(buf.toString(), endsWith('\x1b[31mc\x1b[0m'));
+      });
+
+      test('$name writes the same bytes for a frame that fits', () {
+        void frames(TeaRenderer renderer) => renderer
+          ..render(newView('\x1b[31ma\nb\x1b[0m\nc'))
+          ..render(newView('a\nb'))
+          ..render(newView('x\ny\nz'));
+        frames(create());
+        final fitted = buf.toString();
+        buf.clear();
+        frames(create(knowsSize: false));
+        expect(fitted, buf.toString());
+      });
+    }
+  });
+
+  test('AnsiRenderer writes long open styles as they are', () {
+    // Style.render shortens these. A frame keeps its bytes.
+    String frame(String top) {
+      final buf = StringBuffer();
+      AnsiRenderer(
+        output: CaptureSink(buf),
+        defaultAltScreen: true,
+        defaultHideCursor: false,
+        terminalLines: () => 80,
+      ).render(newView('$top${'\x1b[31ma\n' * 90}'));
+      AnsiRenderer(
+        output: CaptureSink(buf),
+        defaultAltScreen: false,
+        defaultHideCursor: false,
+        terminalLines: () => 80,
+      ).render(newView('$top${'\x1b[31ma\n' * 70}'));
+      return buf.toString();
+    }
+
+    final out = frame('');
+    const red = '\x1b[31m';
+    expect(out, contains('\x1b[80;1H\x1b[K${red * 80}a\x1b[0m'));
+    expect(out, contains('${red * 70}a\x1b[0m'));
+  });
 }

@@ -290,8 +290,7 @@ void main() {
       expect(ulCells[4].underline, isFalse);
     });
 
-    test('a coloured left border and the margins keep their own background',
-        () {
+    test('a coloured border and margin look the same as around plain text', () {
       const framed = Style(
         foregroundRgb: RgbColor(0, 0, 255),
         backgroundRgb: RgbColor(40, 40, 40),
@@ -305,14 +304,15 @@ void main() {
         styles: const TabsStyles(content: framed),
       ).view().content.split('\n');
       final row = _parseCells(framedLines[framedLines.length - 3]);
+      // The frame is the one that Style draws around plain text.
+      final plain = _parseCells(framed.render('a b c').split('\n')[2]);
+      expect(row, hasLength(plain.length));
+      for (var x = 0; x < row.length; x++) {
+        if (row[x].char != 'b') expect(row[x], plain[x], reason: 'cell $x');
+      }
       expect(row.first.bg, '48;2;200;200;0');
-      expect(row[1].char, '│');
       expect(row[1].fg, '38;2;0;255;0');
-      expect(row[1].bg, isNull);
-      expect(row[row.length - 2].char, '│');
-      expect(row[row.length - 2].fg, '38;2;0;255;0');
-      expect(row.last.bg, '48;2;200;200;0');
-      expect(row.firstWhere((c) => c.char == 'c').fg, '38;2;0;0;255');
+      expect(row.firstWhere((c) => c.char == 'b').fg, '38;2;255;0;0');
     });
 
     test('NO_COLOR keeps the text attributes', () {
@@ -752,6 +752,8 @@ List<_Cell> _parseCells(String line) {
           bold = true;
         } else if (code == 4) {
           underline = true;
+        } else if (code == 24) {
+          underline = false;
         } else if (code == 39) {
           fg = null;
         } else if (code == 49) {

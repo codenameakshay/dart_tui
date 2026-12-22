@@ -3,6 +3,33 @@ import 'package:test/test.dart';
 
 void main() {
   group('ProgressModel', () {
+    test('coloured cells keep the border colours of the filled style', () {
+      String bar(Style filled) => ProgressModel(
+            fraction: 1,
+            width: 1,
+            colors: const [RgbColor(9, 9, 9)],
+            styles: ProgressStyles(filled: filled),
+          ).view().content;
+      const base = Style(
+        border: Border.normal,
+        backgroundRgb: RgbColor(0, 0, 0),
+        profile: ColorProfile.trueColor,
+      );
+      expect(
+        bar(base.withBorderForegroundComplete(
+          const CompleteColor(trueColor: RgbColor(1, 2, 3)),
+        )),
+        contains('\x1b[38;2;1;2;3m+'),
+      );
+      expect(
+        bar(base.withAdaptiveBorderForeground(const AdaptiveColor(
+          light: RgbColor(4, 5, 6),
+          dark: RgbColor(7, 8, 9),
+        ))),
+        contains('\x1b[38;2;7;8;9m+'),
+      );
+    });
+
     test('fraction 0 shows empty bar', () {
       final p = ProgressModel(fraction: 0, width: 10);
       final content = p.view().content;

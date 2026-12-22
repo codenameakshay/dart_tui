@@ -131,6 +131,13 @@ List<T> _clipRows<T>(List<T> rows, int maxRows) =>
         ? rows.sublist(rows.length - maxRows)
         : rows;
 
+/// The rows of an alternate-screen frame that a terminal of [maxRows] rows can
+/// show (all of them when [maxRows] <= 0). The terminal moves the cursor to
+/// its last row for any row below it, so writing or erasing the others would
+/// hit that row.
+List<T> _fitRows<T>(List<T> rows, int maxRows) =>
+    maxRows > 0 && rows.length > maxRows ? rows.sublist(0, maxRows) : rows;
+
 /// An inline (normal-screen) frame: the rows it occupies below the row the
 /// cursor was on when it first rendered (#18).
 ///
@@ -291,8 +298,9 @@ final class _CursorRendererState {
 /// never push frame rows into scrollback.
 final class AnsiRenderer implements TeaRenderer {
   /// [terminalColumns] and [terminalLines] report the physical terminal size
-  /// used to fit inline frames; they default to stdout's size (0 = unknown,
-  /// no fitting).
+  /// used to fit frames; they default to stdout's size (0 = unknown, no
+  /// fitting). An alternate-screen frame taller than the terminal shows its
+  /// first rows.
   AnsiRenderer({
     required IOSink output,
     IOSink? logSink,
@@ -332,6 +340,11 @@ final class AnsiRenderer implements TeaRenderer {
       ? null
       : (row, column) => _frame.place(_output, row - _clippedRows, column);
 
+  /// Whether the last frame was cut and the terminal has grown since, so that
+  /// the same content now shows more than those [shown] rows.
+  bool _showsMoreThan(int shown) =>
+      _clippedRows > 0 && _terminalLines() > shown;
+
   @override
   void render(View view) {
     final wantsAlt = _modes.effectiveAltScreen(view);
@@ -345,7 +358,9 @@ final class AnsiRenderer implements TeaRenderer {
     if (view.windowTitle.isNotEmpty) {
       _output.write(windowTitleSequence(view.windowTitle));
     }
-    if (_hasRenderedFrame && view.content == _lastContent) {
+    if (_hasRenderedFrame &&
+        view.content == _lastContent &&
+        !_showsMoreThan(_lastLines.length)) {
       _cursorState.apply(
         _output,
         view.cursor,
@@ -358,7 +373,18 @@ final class AnsiRenderer implements TeaRenderer {
       _renderInline(view);
       return;
     }
-    final nextLines = view.content.split('\n');
+    final terminalLines = _terminalLines();
+    var nextLines = view.content.split('\n');
+    final contentRows = nextLines.length;
+    if (terminalLines > 0 && nextLines.length > terminalLines) {
+      // Balanced, because the rows left out may close a style.
+      nextLines =
+          balanceAnsiState(_fitRows(nextLines, terminalLines).join('\n'))
+              .split('\n');
+    }
+    _clippedRows = contentRows - nextLines.length;
+    // The terminal may have shrunk since the last frame.
+    _lastLines = _fitRows(_lastLines, terminalLines);
 
     if (_syncUpdates) _output.write('\x1b[?2026h');
     final maxRows = nextLines.length > _lastLines.length
@@ -627,6 +653,11 @@ final class CellRenderer implements TeaRenderer {
       ? null
       : (row, column) => _frame.place(_output, row - _clippedRows, column);
 
+  /// Whether the last frame was cut and the terminal has grown since, so that
+  /// the same content now shows more than those [shown] rows.
+  bool _showsMoreThan(int shown) =>
+      _clippedRows > 0 && _terminalLines() > shown;
+
   @override
   void render(View view) {
     final wantsAlt = _modes.effectiveAltScreen(view);
@@ -639,7 +670,9 @@ final class CellRenderer implements TeaRenderer {
     if (view.windowTitle.isNotEmpty) {
       _output.write(windowTitleSequence(view.windowTitle));
     }
-    if (_lastGrid != null && _lastContent == view.content) {
+    if (_lastGrid != null &&
+        _lastContent == view.content &&
+        !_showsMoreThan(_lastGrid!.length)) {
       _cursorState.apply(
         _output,
         view.cursor,
@@ -648,11 +681,16 @@ final class CellRenderer implements TeaRenderer {
       );
       return; // identical frame — skip rebuild + diff walk
     }
-    final nextGrid = _buildGrid(view.content);
+    final builtGrid = _buildGrid(view.content);
     if (!_modes.altScreenEnabled) {
-      _renderInline(view, nextGrid);
+      _renderInline(view, builtGrid);
       return;
     }
+    final terminalLines = _terminalLines();
+    final nextGrid = _fitRows(builtGrid, terminalLines);
+    _clippedRows = builtGrid.length - nextGrid.length;
+    // The terminal may have shrunk since the last frame.
+    if (_lastGrid case final last?) _lastGrid = _fitRows(last, terminalLines);
     if (_lastGrid == null) {
       for (var row = 0; row < nextGrid.length; row++) {
         _output.write('\x1b[${row + 1};1H\x1b[K');
@@ -820,9 +858,9 @@ final class CellRenderer implements TeaRenderer {
       while (i < raw.length) {
         if (raw[i] == '\x1b') {
           // Consume the escape sequence
-          final seq = _consumeEscape(raw, i);
-          state.accept(seq.raw);
-          i += seq.length;
+          final end = undrawnEscapeEnd(raw, i);
+          state.accept(raw.substring(i, end));
+          i = end;
         } else {
           final nextEscape = raw.indexOf('\x1b', i);
           final plainEnd = nextEscape < 0 ? raw.length : nextEscape;
@@ -928,53 +966,4 @@ List<_Cell> _truncateCells(List<_Cell> row, int columns) {
     end--;
   }
   return row.sublist(0, end);
-}
-
-// ── Escape sequence parser helper ─────────────────────────────────────────────
-
-final class _EscSeq {
-  const _EscSeq({required this.raw, required this.length});
-  final String raw;
-  final int length;
-}
-
-/// Consume one escape sequence starting at [start] in [s].
-/// Returns the raw sequence and its length.
-_EscSeq _consumeEscape(String s, int start) {
-  // Expect s[start] == '\x1b'
-  if (start + 1 >= s.length) {
-    return const _EscSeq(raw: '\x1b', length: 1);
-  }
-
-  final next = s[start + 1];
-  if (next == '[') {
-    // CSI sequence: \x1b[ ... final_byte (@ through ~, i.e. 0x40-0x7E)
-    var i = start + 2;
-    while (i < s.length && (s.codeUnitAt(i) < 0x40 || s.codeUnitAt(i) > 0x7E)) {
-      i++;
-    }
-    if (i < s.length) i++; // include the final byte
-    final raw = s.substring(start, i);
-    return _EscSeq(raw: raw, length: i - start);
-  } else if (next == ']' || next == 'P') {
-    // OSC strings end with BEL or ST; DCS strings end with ST. Consume the
-    // complete two-byte ST so its trailing backslash cannot become content.
-    final isOsc = next == ']';
-    var i = start + 2;
-    while (i < s.length) {
-      if (isOsc && s[i] == '\x07') {
-        i++;
-        break;
-      }
-      if (s[i] == '\x1b' && i + 1 < s.length && s[i + 1] == '\\') {
-        i += 2;
-        break;
-      }
-      i++;
-    }
-    return _EscSeq(raw: s.substring(start, i), length: i - start);
-  } else {
-    // Single-char escape (e.g. \x1b7, \x1b8)
-    return _EscSeq(raw: s.substring(start, start + 2), length: 2);
-  }
 }
