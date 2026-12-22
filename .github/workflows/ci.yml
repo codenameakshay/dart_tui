@@ -49,6 +49,25 @@ jobs:
       - if: runner.os != 'Windows'
         run: python3 -m unittest -v tool/bench_command_test.py
 
+  # Programs, prompts, `dart_tui create` and `dart_tui dev` in a real Windows
+  # console (ConPTY): keys, resize, exit codes and the restored console modes.
+  # On the SDK floor too: how the VM reads the console has changed since.
+  windows-console:
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [stable, 3.5.4]
+        tests: [Jit DevJit, Aot DevAot]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: ${{ matrix.sdk }}
+      - run: dart pub get
+      - run: python tool/windows_console_test.py ${{ matrix.tests }}
+
   # pubspec.yaml declares sdk >=3.5.0; keep that floor tested.
   sdk-floor:
     runs-on: ubuntu-latest

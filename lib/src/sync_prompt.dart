@@ -24,7 +24,8 @@ final Object promptExitKey = Object();
 const Duration _syncEscWait = Duration(milliseconds: 50);
 
 /// Process stdin for sync prompts: bytes an async plain prompt read ahead
-/// (held by [_SharedStdin]) first, then `readByteSync`.
+/// (held by [_SharedStdin]) first, then `readByteSync`, or
+/// [WindowsConsoleInput] in a Windows console.
 ///
 /// Once an async reader has seen the end of input, Dart has closed fd 0, so
 /// only the held bytes are left. A read error also ends the input, as an
@@ -34,11 +35,17 @@ final class _StdinSyncInput implements SyncPromptInput {
 
   final List<int> _pending;
   bool _ended;
+  late final WindowsConsoleInput? _console = WindowsConsoleInput.open();
 
   @override
   int readByte() {
     if (_pending.isNotEmpty) return _pending.removeAt(0);
     if (_ended) return -1;
+    if (_console case final console?) {
+      _pending.addAll(console.read() ?? const []);
+      _ended = _pending.isEmpty;
+      return _ended ? -1 : _pending.removeAt(0);
+    }
     try {
       final byte = stdin.readByteSync();
       if (byte < 0) _ended = true;
@@ -51,7 +58,7 @@ final class _StdinSyncInput implements SyncPromptInput {
 
   /// One line, without its newline, or null at the end of input.
   String? readLine() {
-    if (_pending.isEmpty && !_ended) {
+    if (_pending.isEmpty && !_ended && _console == null) {
       String? line;
       try {
         line = stdin.readLineSync(

@@ -142,6 +142,7 @@ final class _SharedStdin {
     if (control != null && wanted != _reading) {
       _reading = wanted;
       control.send(wanted);
+      holdWindowsConsoleInput(!wanted);
       if (wanted) {
         _readingStarted?.complete();
         _readingStarted = null;
@@ -321,7 +322,7 @@ final class _SharedStdin {
 /// `false`, and forwards bytes, errors (as text) and end of input (`null`).
 void _readStdin(SendPort events) {
   final control = RawReceivePort();
-  final subscription = stdin.listen(
+  final subscription = (windowsConsoleInput() ?? stdin).listen(
     events.send,
     onError: (Object error) => events.send('$error'),
     onDone: () {
@@ -524,6 +525,7 @@ final class Program {
   Completer<void>? _activityWake;
   Timer? _tickTimer;
   Timer? _loneEscTimer;
+  Timer? _resizeTimer;
   StreamSubscription<List<int>>? _inputSub;
   bool _unicodeCoreSupported = false;
   StreamSubscription<ProcessSignal>? _sigSub;
@@ -1109,7 +1111,9 @@ final class Program {
         _sigintSub = ProcessSignal.sigint.watch().listen((_) {
           if (_running) enqueue(InterruptMsg());
         });
-        if (!Platform.isWindows) {
+        if (Platform.isWindows) {
+          _resizeTimer = watchWindowsConsoleSize(scheduleResizeMsg);
+        } else {
           _sigSub =
               ProcessSignal.sigwinch.watch().listen((_) => scheduleResizeMsg());
           // As in Bubble Tea, SIGTERM quits so the terminal is restored.
@@ -1292,6 +1296,8 @@ final class Program {
     _tickTimer = null;
     _loneEscTimer?.cancel();
     _loneEscTimer = null;
+    _resizeTimer?.cancel();
+    _resizeTimer = null;
     if (!_disableRenderer) {
       _setRawMode(false);
     }
