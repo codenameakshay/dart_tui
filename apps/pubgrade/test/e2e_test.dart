@@ -237,6 +237,23 @@ void main() {
     }
   });
 
+  test('a pubspec that cannot be written is an error, not a rollback',
+      () async {
+    final root = await project({'pubspec.yaml': pubspec});
+    final before = snapshot(root);
+    final file = p.join(root, 'pubspec.yaml');
+    void readOnly(bool on) => Platform.isWindows
+        ? Process.runSync('attrib', [on ? '+R' : '-R', file])
+        : Process.runSync('chmod', [on ? '444' : '644', file]);
+    readOnly(true);
+    addTearDown(() => readOnly(false));
+    final result = await run(root, app, ['--package', 'alpha', '--json']);
+    expect(result.exitCode, ExitCode.io, reason: '${result.stderr}');
+    expect(jsonOf(result)['status'], 'error');
+    expect(snapshot(root), before);
+    expect(Backup.find(root), isNull);
+  });
+
   test('changelog downloads from the server of the package', () async {
     final root = makeProject({
       'pubspec.yaml': 'name: demo\nenvironment:\n  sdk: ^3.5.0\n'
@@ -252,7 +269,12 @@ void main() {
       'PUB_CACHE': p.join(shared.path, 'other cache'),
     };
     Future<ProcessResult> at(String tool, List<String> args) =>
-        Process.run(tool, args, workingDirectory: root, environment: env);
+        Process.run(tool, args,
+            workingDirectory: root,
+            environment: env,
+            // The app writes UTF-8, also where the system's encoding differs.
+            stdoutEncoding: utf8,
+            stderrEncoding: utf8);
     final got = await at(Platform.resolvedExecutable, ['pub', 'get']);
     expect(got.exitCode, 0, reason: '${got.stderr}');
     final before = snapshot(root);

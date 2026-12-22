@@ -159,8 +159,15 @@ final class Upgrade {
       if (_backup == null) _close();
       rethrow;
     }
-    for (final MapEntry(key: pubspec, value: text) in plan.newTexts.entries) {
-      File(pubspec.path).writeAsBytesSync(pubspec.encode(text), flush: true);
+    try {
+      for (final MapEntry(key: pubspec, value: text) in plan.newTexts.entries) {
+        File(pubspec.path).writeAsBytesSync(pubspec.encode(text), flush: true);
+      }
+    } on FileSystemException {
+      // A read-only or locked pubspec: nothing changed, so there is nothing to
+      // roll back.
+      if (_backup!.changed().isEmpty) keep();
+      rethrow;
     }
   }
 
