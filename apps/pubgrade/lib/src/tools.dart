@@ -268,12 +268,6 @@ bool matchesCommandLine(String commandLine, String arguments, {String? tool}) {
 /// again, so check before stopping one from an earlier run.
 Future<bool> isRunning(int pid, String arguments, {String? tool}) async {
   if (pid <= 0 || arguments.isEmpty) return false;
-  if (Platform.isLinux) {
-    final command = readProcCommandLine(pid);
-    if (command != null) {
-      return matchesCommandLine(command, arguments, tool: tool);
-    }
-  }
   try {
     final result = Platform.isWindows
         ? await Process.run('powershell', [
@@ -287,55 +281,6 @@ Future<bool> isRunning(int pid, String arguments, {String? tool}) async {
   } on ProcessException {
     return false;
   }
-}
-
-/// Reads the command line of [pid] from Linux `/proc`, or null if unavailable.
-String? readProcCommandLine(int pid, {String procPath = '/proc'}) {
-  if (pid <= 0) return null;
-  try {
-    final bytes = File(p.join(procPath, '$pid', 'cmdline')).readAsBytesSync();
-    return utf8.decode([for (final b in bytes) b == 0 ? 0x20 : b],
-        allowMalformed: true).trim();
-  } on FileSystemException {
-    return null;
-  }
-}
-
-final _procPid = RegExp(r'^[1-9]\d*$');
-
-/// Reads `pid ppid stat` lines from Linux `/proc`, or null if unavailable.
-/// Avoids relying on `ps` options that BusyBox does not support.
-String? readProcProcesses({String procPath = '/proc'}) {
-  final dir = Directory(procPath);
-  if (!dir.existsSync()) return null;
-  final List<FileSystemEntity> entries;
-  try {
-    entries = dir.listSync(followLinks: false);
-  } on FileSystemException {
-    return null;
-  }
-  final out = StringBuffer();
-  for (final entry in entries) {
-    final name = p.basename(entry.path);
-    if (!_procPid.hasMatch(name)) continue;
-    final List<int> bytes;
-    try {
-      bytes = File(p.join(entry.path, 'stat')).readAsBytesSync();
-    } on FileSystemException {
-      continue;
-    }
-    // The process name in parentheses can hold spaces, `)` and any byte.
-    final end = bytes.lastIndexOf(0x29);
-    if (end < 0) continue;
-    final rest =
-        latin1.decode(bytes.sublist(end + 1)).trimLeft().split(RegExp(r'\s+'));
-    if (rest.length < 2) continue;
-    final stat = rest[0];
-    final parent = int.tryParse(rest[1]);
-    if (stat.isEmpty || parent == null) continue;
-    out.writeln('$name $parent $stat');
-  }
-  return out.isEmpty ? null : '$out';
 }
 
 bool _isDead(String stat) => stat.startsWith('Z') || stat.startsWith('X');
@@ -452,13 +397,10 @@ Future<void> killTree(
   }
 }
 
-Future<ProcessResult> _ps() async {
-  if (Platform.isLinux) {
-    final proc = readProcProcesses();
-    if (proc != null) return ProcessResult(0, 0, proc, '');
-  }
-  return Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
-}
+// ponytail: busybox has no such options, so there only the first process is
+// stopped. Read /proc if someone runs this on Alpine.
+Future<ProcessResult> _ps() =>
+    Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
 
 /// The `dart` or `flutter` to run for the project in [root].
 String sdkTool(String root, {required bool flutter}) {

@@ -255,13 +255,8 @@ void main() {
       return process;
     }
 
-    Future<ProcessResult> listProcesses() async {
-      if (Platform.isLinux) {
-        final proc = readProcProcesses();
-        if (proc != null) return ProcessResult(0, 0, proc, '');
-      }
-      return Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
-    }
+    Future<ProcessResult> listProcesses() =>
+        Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
 
     test('a child that starts another one after ps listed them', () async {
       final root = makeProject({
@@ -589,40 +584,6 @@ void main() {
       );
       expect(calls, 1);
       expect(killed, isEmpty);
-    });
-
-    test('readProcProcesses and readProcCommandLine parse Linux /proc', () {
-      final proc = makeProject({
-        '1/stat': '1 (systemd) S 0 1 1 0\n',
-        '42/stat': '42 (my (weird) proc) t 1 42 42 0\n',
-        '42/cmdline': 'dart\x00pub\x00get\x00',
-        '99/stat': '99 (zombie) Z 42 42 42 0\n',
-        '99/cmdline': '',
-        'self/stat': 'ignored',
-        'cpuinfo': 'ignored',
-      });
-      // Non-UTF-8 bytes in process name must not crash the parser.
-      File(p.join(proc, '77', 'stat'))
-        ..parent.createSync()
-        ..writeAsBytesSync([
-          ...'77 (bad '.codeUnits,
-          0xFF,
-          0xFE,
-          ...') T 42 42\n'.codeUnits,
-        ]);
-
-      final lines = const LineSplitter()
-          .convert(readProcProcesses(procPath: proc)!)
-          .toSet();
-      expect(lines, {'1 0 S', '42 1 t', '99 42 Z', '77 42 T'});
-      expect(readProcCommandLine(42, procPath: proc), 'dart pub get');
-      expect(readProcCommandLine(99, procPath: proc), '');
-      expect(readProcCommandLine(404, procPath: proc), isNull);
-      expect(readProcCommandLine(0, procPath: proc), isNull);
-
-      final empty = makeProject({});
-      expect(readProcProcesses(procPath: empty), isNull);
-      expect(readProcProcesses(procPath: p.join(empty, 'missing')), isNull);
     });
   }, testOn: '!windows');
 
