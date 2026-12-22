@@ -92,11 +92,19 @@ void main() {
       final none = parseChangelog('All changes are on our website.',
           package: 'x', from: v('1.0.0'), to: v('2.0.0'));
       expect(none.sections.single.text, 'All changes are on our website.');
-      expect(none.notice, contains('could not be told apart'));
+      expect(none.notice, contains('No version headings'));
       final gap = parseChangelog('## 1.0.0\nfirst',
           package: 'x', from: v('1.0.0'), to: v('2.0.0'));
       expect(gap.sections.single.text, '## 1.0.0\nfirst');
-      expect(gap.notice, contains('nothing between 1.0.0 and 2.0.0'));
+      expect(gap.notice, contains('Nothing between 1.0.0 and 2.0.0'));
+    });
+
+    test('drops the addresses of issues and commits, not of guides', () {
+      expect(
+          withoutNoisyLinks(
+              '## [1.2.0](https://x.y/c) fix ([#12](https://x.y/12))'
+              ' ([bab4cd3e](https://x.y/z)), see [the guide](https://x.y/g)'),
+          '## 1.2.0 fix (#12) (bab4cd3e), see [the guide](https://x.y/g)');
     });
 
     test('knows when a line says that something breaks', () {
@@ -105,6 +113,7 @@ void main() {
         '### Breaking changes',
         '* Breaking change: x',
         '- Breaking: x',
+        '- breaking: x',
         '### ⚠ BREAKING CHANGES',
       ]) {
         expect(mentionsBreaking(line), isTrue, reason: line);
@@ -114,6 +123,7 @@ void main() {
         '- a non-breaking change',
         '- fix line breaking in Thai',
         '- stop breaking the build',
+        'breaking any class, as the end of a wrapped line',
       ]) {
         expect(mentionsBreaking(line), isFalse, reason: line);
       }

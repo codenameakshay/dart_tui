@@ -1,4 +1,4 @@
-pubgrade  my_app  http 0.13.6 → 1.7.0  2 versions, 1 marked breaking
+pubgrade  my_app  http 0.13.6 → 1.7.0  1 of 2 marked breaking
 
   ## 1.7.0
 

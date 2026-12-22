@@ -280,7 +280,8 @@ final class _ChangelogCommand extends _Command {
       if (changelog.notice case final notice?) logger.warn(notice);
       if (changelog.sections.isEmpty) logger.info(link);
       for (final section in changelog.sections) {
-        logger.info('${renderMarkdown(section.text, plain: true)}\n');
+        logger.info(
+            '${renderMarkdown(withoutNoisyLinks(section.text), plain: true)}\n');
       }
       return ExitCode.success;
     },

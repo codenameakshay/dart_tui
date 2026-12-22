@@ -39,13 +39,13 @@ final class Changelog {
 }
 
 /// Whether a line of a changelog says that something breaks: "breaking
-/// change", "BREAKING", or a line that starts with "breaking". Not "no
+/// change", "BREAKING", or a line that starts with "Breaking". Not "no
 /// breaking changes" or "line breaking".
 bool mentionsBreaking(String line) =>
     _breaking.hasMatch(line) && !_notBreaking.hasMatch(line);
 
 final _breaking = RegExp(
-    r'\b[Bb]reaking[ -][Cc]hanges?\b|\bBREAKING\b|^[^A-Za-z0-9]*[Bb]reaking\b');
+    r'\b[Bb]reaking[ -][Cc]hanges?\b|\bBREAKING\b|^[^A-Za-z0-9]*(?:Breaking\b|breaking:)');
 final _notBreaking = RegExp(
     r"\b(no|not|non|without|isn't|aren't)[ -](a |any )?breaking\b",
     caseSensitive: false);
@@ -91,8 +91,7 @@ Changelog parseChangelog(
   if (found.isEmpty) {
     return Changelog(
       [ChangelogSection(null, text, isBreakingStep: false)],
-      notice: 'The versions in this changelog could not be told apart, '
-          'so this is all of it.',
+      notice: 'No version headings found, so this is the whole file.',
     );
   }
   // A file can be oldest first.
@@ -103,8 +102,7 @@ Changelog parseChangelog(
   if (picked.isEmpty) {
     return Changelog(
       [ChangelogSection(null, text, isBreakingStep: false)],
-      notice: 'This changelog has nothing between $from and $to, '
-          'so this is all of it.',
+      notice: 'Nothing between $from and $to, so this is the whole file.',
     );
   }
   return Changelog([
@@ -137,6 +135,12 @@ bool _isBareHeading(List<String> lines, int i, String rest) =>
         lines[i - 1].trim().isEmpty ||
         (i + 1 < lines.length &&
             RegExp(r'^(=+|-+)\s*$').hasMatch(lines[i + 1])));
+
+/// [markdown] without the addresses of links to issues, commits and versions.
+/// They are longer than the text around them.
+String withoutNoisyLinks(String markdown) => markdown.replaceAllMapped(
+    RegExp(r'\[(\w*#\d+|[0-9a-f]{7,40}|v?\d+\.\d[^\]\n]{0,40})\]\([^)\s]+\)'),
+    (link) => link[1]!);
 
 /// The largest part of a changelog that is read. The longest one in a cache
 /// of 1500 real packages has 256 KB.

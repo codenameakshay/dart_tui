@@ -3,7 +3,14 @@
 # with a test that http 1.x breaks (it made ByteStream a final class).
 set -eu
 rm -rf /tmp/weather && mkdir -p /tmp/weather/test /tmp/pubgrade_demo && cd /tmp/weather
-# A cache of its own, so that no home folder shows up in the recording.
+# A cache and an SDK of its own, so that no home folder shows up in the
+# recording: `dart test` prints where its SDK is.
+sdk=/tmp/pubgrade_demo/sdk
+if [ ! -x "$sdk/bin/dart" ]; then
+  echo 'import "dart:io"; void main() => print(Platform.resolvedExecutable);' > /tmp/pubgrade_demo/where.dart
+  cp -R "$(dirname "$(dirname "$(dart run /tmp/pubgrade_demo/where.dart)")")" "$sdk"
+fi
+export PATH=$sdk/bin:$PATH
 export PUB_CACHE=/tmp/pubgrade_demo/cache
 
 pubspec() {

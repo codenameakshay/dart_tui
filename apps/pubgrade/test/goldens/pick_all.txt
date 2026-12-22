@@ -10,8 +10,8 @@ dev_dependencies                                            │
   [x] lints         2.1.1  → 6.1.0   breaking               │ ^0.13.0 → ^1.7.0
   [ ] stuck         1.0.0  → 3.0.0   breaking  held back    │ # 1.0 renames the client
 not upgraded here                                           │
-      local_kit comes from a path                           │ This can break your code. Read its
-                                                            │ changelog first.
+      local_kit comes from a path                           │ This can break your code. Press c to
+                                                            │ read what changed.
                                                             │
                                                             │
                                                             │

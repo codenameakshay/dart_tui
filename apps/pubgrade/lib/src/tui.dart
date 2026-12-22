@@ -784,8 +784,7 @@ final class UpgraderModel extends Model {
         return _openChangelogs(_reading, _readingIndex);
       case 'n' when _changelog != null:
         if (_breakingRows.isEmpty) {
-          _status = 'Nothing here is marked as breaking. '
-              'A changelog can leave it out.';
+          _status = 'No breaking change is marked here. That is no proof.';
           break;
         }
         // The last rows cannot scroll to the top, so remember the jump.
@@ -818,9 +817,9 @@ final class UpgraderModel extends Model {
     final marks = <int>[];
     for (final section in _changelog?.sections ?? const <ChangelogSection>[]) {
       if (rows.isNotEmpty) rows.add('');
-      final lines =
-          renderMarkdown(section.text, width: width, styles: _markdown)
-              .split('\n');
+      final lines = renderMarkdown(withoutNoisyLinks(section.text),
+              width: width, styles: _markdown)
+          .split('\n');
       final said = [
         for (final (i, line) in lines.indexed)
           if (mentionsBreaking(stripAnsi(line))) i,
@@ -918,7 +917,7 @@ final class UpgraderModel extends Model {
       final cells = getWidth(key) + 1 + getWidth(does) + (used == 0 ? 0 : 2);
       if (used + cells > width) break;
       out.write('${used == 0 ? '' : '  '}${_accent.render(key)} '
-          '${_dim.render(does)}');
+          '$does');
       used += cells;
     }
     return '$out';
@@ -975,7 +974,7 @@ final class UpgraderModel extends Model {
       '${_dim.render('${count(candidates.length, 'upgrade')}, '
               '$breaking breaking')}  '
           '${_accent.render('${_selected.length} selected')}',
-      _width < 84
+      !_hasDetails
           ? Layout(_list)
           : Layout.row(gap: 1, [
               Layout(_list,
@@ -989,10 +988,7 @@ final class UpgraderModel extends Model {
           : _status.isNotEmpty
               ? _warn.render(_status)
               : _filter.value.isEmpty
-                  ? _selected.isEmpty
-                      ? 'Select packages, then press enter to see the diff. '
-                          'No file changes before that.'
-                      : ''
+                  ? _hint
                   : _dim.render('filter: ${_filter.value}'),
       _filtering
           ? const [('enter', 'keep filter'), ('esc', 'clear filter')]
@@ -1008,6 +1004,19 @@ final class UpgraderModel extends Model {
               ('/', 'filter'),
             ],
     );
+  }
+
+  /// The line below the list: how this works, and on narrow terminals, which
+  /// have no details, the first note about the package.
+  String get _hint {
+    final candidate = _rows.elementAtOrNull(_cursor)?.candidate;
+    final note = _hasDetails || candidate == null || _cursor <= 1
+        ? null
+        : notesFor(candidate, _versionOf(candidate)).firstOrNull;
+    return note ??
+        (_selected.isEmpty
+            ? 'Enter shows the diff. Files change only after that.'
+            : '');
   }
 
   /// The columns are as wide as the widest value in the whole report, so they
@@ -1028,6 +1037,10 @@ final class UpgraderModel extends Model {
 
   /// Room for every column and one long note, such as "discontinued".
   int get _listWidth => _columns.name + _columns.current + _columns.target + 35;
+
+  /// Whether the details fit next to the list without covering its versions
+  /// and the word "breaking".
+  bool get _hasDetails => _width >= 84 && _width - 36 >= _listWidth - 14;
 
   String _list(int width, int height) {
     if (_rows.isEmpty) return _dim.render('  No package matches the filter.');
@@ -1143,8 +1156,11 @@ final class UpgraderModel extends Model {
         sections.where((s) => s.isBreakingStep || s.saysBreaking).length;
     return (
       '${_bold.render(candidate.name)} ${candidate.current} → $target'
-          '${versions == 0 ? '' : _dim.render('  ${count(versions, 'version')}, ')}'
-          '${versions == 0 ? '' : (breaking > 0 ? _bad : _dim).render('$breaking marked breaking')}',
+          '${switch (breaking) {
+        _ when versions == 0 => '',
+        0 => _dim.render('  ${count(versions, 'version')}'),
+        _ => _bad.render('  $breaking of $versions marked breaking'),
+      }}',
       switch (changelog) {
         _ when _isReading => _lines([
             '$_spin Downloading ${candidate.name} $target to read its '
@@ -1239,15 +1255,11 @@ const _markdown = MarkdownStyles(
 );
 
 const _help = '''
-1. Select packages with space, or all of them with a.
-   b selects only upgrades that should not break your code.
-2. Read what changed with c.
-3. Press enter to see the diff, and enter again to apply it.
+space selects, c shows what changed, enter shows the diff, and enter again applies it.
 
-Your files: nothing is written before the second enter. A backup is made first. If pub or your tests fail, one key puts every file back. ctrl+c does that too, at any moment.
+Nothing is written before that. A backup comes first: if pub or your tests fail, r puts every file back. ctrl+c does too.
 
-t changes the target version: compatible fits your constraints of today, resolvable is the newest that works, latest is the newest.
-/ filters the list.''';
+b selects only what should not break your code. t changes the target: compatible fits your constraints, resolvable works together, latest is the newest.''';
 
 /// `1 file`, `2 files`.
 String count(int n, String noun) => '$n $noun${n == 1 ? '' : 's'}';
@@ -1271,7 +1283,7 @@ List<String> notesFor(Candidate candidate, Version target) => [
             '${candidate.replacedBy == null ? '' : ' Use ${candidate.replacedBy} instead.'}',
       if (candidate.isPinned) 'Pinned to one version, so "all" leaves it out.',
       if (candidate.isBreaking(target))
-        'This can break your code. Read its changelog first.',
+        'This can break your code. Press c to read what changed.',
       if (candidate.latest != null &&
           candidate.latest != candidate.resolvable &&
           candidate.versionFor(Target.latest) != null)

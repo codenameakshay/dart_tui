@@ -20,5 +20,5 @@ not upgraded here                                           │
                                                             │
                                                             │
                                                             │
-Select packages, then press enter to see the diff. No file changes before that.
+Enter shows the diff. Files change only after that.
 space select  enter review  c changelog  ? help  q quit  a all  b non-breaking  t target  / filter

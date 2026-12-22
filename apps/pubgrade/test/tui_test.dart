@@ -241,6 +241,30 @@ void main() {
     expect(t.screen, isNot(contains('How pubgrade works')));
   });
 
+  test('without the details, the line below explains the package', () async {
+    start(FakeTools(sampleOutdated()).run, width: 60, height: 15);
+    await loaded();
+    expect(t.screen, contains('Files change only after that.'));
+    await t.press('down');
+    expect(t.screen, contains('Press c to read what changed.'));
+    await t.press('?');
+    expect(t.screen, contains('latest is the newest.'));
+    expect(t.screen, contains('[ Close ]'));
+  });
+
+  test('the details never cover the versions in the list', () async {
+    const name = 'a_package_with_quite_a_long_name';
+    start(FakeTools([pub(name, '10.0.0', resolvable: '11.0.0')]).run,
+        files: {'pubspec.yaml': 'name: x\ndependencies:\n  $name: ^10.0.0\n'},
+        width: 90);
+    await loaded();
+    for (final width in [84, 90, 100, 120, 200]) {
+      await t.resize(width, 24);
+      expect(t.screen, contains('10.0.0 → 11.0.0  breaking'));
+    }
+    expect(t.screen, contains('← target'));
+  });
+
   group('changelog', () {
     const http = '# Changelog\r\n\r\n'
         '## 1.7.0\r\n\r\n* Add `retryDelay` to \x1b[31mRetryClient.\r\n\r\n'
@@ -367,9 +391,9 @@ void main() {
       }));
       await toHttp();
       await t.waitFor((s) => s.contains('See our website.'));
-      expect(t.screen, contains('could not be told apart'));
+      expect(t.screen, contains('No version headings found'));
       await t.press('n');
-      expect(t.screen, contains('A changelog can leave it out.'));
+      expect(t.screen, contains('That is no proof.'));
       await t.press('tab');
       await t.waitFor((s) => s.contains('old_thing 1.0.4 has no changelog.'));
       await t.press('esc');
