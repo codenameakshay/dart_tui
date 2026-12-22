@@ -75,6 +75,13 @@ Future<ToolResult> runTool(
   if (cancel?.requested ?? false) {
     return ToolResult(ExitCode.cancelled, '', const []);
   }
+  if (Platform.isWindows &&
+      p.isAbsolute(executable) &&
+      needsWindowsShell(executable)) {
+    // cmd.exe cuts a path at `&`, `=`, `;` and more, also inside quotes. The
+    // folder names of the project are not in the path from here.
+    executable = p.relative(executable, from: workingDirectory);
+  }
   final Process process;
   try {
     process = await Process.start(

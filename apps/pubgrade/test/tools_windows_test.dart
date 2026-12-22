@@ -37,4 +37,21 @@ void main() {
     ids.forEach(Process.killPid);
     expect(ids, isEmpty);
   });
+
+  // fvm's flutter.bat is in the project folder, and cmd.exe runs it.
+  test('runs a batch file in a folder with any name', () async {
+    final root = Directory.systemTemp.createTempSync('pubgrade_tools_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    for (final name in ['a & b', 'a&b', '(old)', 'a^b', 'a=b;c,d', 'a@ b']) {
+      final bat = File(p.join(root.path, name, '.fvm', 'flutter.bat'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('@echo ran %1\r\n');
+      Directory(p.join(root.path, name, 'packages')).createSync();
+      for (final from in ['', 'packages']) {
+        final result = await runTool(bat.path, const ['pub'],
+            workingDirectory: p.join(root.path, name, from));
+        expect(result.lines, ['ran pub'], reason: '$name $from');
+      }
+    }
+  });
 }
