@@ -1,4 +1,4 @@
-✓ A very long fini
+✓ A very long finis
 ⠋ Another long runn
   › an output line 
 · Pending task with

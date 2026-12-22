@@ -10,7 +10,7 @@ import 'bubbles/style.dart';
 import 'cmd.dart';
 import 'color_detect.dart';
 import 'dev/describe.dart';
-import 'input_decoder.dart';
+import 'input_splitter.dart';
 import 'model.dart';
 import 'msg.dart';
 import 'posix_terminal.dart';
@@ -28,6 +28,27 @@ typedef ProgramOption = void Function(Program program);
 
 final _SharedStdin _sharedStdin = _SharedStdin();
 final Object _commandZoneOwnerKey = Object();
+
+/// The longest a run waits for the stdin helper to stop. It answers in well
+/// under a millisecond; the limit is for a helper that has died.
+const Duration _settleTimeout = Duration(seconds: 2);
+
+/// Tests delay the stdin helper's control messages with
+/// `-Ddart_tui.test.stdin_delay_ms=400`, as a loaded machine does.
+const int _testStdinDelayMs =
+    int.fromEnvironment('dart_tui.test.stdin_delay_ms');
+
+/// [Stdin.hasTerminal], or false once fd 0 is closed: `dart:io` opens `stdin`
+/// on first use, and the reader closes fd 0 at the end of input.
+bool _stdinHasTerminal() {
+  try {
+    return stdin.hasTerminal;
+  } on FileSystemException {
+    return false;
+  } on StdinException {
+    return false;
+  }
+}
 
 /// Process stdin shared by every [Program] in the main isolate that does not
 /// pass [withInput].
@@ -50,41 +71,33 @@ final class _SharedStdin {
   Completer<void>? _controlReady;
   Completer<void>? _readingStarted;
   Completer<void>? _execCancelAck;
+  Completer<void>? _execReset;
   int _execCancelToken = 0;
   int _execUsers = 0;
   Completer<void>? _execSetup;
   bool _pinHelperAlive = false;
   bool _stdinExecResetting = false;
 
-  /// Bytes a plain-mode reader read past its last line, plus bytes that
-  /// arrived after it stopped. The next reader gets them first.
+  /// Bytes the last reader took but did not use, plus bytes that arrived
+  /// after it stopped. The next reader gets them first.
   final List<int> _pending = [];
-  bool _holdOrphans = false;
 
   /// Gives [bytes] back so the next reader, plain or not, gets them first.
-  /// Bytes that arrive while no reader listens are kept too, until then.
+  /// Another reader that still listens has had them already.
+  ///
+  /// ponytail: unless it started to listen after they arrived. That takes two
+  /// Programs that overlap; record who got which bytes if it ever matters.
   void unread(List<int> bytes) {
-    _pending.insertAll(0, bytes);
-    _holdOrphans = true;
+    if (_readers.isEmpty) _pending.insertAll(0, bytes);
   }
 
   /// Whether a [Program], a plain prompt or an inherited exec is using
   /// stdin now. A sync prompt must not read it then.
   bool get busy => _readers.isNotEmpty || _execUsers > 0;
 
-  /// The bytes held for the next reader, for a sync prompt. They are
-  /// removed; [giveBack] returns the ones it did not use.
+  /// The bytes held for the next reader. They are removed; [unread] returns
+  /// the ones it did not use.
   List<int> takePending() {
-    final bytes = List<int>.of(_pending);
-    _pending.clear();
-    return bytes;
-  }
-
-  void giveBack(List<int> bytes) => _pending.insertAll(0, bytes);
-
-  List<int>? _takePending() {
-    _holdOrphans = false;
-    if (_pending.isEmpty) return null;
     final bytes = List<int>.of(_pending);
     _pending.clear();
     return bytes;
@@ -93,12 +106,12 @@ final class _SharedStdin {
   Stream<List<int>> claim() {
     if (_closed) {
       // Still a reader while it drains what is left, so [busy] sees it.
-      final rest = _takePending();
+      final rest = takePending();
       late final StreamController<List<int>> leftover;
       leftover = StreamController<List<int>>(
         onListen: () {
           _readers.add(leftover);
-          if (rest != null) leftover.add(rest);
+          if (rest.isNotEmpty) leftover.add(rest);
           unawaited(leftover.close());
         },
         onCancel: () => _readers.remove(leftover),
@@ -109,8 +122,8 @@ final class _SharedStdin {
     reader = StreamController<List<int>>(
       onListen: () {
         _readers.add(reader);
-        final rest = _takePending();
-        if (rest != null) reader.add(rest);
+        final rest = takePending();
+        if (rest.isNotEmpty) reader.add(rest);
         _sync();
       },
       onPause: _sync,
@@ -142,6 +155,7 @@ final class _SharedStdin {
     final control = _control;
     if (control != null && wanted != _reading) {
       _reading = wanted;
+      holdWindowsConsoleInput(!wanted);
       control.send(wanted);
       if (wanted) {
         _readingStarted?.complete();
@@ -157,15 +171,32 @@ final class _SharedStdin {
   }
 
   /// Completes once the helper has applied every earlier pause or resume, so
-  /// while paused it reads nothing that a child process should get.
+  /// while paused it reads nothing that a sync prompt or a child process
+  /// should get. What it had read before that has arrived here by then.
+  /// Gives up after [_settleTimeout].
   Future<void> settle() {
+    final reset = _execReset;
+    if (reset != null) {
+      return reset.future.timeout(_settleTimeout, onTimeout: () {});
+    }
     final control = _control;
     if (control == null || _closed) return Future<void>.value();
-    final settled = Completer<void>();
-    _settling[++_settleId] = settled;
+    final id = ++_settleId;
+    final settled = _settling[id] = Completer<void>();
     _sync();
-    control.send(('settle', _settleId));
-    return settled.future;
+    control.send(('settle', id));
+    return settled.future.timeout(_settleTimeout, onTimeout: () {
+      _settling.remove(id);
+      _sync();
+    });
+  }
+
+  /// Ends every [settle]: the helper has ended, so it reads nothing more.
+  void _settleAll() {
+    for (final settled in _settling.values) {
+      settled.complete();
+    }
+    _settling.clear();
   }
 
   /// Stops the stdin reader before a child inherits the terminal: on macOS by
@@ -176,7 +207,7 @@ final class _SharedStdin {
     // resume a reader while another program's child owns fd 0.
     _execUsers++;
     _sync();
-    if (!Platform.isMacOS || !stdin.hasTerminal) {
+    if (!Platform.isMacOS || !_stdinHasTerminal()) {
       return settle();
     }
     final setup = _execSetup;
@@ -201,7 +232,7 @@ final class _SharedStdin {
   }
 
   Future<void> _prepareForInheritedExec() async {
-    if (!stdin.hasTerminal || _closed) return;
+    if (!_stdinHasTerminal() || _closed) return;
     var control = _control;
     if (control == null) {
       final ready = _controlReady;
@@ -231,7 +262,9 @@ final class _SharedStdin {
     }
     final token = ++_execCancelToken;
     final ack = Completer<void>();
+    final reset = Completer<void>();
     _execCancelAck = ack;
+    _execReset = reset;
     _pinHelperAlive = false;
     _stdinExecResetting = true;
     _port?.keepIsolateAlive = true;
@@ -255,12 +288,16 @@ final class _SharedStdin {
         }
       } finally {
         _stdinExecResetting = false;
+        if (identical(_execReset, reset)) _execReset = null;
+        if (!reset.isCompleted) reset.complete();
+        _settleAll();
         _sync();
       }
     }
   }
 
   RawReceivePort _spawn() {
+    _stdinHasTerminal(); // Opens `stdin` while fd 0 is still there.
     final port = RawReceivePort(_onMessage, 'dart_tui stdin');
     _controlReady = Completer<void>();
     unawaited(Isolate.spawn(_readStdin, port.sendPort));
@@ -287,7 +324,7 @@ final class _SharedStdin {
         if (token == _execCancelToken && ack != null && !ack.isCompleted) {
           ack.completeError(StateError('stdin reader cancel failed: $error'));
         }
-      case List<int>() when _readers.isEmpty && _holdOrphans:
+      case List<int>() when _readers.isEmpty:
         _pending.addAll(message);
       case List<int>():
         for (final reader in [..._readers]) {
@@ -306,10 +343,7 @@ final class _SharedStdin {
         if (ready != null && !ready.isCompleted) ready.complete();
         final ack = _execCancelAck;
         if (ack != null && !ack.isCompleted) ack.complete();
-        for (final settled in _settling.values) {
-          settled.complete();
-        }
-        _settling.clear();
+        _settleAll();
         _port?.close();
         for (final reader in [..._readers]) {
           unawaited(reader.close());
@@ -322,7 +356,9 @@ final class _SharedStdin {
 /// `false`, and forwards bytes, errors (as text) and end of input (`null`).
 void _readStdin(SendPort events) {
   final control = RawReceivePort();
-  final subscription = stdin.listen(
+  // Listening starts at the first message: a file is read ahead even while
+  // the subscription is paused.
+  late final subscription = (windowsConsoleInput() ?? stdin).listen(
     events.send,
     onError: (Object error) => events.send('$error'),
     onDone: () {
@@ -330,7 +366,7 @@ void _readStdin(SendPort events) {
       control.close();
     },
   )..pause();
-  control.handler = (Object? message) {
+  void handle(Object? message) {
     if (message case ('cancel-for-exec', final int token)) {
       unawaited(subscription.cancel().then(
             (_) => Isolate.exit(events, ('exec-cancelled', token)),
@@ -342,7 +378,14 @@ void _readStdin(SendPort events) {
     if (message == true && subscription.isPaused) subscription.resume();
     if (message == false && !subscription.isPaused) subscription.pause();
     if (message case ('settle', final int id)) events.send(('settled', id));
-  };
+  }
+
+  control.handler = _testStdinDelayMs == 0
+      ? handle
+      : (Object? message) => Timer(
+            const Duration(milliseconds: _testStdinDelayMs),
+            () => handle(message),
+          );
   events.send(control.sendPort);
 }
 
@@ -519,12 +562,15 @@ final class Program {
   Model? _runningModel;
   final _msgs = StreamController<Msg>.broadcast(sync: true);
   bool _running = false;
+  bool _cleanedUp = false;
+  void Function()? _unreadLeftover;
   void Function()? _restoreStyleDefaults;
   bool _killed = false;
   Completer<void>? _finished;
   Completer<void>? _activityWake;
   Timer? _tickTimer;
   Timer? _loneEscTimer;
+  Timer? _resizeTimer;
   StreamSubscription<List<int>>? _inputSub;
   bool _unicodeCoreSupported = false;
   StreamSubscription<ProcessSignal>? _sigSub;
@@ -606,6 +652,10 @@ final class Program {
   Future<void> releaseTerminal({bool resetRenderer = false}) async {
     if (!_running) return;
     if (_disableRenderer) return;
+    // The console is in line mode while released, where the reader would take
+    // and echo whole lines. Not on macOS: a paused reader can close fd 0 there
+    // once an inherited child has used the terminal (see [_SharedStdin]).
+    if (Platform.isWindows && !_terminalReleased) _inputSub?.pause();
     _terminalReleased = true;
     // Cook the terminal before the release sequences reach it.
     _setRawMode(false);
@@ -621,6 +671,7 @@ final class Program {
       if (_unicodeCoreSupported) _renderer?.setUnicodeCore(true);
       _renderer?.restore(m.view());
     }
+    if (Platform.isWindows && _terminalReleased) _inputSub?.resume();
     _terminalReleased = false;
   }
 
@@ -628,9 +679,7 @@ final class Program {
   void printf(String template, [List<Object?> args = const []]) =>
       send(PrintLineMsg(formatPrintf(template, args)));
 
-  Future<void> wait() async {
-    await _finished?.future;
-  }
+  Future<void> wait() => _finished?.future ?? Future<void>.value();
 
   bool get _usesSharedStdin =>
       !_disableInput && (_input == null || identical(_input, stdin));
@@ -653,12 +702,15 @@ final class Program {
     }
     _checkStdinIsolate();
     _running = true;
+    _cleanedUp = false;
+    _unreadLeftover = null;
     _killed = false;
     _endedInAltScreen = false;
     _terminalReleased = false;
     final runId = ++_runs;
-    final usesSharedStdin = _input == null || identical(_input, stdin);
-    _finished = Completer<void>();
+    final usesSharedStdin = _usesSharedStdin;
+    final finished = Completer<void>();
+    _finished = finished;
     _activityWake = null;
     _runningModel = initial;
     var runModel = initial;
@@ -677,11 +729,38 @@ final class Program {
 
     // Each message with the one whose command sent it, while
     // `dart_tui devtools` watches (else null).
-    final queue = Queue<(Msg, _Cause?)>();
+    // Messages from input also carry the bytes they came from.
+    final queue = Queue<(Msg, _Cause?, List<int>?)>();
+    final splitter = InputSplitter();
     final syntheticBackgroundReplies = Set<BackgroundColorMsg>.identity();
 
-    void enqueue(Msg msg, [_Cause? cause]) {
-      queue.add((msg, cause));
+    var unreadDone = false;
+    void unreadLeftover() {
+      if (unreadDone || !usesSharedStdin) return;
+      unreadDone = true;
+      _sharedStdin.unread(splitter.leftover([
+        for (final (msg, _, input) in queue)
+          if (input != null) (msg, input),
+      ]));
+    }
+
+    _unreadLeftover = unreadLeftover;
+
+    void enqueue(Msg msg, [_Cause? cause, List<int>? input]) {
+      if (usesSharedStdin && (msg is QuitMsg || msg is InterruptMsg)) {
+        // Keys typed after the one that quits are for the next reader. They
+        // stay in the queue, behind the quit, in case a filter drops it.
+        final typedAhead = [
+          for (final entry in queue)
+            if (entry.$3 != null) entry,
+        ];
+        queue
+          ..removeWhere((entry) => entry.$3 != null)
+          ..add((msg, cause, input))
+          ..addAll(typedAhead);
+      } else {
+        queue.add((msg, cause, input));
+      }
       _activityWake?.complete();
       _activityWake = null;
     }
@@ -1158,7 +1237,9 @@ final class Program {
         _sigintSub = ProcessSignal.sigint.watch().listen((_) {
           if (_running) enqueue(InterruptMsg());
         });
-        if (!Platform.isWindows) {
+        if (Platform.isWindows) {
+          _resizeTimer = watchWindowsConsoleSize(scheduleResizeMsg);
+        } else {
           _sigSub =
               ProcessSignal.sigwinch.watch().listen((_) => scheduleResizeMsg());
           // As in Bubble Tea, SIGTERM quits so the terminal is restored.
@@ -1175,32 +1256,34 @@ final class Program {
 
       if (!_disableInput) {
         final source = usesSharedStdin ? _sharedStdin.claim() : _input!;
-        final decoder = TerminalInputDecoder();
+        void accept((Msg, List<int>) entry) {
+          final (msg, input) = entry;
+          final reply = switch (msg) {
+            ModeReportMsg(mode: 2026) => 2026,
+            ModeReportMsg(mode: 2027) => 2027,
+            BackgroundColorMsg() => 11,
+            _ => null,
+          };
+          if (reply != null &&
+              pendingReplies.remove(reply) &&
+              pendingReplies.isEmpty) {
+            repliesReceived.complete();
+          }
+          enqueue(msg, null, input);
+        }
+
         runInputSub = source.listen(
           (bytes) {
             _loneEscTimer?.cancel();
             _loneEscTimer = null;
-            for (final msg in decoder.feed(bytes)) {
-              final reply = switch (msg) {
-                ModeReportMsg(mode: 2026) => 2026,
-                ModeReportMsg(mode: 2027) => 2027,
-                BackgroundColorMsg() => 11,
-                _ => null,
-              };
-              if (reply != null &&
-                  pendingReplies.remove(reply) &&
-                  pendingReplies.isEmpty) {
-                repliesReceived.complete();
-              }
-              enqueue(msg);
+            for (final byte in bytes) {
+              splitter.feed(byte).forEach(accept);
             }
-            if (decoder.hasPendingLoneEscape) {
+            if (splitter.hasPendingLoneEscape) {
               _loneEscTimer = Timer(const Duration(milliseconds: 10), () {
                 _loneEscTimer = null;
                 if (!_running) return;
-                for (final msg in decoder.takeLoneEscapeIfStillPending()) {
-                  enqueue(msg);
-                }
+                splitter.takeLoneEscape().forEach(accept);
               });
             }
           },
@@ -1262,7 +1345,7 @@ final class Program {
         // each one incurring the FPS-throttle delay.
         var needsRender = false;
         while (queue.isNotEmpty && _running && runId == _runs) {
-          final (msg, from) = queue.removeFirst();
+          final (msg, from, _) = queue.removeFirst();
           needsRender |= await applyMsg(msg, from);
           final m = runModel;
           if (m is OutcomeModel && m.outcome != null) {
@@ -1287,21 +1370,32 @@ final class Program {
         _inspector?.program(this, 'stop');
       }
       restoreStyleDefaults();
+      if (identical(_unreadLeftover, unreadLeftover)) _unreadLeftover = null;
       if (runId == _runs) _shutdown();
       for (final timer in commandTimers) {
         timer.cancel();
       }
       commandTimers.clear();
-      await externalMsgSub.cancel();
-      await runInputSub?.cancel();
-      if (runLogSink != null) await runLogSink.done;
-      if (runId == _runs && !_disableRenderer) {
-        // Move to a fresh line so the shell prompt appears cleanly after exit
-        // (leaving the alt screen already restores the cursor), then flush so
-        // all reset sequences reach the terminal before the shell gets control.
-        if (!_endedInAltScreen) _output.writeln();
-        await _output.flush();
+      final inputCancelled = runInputSub?.cancel();
+      unreadLeftover();
+      try {
+        // A sync prompt blocks this isolate and a child process may read the
+        // terminal, so the helper must have stopped reading by now.
+        if (usesSharedStdin) await _sharedStdin.settle();
+        if (runId == _runs && !_disableRenderer) {
+          // Move to a fresh line so the shell prompt appears cleanly after
+          // exit (leaving the alt screen already restores the cursor), then
+          // flush so all reset sequences reach the terminal before the shell
+          // gets control.
+          if (!_endedInAltScreen) _output.writeln();
+          await _output.flush();
+        }
+      } finally {
+        finished.complete();
       }
+      await externalMsgSub.cancel();
+      await inputCancelled;
+      if (runLogSink != null) await runLogSink.done;
     }
 
     return (_killed ? StateError('program killed') : null, runModel);
@@ -1333,7 +1427,8 @@ final class Program {
   }
 
   void _shutdown() {
-    if (!_running && (_finished?.isCompleted ?? true)) return;
+    if (!_running && _cleanedUp) return;
+    _cleanedUp = true;
     _restoreStyleDefaults?.call();
     _running = false;
     final activityWake = _activityWake;
@@ -1345,6 +1440,15 @@ final class Program {
     _tickTimer = null;
     _loneEscTimer?.cancel();
     _loneEscTimer = null;
+    _resizeTimer?.cancel();
+    _resizeTimer = null;
+    // Stop reading before the terminal is cooked again.
+    final inputSub = _inputSub;
+    _inputSub = null;
+    if (inputSub != null) unawaited(inputSub.cancel());
+    final unread = _unreadLeftover;
+    _unreadLeftover = null;
+    unread?.call();
     if (!_disableRenderer) {
       _setRawMode(false);
     }
@@ -1352,9 +1456,6 @@ final class Program {
     _endedInAltScreen = _renderer?.altScreenActive ?? false;
     _renderer?.close();
     _renderer = null;
-    final inputSub = _inputSub;
-    _inputSub = null;
-    if (inputSub != null) unawaited(inputSub.cancel());
     unawaited(_sigSub?.cancel());
     _sigSub = null;
     unawaited(_sigintSub?.cancel());
@@ -1366,7 +1467,6 @@ final class Program {
     if (logSink != null) {
       unawaited(logSink.close());
     }
-    _finished?.complete();
   }
 }
 

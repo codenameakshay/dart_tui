@@ -11,6 +11,7 @@ export 'bubbles/help.dart';
 export 'bubbles/key_map.dart';
 export 'bubbles/line_chart.dart';
 export 'bubbles/list.dart';
+export 'bubbles/overlay.dart';
 export 'bubbles/paginator.dart';
 export 'bubbles/progress.dart';
 export 'bubbles/select_list.dart';

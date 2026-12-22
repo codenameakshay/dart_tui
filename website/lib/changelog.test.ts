@@ -329,13 +329,17 @@ test("RSS serialization does not synthesize executable schemes from invalid XML 
 test("parses the real CHANGELOG.md", () => {
   const source = readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf8");
   const real = parseChangelog(source);
-  assert.ok(real.length > 5);
-  assert.deepEqual(real.map((v) => v.version), [
+  // The newest entry is the version in pubspec.yaml, and it has a date.
+  const pubspec = readFileSync(new URL("../../pubspec.yaml", import.meta.url), "utf8");
+  assert.equal(real[0].version, /^version: (.+)$/m.exec(pubspec)?.[1]);
+  assert.match(real[0].date ?? "", /^\d{4}-\d{2}-\d{2}$/);
+  // Every version since 3.0.0 has a date, and the older ones are all there.
+  const old = real.slice(-10);
+  assert.deepEqual(old.map((v) => v.version), [
     "3.0.0", "2.1.0", "2.0.0", "1.4.0", "1.3.0", "1.2.0", "1.1.0", "1.0.0+1", "1.0.0", "0.1.0",
   ]);
-  assert.deepEqual(real.map((v) => v.date), [
-    "2026-10-17", "2026-09-10", "2026-08-08", undefined, undefined, undefined, undefined, undefined, undefined, undefined,
-  ]);
+  assert.deepEqual(old.slice(0, 4).map((v) => v.date), ["2026-10-17", "2026-09-10", "2026-08-08", undefined]);
+  for (const v of real.slice(0, -10)) assert.ok(v.date, `${v.version} has a date`);
   const slugs = real.map((v) => v.slug);
   assert.equal(new Set(slugs).size, slugs.length, "anchors are unique");
   for (const v of real) assert.ok(v.blocks.length > 0, `${v.version} has content`);

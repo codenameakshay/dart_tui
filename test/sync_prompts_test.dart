@@ -1,3 +1,6 @@
+@Timeout(Duration(minutes: 2)) // For the compile in setUpAll.
+library;
+
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
@@ -18,6 +21,8 @@ import 'package:dart_tui/src/program.dart'
 import 'package:dart_tui/src/windows_terminal.dart' show windowsInputReady;
 import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
+
+import 'compiled_probe.dart';
 
 /// Bytes for a sync prompt, read in key chunks. After each chunk the source
 /// pauses, as a person does between keys, so a trailing ESC is a lone Escape.
@@ -757,10 +762,15 @@ void main() {
   });
 
   group('shared stdin (subprocess)', () {
+    late final String program;
+    setUpAll(() async {
+      program = await compileProbe('tool/pty_program_probe.dart');
+    });
+
     Future<String> probe(String scenario, String input) async {
       final process = await Process.start(
         Platform.resolvedExecutable,
-        ['run', 'tool/pty_program_probe.dart', scenario],
+        [program, scenario],
       );
       addTearDown(() => process.kill(ProcessSignal.sigkill));
       final output = process.stdout.transform(utf8.decoder).join();
@@ -792,7 +802,7 @@ void main() {
         () async {
       final process = await Process.start(
         Platform.resolvedExecutable,
-        ['run', 'tool/pty_program_probe.dart', 'sync-utf8-split'],
+        [program, 'sync-utf8-split'],
       );
       addTearDown(() => process.kill(ProcessSignal.sigkill));
       final output = StringBuffer();

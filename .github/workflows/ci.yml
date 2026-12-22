@@ -46,8 +46,40 @@ jobs:
       # `dart_tui dev` end to end in a PTY: reload, banner, restart, signals.
       - if: runner.os == 'Linux'
         run: python3 tool/pty_dev_test.py
+      # `dart_tui devtools` next to the app, in two PTYs.
+      - if: runner.os == 'Linux'
+        run: python3 tool/pty_devtools_test.py
       - if: runner.os != 'Windows'
         run: python3 -m unittest -v tool/bench_command_test.py
+      # apps/ are packages of their own; the root analysis leaves them out.
+      # Their tests use a package server on this machine, so no secrets.
+      - run: dart pub get
+        working-directory: apps/pubgrade
+      - run: dart analyze --fatal-infos
+        working-directory: apps/pubgrade
+      - run: dart test
+        working-directory: apps/pubgrade
+      - if: runner.os != 'Windows'
+        run: python3 apps/pubgrade/tool/pty_test.py
+
+  # Programs, prompts, `dart_tui create` and `dart_tui dev` in a real Windows
+  # console (ConPTY): keys, resize, exit codes and the restored console modes.
+  # On the SDK floor too: how the VM reads the console has changed since.
+  windows-console:
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [stable, 3.5.4]
+        tests: [Jit DevJit, Aot DevAot]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: ${{ matrix.sdk }}
+      - run: dart pub get
+      - run: python tool/windows_console_test.py ${{ matrix.tests }}
 
   # pubspec.yaml declares sdk >=3.5.0; keep that floor tested.
   sdk-floor:
@@ -63,6 +95,12 @@ jobs:
       - run: dart test example/test
       # The starters' users get this SDK floor too.
       - run: dart test -P starters
+      - run: dart pub get
+        working-directory: apps/pubgrade
+      - run: dart analyze --fatal-infos
+        working-directory: apps/pubgrade
+      - run: dart test
+        working-directory: apps/pubgrade
 
   # Parse every VHS tape so a broken tape fails CI. Never records GIFs.
   tapes:
@@ -79,7 +117,7 @@ jobs:
           echo "${VHS_SHA256}  ${tarball}" | sha256sum -c -
           tar -xzf "${tarball}"
           sudo install "vhs_${VHS_VERSION}_Linux_x86_64/vhs" /usr/local/bin/vhs
-      - run: vhs validate example/tapes/*.tape
+      - run: vhs validate example/tapes/*.tape apps/*/tape/*.tape
 
   website:
     runs-on: ubuntu-latest
