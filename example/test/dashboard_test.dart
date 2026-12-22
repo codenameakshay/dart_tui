@@ -14,16 +14,25 @@ void main() {
       (120, 40),
       (60, 18),
       (30, 8),
+      (30, 3),
+      (30, 2),
+      (17, 24),
+      (15, 24),
+      (10, 24),
       (8, 4),
+      (5, 5),
       (1, 1),
     ]) {
       await t.resize(width, height);
       final lines = t.styledScreen.split('\n');
-      expect(lines, hasLength(height));
+      expect(lines, hasLength(height), reason: '${width}x$height');
       for (final line in lines) {
-        expect(getWidth(line), lessThanOrEqualTo(width));
+        expect(getWidth(line), lessThanOrEqualTo(width),
+            reason: '${width}x$height');
       }
     }
+    expect(DashboardModel(width: 0, height: 0).view().content, '');
+    expect(DashboardModel(width: 80, height: 0).view().content, '');
   });
 
   test('ticks move the data, space pauses, a switches to ASCII', () async {
@@ -37,9 +46,22 @@ void main() {
     await t.send(TickMsg(DateTime(2026)));
     expect(t.screen, second.replaceFirst('space pause', 'space resume'));
     await t.press('a');
-    expect(t.screen.replaceAll('·', ''), matches(RegExp(r'^[\n\x20-\x7e]*$')));
+    expect(t.screen, matches(RegExp(r'^[\n\x20-\x7e]*$')));
     await t.press('q');
     await t.done();
+  });
+
+  test('wraps the sample index safely', () {
+    final (wrapped, _) =
+        DashboardModel(now: 999).update(TickMsg(DateTime(2026)));
+    expect((wrapped as DashboardModel).now, 0);
+    expect(wrapped.plainText(), DashboardModel(now: 0).plainText());
+
+    const maxInt = 0x7fffffffffffffff;
+    final atMax = DashboardModel(now: maxInt, width: 80, height: 24);
+    expect(atMax.view().content.split('\n'), hasLength(24));
+    final (afterMax, _) = atMax.update(TickMsg(DateTime(2026)));
+    expect((afterMax as DashboardModel).now, (maxInt % 1000 + 1) % 1000);
   });
 
   test('has a text form', () {

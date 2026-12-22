@@ -21,6 +21,8 @@ Future<void> main() async {
   ).run(DashboardModel());
 }
 
+const _samples = 1000;
+
 /// Generated once with a fixed seed, so every run shows the same data.
 final _random = Random(7);
 final _requests = _walk(1200, 90, low: 300);
@@ -30,6 +32,10 @@ final _regions = {
   'eu-west': _walk(52, 2, low: 5),
   'ap-south': _walk(88, 3, low: 5),
 };
+final _slowest = [
+  for (var i = 0; i < _samples; i++)
+    _regions.values.map((r) => r[i]).reduce(max),
+];
 final _cores = [for (var i = 0; i < 8; i++) _walk(35 + i * 6, 6, high: 100)];
 final _routes = {
   '/checkout': _walk(420, 25),
@@ -42,7 +48,7 @@ final _routes = {
 List<double> _walk(double mean, double step,
     {double low = 0, double high = double.infinity, bool spikes = false}) {
   var value = mean;
-  return List.generate(1000, (i) {
+  return List.generate(_samples, (i) {
     value += (mean - value) * 0.08 + (_random.nextDouble() - 0.5) * 2 * step;
     final spike = spikes && i % 70 > 66 ? mean * 1.6 : 0;
     return (value + spike).clamp(low, high);
@@ -82,7 +88,10 @@ final class DashboardModel extends Model {
   @override
   (Model, Cmd?) update(Msg msg) => switch (msg) {
         WindowSizeMsg() => (_with(width: msg.width, height: msg.height), null),
-        TickMsg() when !paused => (_with(now: now + 1), null),
+        TickMsg() when !paused => (
+            _with(now: (now % _samples + 1) % _samples),
+            null
+          ),
         KeyMsg(key: 'q' || 'ctrl+c') => (this, () => quit()),
         KeyMsg(key: 'space') => (_with(paused: !paused), null),
         KeyMsg(key: 'a') => (
@@ -96,38 +105,39 @@ final class DashboardModel extends Model {
       };
 
   /// The last [count] values of [data], up to [now].
-  List<double> _last(List<double> data, int count) =>
-      [for (var i = now - count + 1; i <= now; i++) data[i % data.length]];
+  List<double> _last(List<double> data, int count) {
+    if (count <= 0) return const [];
+    final start = (now % data.length - count + 1) % data.length;
+    return [for (var i = 0; i < count; i++) data[(start + i) % data.length]];
+  }
 
   double _latest(List<double> data) => data[now % data.length];
 
   @override
   View view() {
+    if (width <= 0 || height <= 0) return newView('');
     // Rows go to the line chart first, then the tiles, then the bars.
-    final body = max(0, height - 1);
-    final tiles = body >= 14 ? 5 : 0;
-    final bars = body >= 22 ? 9 : 0;
+    final body = height - 1;
+    final tiles = body >= 14 && width >= 18 ? 5 : 0;
+    final bars = body >= 22 && width >= 12 ? 9 : 0;
+    final sep = glyphs == ChartGlyphs.ascii ? '|' : '·';
     return newView(joinVertical(Align.left, [
       if (tiles > 0) _tiles(tiles),
       if (body > 0) _latency(body - tiles - bars),
       if (bars > 0) _bars(bars),
       truncate(
         _muted.render(' space ${paused ? 'resume' : 'pause'}'
-            ' · a ${glyphs == ChartGlyphs.ascii ? 'unicode' : 'ascii'}'
-            ' · q quit'),
+            ' $sep a ${glyphs == ChartGlyphs.ascii ? 'unicode' : 'ascii'}'
+            ' $sep q quit'),
         width,
       ),
     ]));
   }
 
   String _tiles(int rows) {
-    final latency = [
-      for (var i = 0; i < 1000; i++)
-        _regions.values.map((r) => r[i]).reduce(max),
-    ];
     final tiles = [
       ('Requests', '${_latest(_requests).round()}/s', _requests),
-      ('Slowest region', '${_latest(latency).round()} ms', latency),
+      ('Slowest region', '${_latest(_slowest).round()} ms', _slowest),
       ('Errors', '${_latest(_errors).toStringAsFixed(2)}%', _errors),
     ];
     return _row(rows, [
@@ -148,23 +158,25 @@ final class DashboardModel extends Model {
     ]);
   }
 
-  String _latency(int rows) => _row(rows, [
-        (
-          'Latency by region, ms',
-          (w, h) => _chart(LineChartModel(
-                series: [
-                  for (final MapEntry(:key, :value) in _regions.entries)
-                    ChartSeries(key, _last(value, 90)),
-                ],
-                width: w,
-                height: h,
-                min: 0,
-                max: 120,
-                xLabels: const ['90 s ago', '60 s', '30 s', 'now'],
-                glyphs: glyphs,
-              )),
-        ),
-      ]);
+  LineChartModel _latencyChart(int w, int h) => LineChartModel(
+        series: [
+          for (final MapEntry(:key, :value) in _regions.entries)
+            ChartSeries(key, _last(value, 90)),
+        ],
+        width: w,
+        height: h,
+        min: 0,
+        max: 120,
+        xLabels: const ['90 s ago', '60 s', '30 s', 'now'],
+        glyphs: glyphs,
+      );
+
+  String _latency(int rows) {
+    if (width < 6 || rows < 3) return _chart(_latencyChart(width, rows));
+    return _row(rows, [
+      ('Latency by region, ms', (w, h) => _chart(_latencyChart(w, h))),
+    ]);
+  }
 
   String _bars(int rows) => _row(rows, [
         (
