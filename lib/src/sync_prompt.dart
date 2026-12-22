@@ -121,9 +121,12 @@ final class _StdinSyncInput implements SyncPromptInput {
   );
 }
 
-/// Gives bytes a sync prompt did not use back to the shared stdin owner.
-void _closeSyncInput(SyncPromptInput input) {
-  if (input is _StdinSyncInput) _sharedStdin.giveBack(input._pending);
+/// Gives bytes a sync prompt did not use back to the shared stdin owner:
+/// [leftover], which it had read, and what [input] still holds.
+void _closeSyncInput(SyncPromptInput input, [List<int> leftover = const []]) {
+  if (input is _StdinSyncInput) {
+    _sharedStdin.unread([...leftover, ...input._pending]);
+  }
 }
 
 /// Runs [initial] without an event loop: raw mode, `readByteSync`, the same
@@ -159,27 +162,30 @@ Model? runModelSync(Program program, Model initial, {required String name}) {
             );
   final raw = realStdin && !program._disableRenderer;
   var ended = false;
+  final splitter = InputSplitter();
+  var msgs = const <(Msg, List<int>)>[];
+  var handled = 0;
   try {
     if (raw) program._setRawMode(true);
     renderer.render(model.view());
-    final decoder = TerminalInputDecoder();
     var done = false;
     while (!done) {
       final byte = input.readByte();
-      final List<Msg> msgs;
       if (byte < 0) {
         // The end of input: a held ESC was a lone Escape key.
-        msgs = decoder.takeLoneEscapeIfStillPending();
+        msgs = splitter.takeLoneEscape();
         ended = msgs.isEmpty;
         done = true;
       } else {
-        final decoded = decoder.feed([byte]);
-        msgs = decoder.hasPendingLoneEscape && !input.waitForByte(_syncEscWait)
-            ? [...decoded, ...decoder.takeLoneEscapeIfStillPending()]
-            : decoded;
+        msgs = splitter.feed(byte);
+        if (splitter.hasPendingLoneEscape && !input.waitForByte(_syncEscWait)) {
+          msgs = [...msgs, ...splitter.takeLoneEscape()];
+        }
       }
+      handled = 0;
       if (msgs.isEmpty) continue;
-      for (final msg in msgs) {
+      for (final (msg, _) in msgs) {
+        handled++;
         if (msg is KeyMsg && msg.key == 'ctrl+c') interrupted = true;
         final (next, cmd) = model.update(msg);
         model = next;
@@ -205,7 +211,7 @@ Model? runModelSync(Program program, Model initial, {required String name}) {
         if (!program._disableRenderer && !altScreen) program._output.writeln();
       } finally {
         restoreStyle();
-        _closeSyncInput(input);
+        _closeSyncInput(input, splitter.leftover(msgs.skip(handled)));
       }
     }
   }
@@ -276,8 +282,7 @@ final class SyncPlainSession {
   T? _ask<T extends Object>(_Question<T> question) {
     question.intro.forEach(writeln);
     while (true) {
-      write(question.prompt);
-      final line = _readLine(secret: question.secret);
+      final line = _readLine(question.prompt, secret: question.secret);
       if (line == null) return null;
       switch (question.parse(line)) {
         case _Retry(:final message):
@@ -290,13 +295,30 @@ final class SyncPlainSession {
 
   /// Reads one answer, or null at the end of input, like
   /// [PlainSession.readLine].
-  String? _readLine({required bool secret}) {
-    final echoedByTerminal = _realStdin && stdin.hasTerminal;
+  String? _readLine(String prompt, {required bool secret}) {
+    final echoedByTerminal = _realStdin && _stdinHasTerminal();
     final hideEcho = secret && echoedByTerminal;
-    final previousEcho = hideEcho ? stdin.echoMode : null;
-    if (hideEcho) PlainSession._setEcho(false);
+    var hidden = hideEcho ? _HiddenInput() : null;
     try {
-      final raw = _readRawLine();
+      write(prompt);
+      ProcessSignal? signal;
+      String? raw;
+      while (true) {
+        raw = hidden == null
+            ? _readRawLine()
+            : _readLineBytes(
+                _input!, (byte) => (signal = hidden!.signalFor(byte)) != null);
+        final raised = signal;
+        if (raised == null) break;
+        hidden!.restore();
+        hidden = null;
+        do {
+          sleep(HiddenPosixInput.raise(raised));
+        } while (HiddenPosixInput.inBackground);
+        signal = null;
+        hidden = _HiddenInput();
+        write('\n$prompt');
+      }
       if (raw == null) {
         _out.writeln();
         return null;
@@ -310,7 +332,7 @@ final class SyncPlainSession {
       }
       return line;
     } finally {
-      if (previousEcho != null) PlainSession._setEcho(previousEcho);
+      hidden?.restore();
     }
   }
 
@@ -324,13 +346,13 @@ final class SyncPlainSession {
 }
 
 /// One line from [input]'s bytes, decoded once, without its newline; null at
-/// the end of input.
-String? _readLineBytes(SyncPromptInput input) {
+/// the end of input. A byte for which [ends] is true ends the line too.
+String? _readLineBytes(SyncPromptInput input, [bool Function(int byte)? ends]) {
   final bytes = <int>[];
   while (true) {
     final byte = input.readByte();
     if (byte < 0 && bytes.isEmpty) return null;
-    if (byte < 0 || byte == 0x0a) {
+    if (byte < 0 || byte == 0x0a || (ends?.call(byte) ?? false)) {
       return utf8.decode(bytes, allowMalformed: true);
     }
     bytes.add(byte);
