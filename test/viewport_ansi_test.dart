@@ -94,6 +94,27 @@ void main() {
       }
     });
 
+    test('split open styles that are too long for tmux in one sequence', () {
+      // tmux 3.4 ignores one with more than 63 characters or 23 numbers.
+      const colours = '38;2;200;100;100;48;2;100;100;200;58;2;200;200;100';
+      String open(String codes) =>
+          _rows(_view('\x1b[${codes.replaceAll(';;', 'm\x1b[')}mx\ny', 9))
+              .last
+              .split('y')
+              .first;
+      const at = '1;3;4:3;7;9;53'; // 14 characters: 65 with the colours.
+      expect(open('1;3;4;7;9;;$colours'), '\x1b[1;3;4;7;9;${colours}m');
+      expect(
+        open('$at;;$colours'),
+        '\x1b[1m\x1b[3m\x1b[4:3m\x1b[7m\x1b[9m\x1b[53m'
+        '\x1b[38;2;200;100;100m\x1b[48;2;100;100;200m\x1b[58;2;200;200;100m',
+      );
+      // Short, but 23 and 24 numbers.
+      const numbers = '38;2;0;0;1;48;2;0;0;1;58;2;0;0;1;1;2;3;4;5;7;8;9';
+      expect(open(numbers), '\x1b[${numbers}m');
+      expect(open('$numbers;;53'), startsWith('\x1b[38;2;0;0;1m\x1b[48;'));
+    });
+
     test('that are cut off cannot swallow what comes after the row', () {
       for (final junk in ['\x1b', '\x1bO']) {
         for (final softWrap in [false, true]) {
