@@ -227,6 +227,11 @@ void main() {
     expect(test(), isTrue, reason: '${why?.call()}');
   }
 
+  /// Reads the service file as [script] says, one step per read. The last
+  /// step repeats, and null is a read that misses the file.
+  ServiceFile? Function(String root) scripted(List<ServiceFile?> script) =>
+      (_) => script.length > 1 ? script.removeAt(0) : script.single;
+
   /// The messages of the app, without the "connected" separators.
   List<String> messages(InspectLog log) => [
         for (final entry in log.entries(LogTab.messages))
@@ -482,7 +487,11 @@ void main() {
   });
 
   group('link', () {
-    (InspectorLink, InspectLog) link({Uri? uri, bool raw = false}) {
+    (InspectorLink, InspectLog) link({
+      Uri? uri,
+      bool raw = false,
+      ServiceFile? Function(String root) readFile = readServiceFile,
+    }) {
       final log = InspectLog();
       final link = InspectorLink(
         log: log,
@@ -491,6 +500,7 @@ void main() {
         raw: raw,
         patience: const Duration(milliseconds: 300),
         startPatience: const Duration(milliseconds: 600),
+        readFile: readFile,
       );
       addTearDown(link.close);
       return (link, log);
@@ -566,6 +576,33 @@ void main() {
       await writer.close();
       await second.close();
       await until(() => log.state == LinkState.ended);
+    });
+
+    test('the app ends after three missed reads in a row, not before',
+        () async {
+      final app = await fakeApp();
+      const ServiceFile starting = (session: 's', uri: null);
+      final ServiceFile running = (session: 's', uri: app.uri);
+      final script = [null, null, starting, null, null, running];
+      final (inspector, log) = link(readFile: scripted(script));
+      final states = <LinkState>[];
+      inspector.onChange = (_) {
+        if (states.lastOrNull != log.state) states.add(log.state);
+      };
+      inspector.start();
+      await until(() => log.state == LinkState.connected, () => states);
+      expect(states, [LinkState.starting, LinkState.connected]);
+
+      // Two more misses, a good read, and then the file is really gone.
+      states.clear();
+      script
+        ..clear()
+        ..addAll([null, null, starting, null, null, null, starting]);
+      await app.close();
+      await until(() => log.state == LinkState.ended, () => states);
+      expect(
+          states, [LinkState.connecting, LinkState.starting, LinkState.ended]);
+      expect(script, [starting]);
     });
 
     test('a dead address and a start that never ends are reported', () async {
@@ -729,11 +766,14 @@ void main() {
       err = CaptureSink();
     });
 
-    Future<int?> run(List<String> args) async {
+    Future<int?> run(
+      List<String> args, {
+      ServiceFile? Function(String root) readFile = readServiceFile,
+    }) async {
       // Not by changing Directory.current: all test files share it.
       final runner = CliRunner<int>('dart_tui', 'Test.',
           logger: Logger(stdout: out, stderr: err))
-        ..addCommand(DevtoolsCommand(root: dir.path));
+        ..addCommand(DevtoolsCommand(root: dir.path, readFile: readFile));
       try {
         return await runner.run(['--plain', 'devtools', ...args]);
       } on UsageException catch (error) {
@@ -779,6 +819,28 @@ void main() {
       expect(await code, 0);
       expect(out.text, endsWith('# the app ended\n'));
       expect(out.text, isNot(contains('\x1b')));
+    });
+
+    test('plain mode goes on after a missed read, and exits at a real end',
+        () async {
+      final app = await fakeApp();
+      const ServiceFile starting = (session: 's', uri: null);
+      final ServiceFile running = (session: 's', uri: app.uri);
+      // The first check misses once. The link misses once, then twice in a row.
+      final script = [null, running, null, starting, null, null, running];
+      final code = run([], readFile: scripted(script));
+      await until(() => out.text.contains('# connected: App\n'),
+          () => '${out.text}${err.text}');
+      expect(out.text, isNot(contains('ended')));
+      expect(err.text, isEmpty);
+
+      script
+        ..clear()
+        ..add(null);
+      await app.close();
+      expect(await code, 0);
+      expect('# the app ended\n'.allMatches(out.text), hasLength(1));
+      expect(out.text, endsWith('# the app ended\n'));
     });
 
     test('reads HTTP and WebSocket service URIs', () {

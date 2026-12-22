@@ -20,7 +20,12 @@ import 'service_file.dart';
 /// `dart_tui devtools [uri]`.
 class DevtoolsCommand extends CliCommand<int> {
   /// Looks for the app in [root], by default the current directory.
-  DevtoolsCommand({String? root}) : _root = root {
+  /// [readFile] reads the service file; tests give their own.
+  DevtoolsCommand({
+    String? root,
+    ServiceFile? Function(String root) readFile = readServiceFile,
+  })  : _root = root,
+        _readFile = readFile {
     argParser.addFlag(
       'raw',
       negatable: false,
@@ -30,6 +35,7 @@ class DevtoolsCommand extends CliCommand<int> {
   }
 
   final String? _root;
+  final ServiceFile? Function(String root) _readFile;
 
   @override
   String get name => 'devtools';
@@ -67,7 +73,13 @@ class DevtoolsCommand extends CliCommand<int> {
           'http://127.0.0.1:8181/token=/');
     }
     final root = _root ?? Directory.current.path;
-    if (uri == null && readServiceFile(root) == null) {
+    var found = uri != null || _readFile(root) != null;
+    if (!found) {
+      // `dart_tui dev` may be replacing the file right now.
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      found = _readFile(root) != null;
+    }
+    if (!found) {
       logger
         ..err('No running app found here '
             '(${p.relative(serviceFilePath(root), from: root)} is missing).')
@@ -83,7 +95,8 @@ class DevtoolsCommand extends CliCommand<int> {
 
     final raw = args.flag('raw');
     final log = InspectLog();
-    final link = InspectorLink(log: log, root: root, uri: uri, raw: raw);
+    final link = InspectorLink(
+        log: log, root: root, uri: uri, raw: raw, readFile: _readFile);
     try {
       if (loggerIsPlain(logger)) return await _printLines(link);
 
