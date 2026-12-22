@@ -712,19 +712,19 @@ final class Style {
     final tooWide = [for (final line in lines) _visibleWidth(line) > width];
     if (!tooWide.contains(true)) return lines;
     final outerOpen = _outerOpen;
-    var state = AnsiStateTracker();
+    final state = AnsiStateTracker();
     final out = <String>[];
     var reopen = '';
     for (final (i, line) in lines.indexed) {
       if (tooWide[i]) {
         out.add('$reopen${_truncateVisible(line, width, state, outerOpen)}');
-        state = _compactState(state);
+        _limitState(state);
         reopen = state.openSequence;
       } else {
         out.add('$reopen$line');
         reopen = '';
         _acceptLine(state, line);
-        state = _compactState(state);
+        _limitState(state);
       }
     }
     return out;
@@ -761,14 +761,14 @@ final class Style {
   List<String> _closeLines(List<String> lines) {
     if (!lines.any((line) => line.contains('\x1b'))) return lines;
     final outerOpen = _outerOpen;
-    var state = AnsiStateTracker();
+    final state = AnsiStateTracker();
     final out = <String>[];
     for (final line in lines) {
       final reopen = state.openSequence;
       _acceptLine(state, line);
       final close = state.closeSequence;
       out.add('$reopen$line$close${close.isEmpty ? '' : outerOpen}');
-      state = _compactState(state);
+      _limitState(state);
     }
     return out;
   }
@@ -780,18 +780,10 @@ final class Style {
     }
   }
 
-  /// Drops codes that a later identical code repeats. Without this, text that
-  /// ends its colours with `ESC[39m` and never resets would reopen every
-  /// earlier colour on each line.
-  static AnsiStateTracker _compactState(AnsiStateTracker state) {
-    if (state.sgrOpenSequence.length < 256) return state;
-    final codes = {
-      for (final token in tokenizeAnsi(state.openSequence).reversed)
-        token.value,
-    };
-    final compact = AnsiStateTracker();
-    codes.toList().reversed.forEach(compact.accept);
-    return compact;
+  /// Keeps text that ends its colours with `ESC[39m` and never resets from
+  /// opening every earlier colour on each line. Shorter ones stay as written.
+  static void _limitState(AnsiStateTracker state) {
+    if (state.sgrOpenSequence.length >= 256) state.dropEndedStyles();
   }
 
   static List<String> _distributeVerticalPadding(

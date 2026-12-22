@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:characters/characters.dart';
+
 import 'ansi_state.dart';
 import 'bubbles/style.dart' show getWidth, truncate;
 import 'grapheme_width.dart';
@@ -851,18 +853,28 @@ final class CellRenderer implements TeaRenderer {
     for (final line in lines) {
       final cells = <_Cell>[];
       final state = AnsiStateTracker();
-      for (final token in tokenizeAnsi(line)) {
-        if (token.isControl) {
-          state.accept(token.value);
-          continue;
-        }
-        // A broken escape sequence.
-        if (token.value.startsWith('\x1b')) continue;
-        final attrs = state.sgrOpenSequence;
-        final hyperlink = state.hyperlinkOpenSequence;
-        cells.add(_Cell(token.value, attrs, hyperlink));
-        for (var column = 1; column < token.width; column++) {
-          cells.add(_Cell.continuation(attrs, hyperlink));
+      var i = 0;
+      final raw = line; // raw string with ANSI codes
+      while (i < raw.length) {
+        if (raw[i] == '\x1b') {
+          // Consume the escape sequence
+          final end = undrawnEscapeEnd(raw, i);
+          state.accept(raw.substring(i, end));
+          i = end;
+        } else {
+          final nextEscape = raw.indexOf('\x1b', i);
+          final plainEnd = nextEscape < 0 ? raw.length : nextEscape;
+          final plainText = raw.substring(i, plainEnd);
+          final attrs = state.sgrOpenSequence;
+          final hyperlink = state.hyperlinkOpenSequence;
+          for (final cluster in plainText.characters) {
+            cells.add(_Cell(cluster, attrs, hyperlink));
+            final width = graphemeWidth(cluster);
+            for (var column = 1; column < width; column++) {
+              cells.add(_Cell.continuation(attrs, hyperlink));
+            }
+          }
+          i = plainEnd;
         }
       }
       grid.add(cells);

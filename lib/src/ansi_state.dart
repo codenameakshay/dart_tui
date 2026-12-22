@@ -143,6 +143,67 @@ final class AnsiStateTracker {
     _hyperlink = uri.isEmpty ? null : sequence;
   }
 
+  /// Rewrites the open SGR sequences as what they add up to.
+  ///
+  /// Otherwise only a full reset drops any, so in text that ends its colours
+  /// with `ESC[39m` they pile up. Callers ask for this because it changes the
+  /// bytes of [sgrOpenSequence], though not what they mean.
+  void dropEndedStyles() {
+    if (_sgr.isEmpty) return;
+    final active = <int, String>{}; // Values by what they set.
+    for (final match in _sgrPattern.allMatches(sgrOpenSequence)) {
+      final parts = match[1]!.split(';');
+      for (var i = 0; i < parts.length;) {
+        final code = int.tryParse(parts[i].split(':').first) ?? 0;
+        var end = i + 1;
+        if ((code == 38 || code == 48 || code == 58) && parts[i] == '$code') {
+          final mode = end < parts.length ? parts[end] : '';
+          end = i + (mode == '2' ? 5 : (mode == '5' ? 3 : 2));
+          // Without all its operands it sets nothing, and would take the next
+          // code for one.
+          if (end > parts.length || (mode != '2' && mode != '5')) {
+            i = end;
+            continue;
+          }
+        }
+        final value = parts.sublist(i, end).join(';');
+        i = end;
+        switch (code) {
+          case 0:
+            active.clear();
+          case 22:
+            active
+              ..remove(1)
+              ..remove(2);
+          case 23 || 24 || 25 || 27 || 28 || 29:
+            active.remove(code - 20);
+          case 39 || 49 || 59:
+            active.remove(code - 1);
+          case 55:
+            active.remove(53);
+          case >= 30 && <= 37 || >= 90 && <= 97:
+            active[38] = value;
+          case >= 40 && <= 47 || >= 100 && <= 107:
+            active[48] = value;
+          case 6:
+            active[5] = value;
+          case 21:
+            active[4] = value;
+          case >= 10 && <= 20 || >= 60 && <= 89:
+            // Fonts and the like, where a later code can undo another one.
+            active
+              ..remove(code)
+              ..[code] = value;
+          default:
+            active[code] = value;
+        }
+      }
+    }
+    _sgr.clear();
+    if (active.isNotEmpty) _sgr.write('\x1b[${active.values.join(';')}m');
+    _sgrOpenCache = null;
+  }
+
   String get closeSequence =>
       '${_sgr.length == 0 ? '' : '\x1b[0m'}${_hyperlink == null ? '' : _osc8Close}';
 
@@ -152,6 +213,8 @@ final class AnsiStateTracker {
 
   String get openSequence => '$hyperlinkOpenSequence$sgrOpenSequence';
 }
+
+final _sgrPattern = RegExp('\x1b\\[([0-9;:]*)m');
 
 /// Whether [sequence] is SGR. A private marker (`<`, `=`, `>` or `?`) makes it
 /// something else, such as the keyboard mode `ESC[>4;2m`.
@@ -180,6 +243,22 @@ String? _oscPayload(String sequence) {
   return null;
 }
 
+/// The end of what a terminal does not draw of the escape sequence at [start]
+/// in the row [input]: all of a whole one, what there is of an unfinished one,
+/// and a broken one up to the character that breaks it off.
+int undrawnEscapeEnd(String input, int start) {
+  final end = _escapeSequenceEnd(input, start);
+  if (end == null) return input.length;
+  if (end > start) return end;
+  var index = start + 1;
+  if (input.startsWith('[', index)) {
+    do {
+      index++;
+    } while (input.codeUnitAt(index) >= 0x20 && input.codeUnitAt(index) < 0x40);
+  }
+  return index;
+}
+
 /// The end of the escape sequence at [start], null when [input] ends before
 /// the sequence does, or [start] when a character that cannot be part of it
 /// (a control character, another ESC, or non-ASCII text) breaks it off.
@@ -199,7 +278,10 @@ int? _escapeSequenceEnd(String input, int start) {
   }
   if (introducer == 0x5d || introducer == 0x50) {
     for (var index = start + 2; index < input.length; index++) {
-      if (input.codeUnitAt(index) == 0x07) return index + 1;
+      // BEL ends an OSC string. Only ST ends a DCS string.
+      if (introducer == 0x5d && input.codeUnitAt(index) == 0x07) {
+        return index + 1;
+      }
       if (input.codeUnitAt(index) == 0x1b &&
           index + 1 < input.length &&
           input.codeUnitAt(index + 1) == 0x5c) {

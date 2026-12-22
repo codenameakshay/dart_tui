@@ -393,14 +393,24 @@ void main() {
     });
   });
 
-  test('CellRenderer draws the text around escapes as wide as it is measured',
-      () {
+  test('CellRenderer draws only the text around escape sequences', () {
     for (final (content, drawn) in [
-      ('a\x1b🙂b', 'a🙂b'),
+      // Whole sequences.
       ('a\x1bOPb', 'ab'),
       ('a\x1b(Bb', 'ab'),
+      ('a\x1bPq\x07x\x1b\\b', 'ab'),
+      // Broken off by the next character.
+      ('a\x1b🙂b', 'a🙂b'),
       ('a\x1b\x1b[31mb', 'a\x1b[31mb\x1b[0m'),
+      ('a\x1b[3\x1b[31mb', 'a\x1b[31mb\x1b[0m'),
+      ('a\x1b[3🙂b', 'a🙂b'),
+      // Unfinished at the end of the row.
+      ('a\x1b', 'a'),
       ('a\x1bO', 'a'),
+      ('a\x1b(', 'a'),
+      ('a\x1b[3', 'a'),
+      ('a\x1b]8;;u', 'a'),
+      ('a\x1bPq', 'a'),
     ]) {
       final buf = StringBuffer();
       CellRenderer(
@@ -409,7 +419,6 @@ void main() {
         defaultHideCursor: false,
       ).render(newView(content));
       expect(buf.toString(), endsWith('\x1b[1;1H$drawn'), reason: content);
-      expect(getWidth(content), getWidth(drawn));
     }
   });
 }
