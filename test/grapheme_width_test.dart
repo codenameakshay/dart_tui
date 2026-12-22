@@ -25,8 +25,8 @@ void main() {
     });
   });
 
-  // tmux 3.4, xterm 390, libvterm 0.3 and xterm.js agree on every single
-  // character below.
+  // Checked by cursor position in tmux 3.4, xterm 390, libvterm 0.3 and
+  // xterm.js. They all agree, except where a test says otherwise.
   group('symbols', () {
     void expectWidth(String symbols, int width) {
       for (final symbol in symbols.split(' ')) {
@@ -45,6 +45,8 @@ void main() {
       expectWidth('🙂 🚀 🔥 🀄 🃏 🆎 🈁 🟢 🥇 🧪 🪐', 2);
     });
 
+    // tmux and xterm.js with its grapheme addon do this. xterm, libvterm and
+    // plain xterm.js ignore U+FE0F.
     test('followed by U+FE0F take two cells', () {
       expectWidth('✓\ufe0f ✔\ufe0f ❤\ufe0f ⚠\ufe0f ℹ\ufe0f ☑\ufe0f', 2);
       expectWidth('©\ufe0f ®\ufe0f ™\ufe0f ↔\ufe0f ▶\ufe0f ⏏\ufe0f', 2);
@@ -65,7 +67,7 @@ void main() {
     test('East Asian wide characters take two cells', () {
       expectWidth('界 〰 〽 ㊗ ㊙ ！ 가 ꥠ 𗀀 𛀀 𠀀', 2);
       expectWidth('ｱ ﾡ ￩ 〿', 1);
-      // Wide since Unicode 16. Many terminals still draw them in one cell.
+      // Wide since Unicode 16. None of these terminals draws them so yet.
       expectWidth('☰ ☷ ⚊', 2);
     });
   });

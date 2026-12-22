@@ -272,36 +272,55 @@ final class Style {
       copyWith(marginBackground: value);
   Style withBorderTitle(String title, {Align alignment = Align.left}) =>
       copyWith(borderTitle: title, borderTitleAlignment: alignment);
-  Style withWidth(int? value) => copyWith(width: value);
-  Style withHeight(int? value) => copyWith(height: value);
-  Style withMaxWidth(int? value) => copyWith(maxWidth: value);
-  Style withMaxHeight(int? value) => copyWith(maxHeight: value);
+
+  /// Sets [width], or removes it when [value] is null.
+  Style withWidth(int? value) =>
+      value == null ? _copyWithNull('width') : copyWith(width: value);
+
+  /// Sets [height], or removes it when [value] is null.
+  Style withHeight(int? value) =>
+      value == null ? _copyWithNull('height') : copyWith(height: value);
+
+  /// Sets [maxWidth], or removes it when [value] is null.
+  Style withMaxWidth(int? value) =>
+      value == null ? _copyWithNull('maxWidth') : copyWith(maxWidth: value);
+
+  /// Sets [maxHeight], or removes it when [value] is null.
+  Style withMaxHeight(int? value) =>
+      value == null ? _copyWithNull('maxHeight') : copyWith(maxHeight: value);
   Style withAlign(Align value) => copyWith(align: value);
   Style withAlignVertical(AlignVertical value) =>
       copyWith(alignVertical: value);
   Style withInline(bool value) => copyWith(inline: value);
   Style withWordWrap(bool value) => copyWith(wordWrap: value);
   Style withTabWidth(int value) => copyWith(tabWidth: value);
-  Style withProfile(ColorProfile? value) => copyWith(profile: value);
+
+  /// Sets [profile], or removes it when [value] is null, so that
+  /// [defaultProfile] applies.
+  Style withProfile(ColorProfile? value) =>
+      value == null ? _copyWithNull('profile') : copyWith(profile: value);
   Style withAdaptiveForeground(AdaptiveColor value) =>
       copyWith(adaptiveForeground: value);
   Style withAdaptiveBackground(AdaptiveColor value) =>
       copyWith(adaptiveBackground: value);
-  Style withTransform(String Function(String)? fn) => copyWith(transform: fn);
+
+  /// Sets [transform], or removes it when [fn] is null.
+  Style withTransform(String Function(String)? fn) =>
+      fn == null ? _copyWithNull('transform') : copyWith(transform: fn);
   Style withHyperlink(String url, {String params = ''}) =>
       copyWith(hyperlinkUrl: url, hyperlinkParams: params);
 
   // Unset helpers (set nullable booleans back to null for inheritance)
-  Style unsetBold() => _copyWithNullBool('isBold');
-  Style unsetDim() => _copyWithNullBool('isDim');
-  Style unsetItalic() => _copyWithNullBool('isItalic');
-  Style unsetUnderline() => _copyWithNullBool('isUnderline');
-  Style unsetStrikethrough() => _copyWithNullBool('isStrikethrough');
-  Style unsetReverse() => _copyWithNullBool('isReverse');
-  Style unsetBlink() => _copyWithNullBool('isBlink');
-  Style unsetOverline() => _copyWithNullBool('isOverline');
+  Style unsetBold() => _copyWithNull('isBold');
+  Style unsetDim() => _copyWithNull('isDim');
+  Style unsetItalic() => _copyWithNull('isItalic');
+  Style unsetUnderline() => _copyWithNull('isUnderline');
+  Style unsetStrikethrough() => _copyWithNull('isStrikethrough');
+  Style unsetReverse() => _copyWithNull('isReverse');
+  Style unsetBlink() => _copyWithNull('isBlink');
+  Style unsetOverline() => _copyWithNull('isOverline');
 
-  Style _copyWithNullBool(String field) {
+  Style _copyWithNull(String field) {
     return Style(
       foreground256: foreground256,
       background256: background256,
@@ -331,17 +350,17 @@ final class Style {
       marginBackground: marginBackground,
       borderTitle: borderTitle,
       borderTitleAlignment: borderTitleAlignment,
-      width: width,
-      height: height,
-      maxWidth: maxWidth,
-      maxHeight: maxHeight,
+      width: field == 'width' ? null : width,
+      height: field == 'height' ? null : height,
+      maxWidth: field == 'maxWidth' ? null : maxWidth,
+      maxHeight: field == 'maxHeight' ? null : maxHeight,
       align: align,
       alignVertical: alignVertical,
       inline: inline,
       wordWrap: wordWrap,
       tabWidth: tabWidth,
-      profile: profile,
-      transform: transform,
+      profile: field == 'profile' ? null : profile,
+      transform: field == 'transform' ? null : transform,
       hyperlinkUrl: hyperlinkUrl,
       hyperlinkParams: hyperlinkParams,
     );
@@ -1603,7 +1622,8 @@ String gradientText(String text, List<RgbColor> colors) {
 /// Render [text] with a per-character horizontal background color gradient.
 ///
 /// Like [gradientText] but applies colors to the background (`\x1b[48;2;...`).
-/// An optional [foreground] [Style] is applied to the whole string.
+/// The text colour and attributes (bold, underline and so on) of an optional
+/// [foreground] [Style] are applied to the whole string.
 String gradientBackground(
   String text,
   List<RgbColor> colors, {
@@ -1627,22 +1647,25 @@ String gradientBackground(
   return b.toString();
 }
 
-/// Extract the foreground ANSI code string from a [Style] (no layout applied).
-String _extractFgCode(Style s, ColorProfile profile) {
-  final p = s.profile ?? profile;
-  if (s.foregroundRgb case final c?) {
-    final code = _rgbSgr(c, 38, p);
-    if (code.isNotEmpty || !(s.isBold ?? false)) return code;
-  } else if (s.foreground256 case final index?) {
-    if (p != ColorProfile.noColor) {
-      return p == ColorProfile.ansi
-          ? _rgbSgr(_ansi256ToRgb(index), 38, p)
-          : '\x1b[38;5;${index}m';
-    }
-  }
-  if (s.isBold ?? false) return '\x1b[1m';
-  return '';
-}
+/// The ANSI codes that open the text styling of [s]: its foreground and its
+/// attributes, without its background, hyperlink or layout.
+String _extractFgCode(Style s, ColorProfile profile) => Style(
+      foreground256: s.foreground256,
+      foregroundRgb: s.foregroundRgb,
+      foregroundComplete: s.foregroundComplete,
+      adaptiveForeground: s.adaptiveForeground,
+      isBold: s.isBold,
+      isDim: s.isDim,
+      isItalic: s.isItalic,
+      isUnderline: s.isUnderline,
+      underlineStyle: s.underlineStyle,
+      underlineColor: s.underlineColor,
+      isStrikethrough: s.isStrikethrough,
+      isReverse: s.isReverse,
+      isBlink: s.isBlink,
+      isOverline: s.isOverline,
+      profile: s.profile ?? profile,
+    )._wrapAnsi('\x00').split('\x00').first;
 
 // ── Background detection helper ────────────────────────────────────────────────
 
