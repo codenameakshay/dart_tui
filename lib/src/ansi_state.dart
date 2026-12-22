@@ -160,7 +160,8 @@ final class AnsiStateTracker {
   /// bytes of [sgrOpenSequence], though not what they mean.
   ///
   /// With [keepEnds], codes that end a style stay, one for each: inside another
-  /// style, `ESC[39m` ends the colour of that one too.
+  /// style, `ESC[39m` ends the colour of that one too. A reset before other
+  /// codes, as in `ESC[0;31m`, stays for the same reason.
   void dropEndedStyles({bool keepEnds = false}) {
     if (_sgr.isEmpty) return;
     final active = <int, String>{}; // Values by what they set.
@@ -188,15 +189,19 @@ final class AnsiStateTracker {
         }
         final value = parts.sublist(i, end).join(';');
         i = end;
+        if (keepEnds && _isUnfinishedColor(value)) continue;
         switch (code) {
           case 0:
             active.clear();
+            if (keepEnds) active[0] = '0';
           case 22:
             active
               ..remove(1)
               ..remove(2);
             setOff(22, value);
           case 23 || 24 || 25 || 27 || 28 || 29:
+            // 23 ends the font of code 20 too.
+            if (keepEnds && code == 23) active.remove(20);
             setOff(code - 20, value);
           case 39 || 49 || 59:
             setOff(code - 1, value);
@@ -225,7 +230,17 @@ final class AnsiStateTracker {
       }
     }
     _sgr.clear();
-    if (active.isNotEmpty) _sgr.write('\x1b[${active.values.join(';')}m');
+    if (keepEnds) {
+      // One sequence each: tmux ignores one with more than 63 characters or 24
+      // numbers. Alone, a reset would clear this state when it is read again.
+      final reset = active.length > 1 ? active.remove(0) : null;
+      final codes = active.values.join('m\x1b[');
+      if (active.isNotEmpty) {
+        _sgr.write('\x1b[${reset == null ? '' : '$reset;'}${codes}m');
+      }
+    } else if (active.isNotEmpty) {
+      _sgr.write('\x1b[${active.values.join(';')}m');
+    }
     _sgrOpenCache = null;
   }
 
@@ -246,6 +261,15 @@ bool _isFontOrFrame(int code) =>
     code >= 50 && code <= 52 ||
     code == 54 ||
     code >= 60 && code <= 89;
+
+/// Whether [value] is a colour with colons that lacks operands, as `38:5`. It
+/// sets nothing.
+bool _isUnfinishedColor(String value) {
+  final parts = value.split(':');
+  return const ['38', '48', '58'].contains(parts.first) &&
+      parts.length > 1 &&
+      parts.length < (int.tryParse(parts[1]) == 2 ? 5 : 3);
+}
 
 final _sgrPattern = RegExp('\x1b\\[([0-9;:]*)m');
 
