@@ -130,7 +130,7 @@ unless you turn that off. dart_tui installs it only when the user runs
 
 | Package | Full screen | Layout |
 |---|---|---|
-| dart_tui | [Yes](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/program.dart#L491) | [Flexible rows and columns](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/layout.dart#L264), and [joined blocks of text](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/bubbles/style.dart#L1590) |
+| dart_tui | [Yes](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/program.dart#L491) | [Flexible rows and columns](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/layout.dart#L264), and [joined blocks of text](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/bubbles/style.dart#L1609) |
 | nocterm | [Yes](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/binding/terminal_binding.dart#L153) | [`Row`, `Column`, `Expanded`](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/basic.dart#L183), [`Stack`](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/render_stack.dart#L319), as in Flutter |
 | dart_console | [The parts](https://github.com/onepub-dev/dart_console/blob/5.1.2/lib/src/console.dart#L113), and you write the loop ([example editor](https://github.com/onepub-dev/dart_console/blob/5.1.2/example/kilo.dart)) | [Tables](https://github.com/onepub-dev/dart_console/blob/5.1.2/lib/src/table.dart#L56) and [aligned text](https://github.com/onepub-dev/dart_console/blob/5.1.2/lib/src/console.dart#L343) |
 | The other four | Not found | Not found |

@@ -89,6 +89,10 @@ No existing call breaks, but these change what you see:
 - **The classic Windows console gets true colour** from Windows 10 build 14931,
   and 256 colours from build 10586. It had 16, because it does not set `TERM`.
   Images show there as half blocks now.
+- **A new colour replaces the old one at 16 colours too.** When you change the
+  colour of a style whose `CompleteColor` only has `ansi`, that `ansi` value is
+  dropped. Before, terminals with 16 colours kept showing it. To keep it, set
+  `foregroundComplete`, `backgroundComplete` or `borderForegroundComplete` again.
 - **Tree labels all have the terminal's own text colour.** Labels without children
   were a light grey that is hard to read on white. Set `TreeStyles.label` for the
   old colour.
