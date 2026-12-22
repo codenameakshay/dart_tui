@@ -124,7 +124,9 @@ class Screen:
 
 
 class DevSession:
-    def __init__(self, app: Path, snapshot: Path):
+    """`dart_tui dev`, or another command, in its own pseudo-terminal."""
+
+    def __init__(self, app: Path, snapshot: Path, args: tuple[str, ...] = ("dev",)):
         pid, master = pty.fork()
         if pid == 0:
             os.chdir(app)
@@ -132,7 +134,8 @@ class DevSession:
             env["TERM"] = "xterm-256color"
             for name in ("CI", "NO_COLOR", "ACCESSIBLE", "DART_TUI_ACCESSIBLE"):
                 env.pop(name, None)
-            os.execvpe("dart", ["dart", str(snapshot), "dev"], env)
+            os.execvpe("dart", ["dart", str(snapshot), *args], env)
+        self.args = args
         self.pid, self.master = pid, master
         self.status: int | None = None
         self.data = bytearray()
@@ -165,7 +168,7 @@ class DevSession:
         while not self._poll() and time.monotonic() < deadline:
             self._read(0.1)
         if self.status is None:
-            raise AssertionError(f"dart_tui dev did not exit:\n{self.screen.text()}")
+            raise AssertionError(f"dart_tui {' '.join(self.args)} did not exit:\n{self.screen.text()}")
         self._read(0)
         return os.waitstatus_to_exitcode(self.status)
 

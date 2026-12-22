@@ -46,6 +46,9 @@ jobs:
       # `dart_tui dev` end to end in a PTY: reload, banner, restart, signals.
       - if: runner.os == 'Linux'
         run: python3 tool/pty_dev_test.py
+      # `dart_tui devtools` next to the app, in two PTYs.
+      - if: runner.os == 'Linux'
+        run: python3 tool/pty_devtools_test.py
       - if: runner.os != 'Windows'
         run: python3 -m unittest -v tool/bench_command_test.py
 

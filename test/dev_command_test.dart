@@ -301,31 +301,43 @@ void main() {
     late CaptureSink out;
     late CaptureSink err;
     late Directory dir;
-    late Directory previous;
 
     setUp(() {
       out = CaptureSink();
       err = CaptureSink();
       dir = Directory.systemTemp.createTempSync('dart_tui_dev');
-      previous = Directory.current;
-      Directory.current = dir;
-      addTearDown(() {
-        Directory.current = previous;
-        dir.deleteSync(recursive: true);
-      });
+      addTearDown(() => dir.deleteSync(recursive: true));
     });
 
     Future<int?> run(List<String> args) async {
       final runner = DartTuiRunner(
         logger: Logger(stdout: out, stderr: err),
       );
+      final outer = Zone.current;
+      String resolve(String path) =>
+          path.isEmpty ? path : p.join(dir.path, path);
       try {
-        return await runner.run(args);
+        // Not `Directory.current = dir`: that moves the whole process, and
+        // other test files run in it at the same time and start subprocesses.
+        // `getCurrentDirectory` alone does not redirect relative File/Directory
+        // paths (`DevCommand.run` checks `File(target).existsSync()`).
+        return await IOOverrides.runZoned(
+          () => runner.run(args),
+          getCurrentDirectory: () => dir,
+          createFile: (path) => outer.run(() => File(resolve(path))),
+          createDirectory: (path) => outer.run(() => Directory(resolve(path))),
+        );
       } on UsageException catch (e) {
         err.write(e.message);
         return 64;
       }
     }
+
+    test('these tests do not move the whole process', () async {
+      await run(['dev']);
+      expect(Directory.current.resolveSymbolicLinksSync(),
+          isNot(dir.resolveSymbolicLinksSync()));
+    });
 
     test('without a file or a pubspec, says what to give', () async {
       expect(await run(['dev']), 64);
@@ -335,6 +347,12 @@ void main() {
     test('a missing file exits 66', () async {
       expect(await run(['dev', 'bin/nope.dart']), 66);
       expect(err.text, contains('does not exist'));
+    });
+
+    test('a relative file present only in the repo still exits 66', () async {
+      expect(File('bin/dart_tui.dart').existsSync(), isTrue);
+      expect(await run(['dev', 'bin/dart_tui.dart']), 66);
+      expect(err.text, contains('bin/dart_tui.dart does not exist'));
     });
 
     test('two files before -- is a usage error', () async {

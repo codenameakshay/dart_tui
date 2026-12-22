@@ -14,6 +14,7 @@ import '../posix_terminal.dart'
     show posixTerminalSettings, restorePosixTerminalSettings;
 import '../windows_terminal.dart'
     show restoreWindowsConsoleModes, windowsConsoleModes;
+import 'service_file.dart';
 import 'vm_service_client.dart';
 
 /// `dart_tui dev [file] [-- app arguments]`.
@@ -25,7 +26,9 @@ class DevCommand extends CliCommand<int> {
       'The app keeps its model: view() and update() changes show on the next '
       'frame, and init() does not run again. When the VM cannot apply a '
       'change (a class that changes shape, for example), the app restarts. '
-      'A compile error shows a banner; the app keeps running.';
+      'A compile error shows a banner; the app keeps running.\n\n'
+      'To watch its messages, commands and frames, run dart_tui devtools '
+      'here in a second terminal.';
   @override
   String get invocation => 'dart_tui dev [file] [-- app arguments]';
   @override
@@ -176,6 +179,9 @@ final class DevSession {
   final Map<String, StreamSubscription<FileSystemEvent>> _dirWatchSubs = {};
   late final Debouncer _changes = Debouncer(debounce, _reloadAll);
 
+  /// Tells `dart_tui devtools` where the app is.
+  late final ServiceFileWriter _serviceFile = ServiceFileWriter(root);
+
   Process? _child;
   int _generation = 0;
   Future<Uri?>? _serviceUri;
@@ -228,6 +234,7 @@ final class DevSession {
       _generation++;
       final child = _child;
       if (child != null) await child.exitCode;
+      await _serviceFile.close();
       _changes.cancel();
       for (final sub in _subs) {
         await sub.cancel();
@@ -269,6 +276,12 @@ final class DevSession {
     _connecting = null;
     final serviceUri = Completer<Uri?>();
     _serviceUri = serviceUri.future;
+    unawaited(_serviceFile.write(null));
+    unawaited(serviceUri.future.then((uri) {
+      if (uri != null && generation == _generation && !_stopping) {
+        return _serviceFile.write(uri);
+      }
+    }));
     try {
       await oldClient?.close();
       final child = _child = await _processStarter(
@@ -641,6 +654,7 @@ final class DevSession {
 
   void _restart(String reason) {
     _restartReason = reason;
+    unawaited(_serviceFile.write(null));
     _kill();
   }
 
