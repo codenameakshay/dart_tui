@@ -23,8 +23,9 @@ are now measured as one cell: read **Changed** before you upgrade.
   the first two: only when the VM service runs, and never in AOT builds.
 - **The service file.** `dart_tui dev` writes the address of the app's VM
   service to `.dart_tool/dart_tui/service.json` and deletes the file on exit.
-  On macOS and Linux only you can read it.
-  <!-- PENDING 3.4.0: who can read the service file on Windows -->
+  Whoever has the address can run code in the app, so only you can open the
+  file, on macOS, Linux and Windows. On a drive without file permissions, such
+  as FAT, it is not written: give `dart_tui devtools` the address yourself.
 - **Rows and columns.** `Layout.row` and `Layout.column` split the screen
   between children with fixed, percent and weighted fill sizes, `min`, `max`
   and gaps. They can be nested. Each child is built with its exact width and

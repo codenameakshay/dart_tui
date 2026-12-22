@@ -195,9 +195,22 @@ export const guides: DocEntry[] = [
       { type: "heading", text: "The service file" },
       {
         type: "prose",
-        md: "`dart_tui dev` writes the app's address to `.dart_tool/dart_tui/service.json`. Whoever can read it can run code in your app, so on macOS and Linux only you can. If `dart_tui dev` was killed, the file stays, and `devtools` tells you to start the app again.",
+        md: "`dart_tui dev` writes the app's address to `.dart_tool/dart_tui/service.json`. Whoever has the address can run code in your app, so only you can open the file, on macOS, Linux and Windows. An administrator can still get at it. If `dart_tui dev` was killed, the file stays, and `devtools` tells you to start the app again.",
       },
-      // PENDING 3.4.0: who can read the service file on Windows
+      {
+        type: "prose",
+        md: "On a drive without file permissions, such as FAT, `dart_tui dev` does not write the file. There, start the app with `dart run --enable-vm-service` and give the address it prints: `dart_tui devtools <uri>`.",
+      },
+      { type: "heading", text: "Exit codes" },
+      {
+        type: "table",
+        headers: ["Code", "Meaning"],
+        rows: [
+          ["`64`", "There is no app here, or the arguments are wrong."],
+          ["`69`", "The app does not answer, or another program has the service file locked."],
+          ["`77`", "You may not read the service file. This is so when another user started the app."],
+        ],
+      },
       { type: "heading", text: "In a pipe" },
       {
         type: "prose",
