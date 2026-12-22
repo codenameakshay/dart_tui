@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:args/command_runner.dart';
 import 'package:dart_tui/cli.dart';
 import 'package:dart_tui/dart_tui.dart';
+import 'package:dart_tui/src/color_detect.dart' show colorSystemKey;
 import 'package:dart_tui/src/grapheme_width.dart';
 import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
@@ -39,6 +40,23 @@ _App _app(
       ),
       width,
     );
+
+final class _TerminalStdout implements io.Stdout {
+  @override
+  bool get hasTerminal => true;
+  @override
+  int get terminalColumns => 80;
+  @override
+  int get terminalLines => 24;
+  @override
+  bool get supportsAnsiEscapes => true;
+  @override
+  void write(Object? object) {}
+  @override
+  void writeln([Object? object = '']) {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _App extends CliRunner<int> {
   _App(Logger logger, int width)
@@ -322,6 +340,49 @@ void main() {
       out.clear();
       logger.progress('After').complete();
       expect(out.text, contains('\r'));
+    });
+
+    group('--color in a Windows console', () {
+      const system = ('windows', '"Windows 10 Pro" 10.0 (Build 19045)');
+
+      /// The profile a command sees with --color, while the process's stdout
+      /// is a terminal. The logger writes to that one, or to [other].
+      Future<ColorProfile?> profile(Map<String, String> env,
+          {io.IOSink? other, (String, String) on = system}) {
+        final terminal = _TerminalStdout();
+        return runZoned(
+          () => io.IOOverrides.runZoned(() async {
+            final app =
+                _App(Logger(stdout: other, stderr: err, environment: env), 80);
+            await app.run(['--color', 'probe']);
+            return (app.commands['probe']! as _Probe).profile;
+          }, stdout: () => terminal),
+          zoneValues: {colorSystemKey: on},
+        );
+      }
+
+      test('asks about the output of the logger', () async {
+        expect(await profile({}), ColorProfile.trueColor);
+        expect(await profile({}, other: out), ColorProfile.ansi);
+      });
+
+      test('keeps what the environment says, on every system', () async {
+        for (final on in [system, ('linux', '6.8.0'), ('macos', '15.0')]) {
+          for (final (env, expected) in [
+            ({'WT_SESSION': 'x'}, ColorProfile.trueColor),
+            (
+              {'TERM': 'xterm', 'COLORTERM': 'truecolor'},
+              ColorProfile.trueColor
+            ),
+            ({'TERM': 'xterm-256color'}, ColorProfile.ansi256),
+            ({'TERM': 'xterm'}, ColorProfile.ansi),
+          ]) {
+            expect(await profile(env, on: on), expected, reason: '$on $env');
+            expect(await profile(env, on: on, other: out), expected,
+                reason: '$on $env, elsewhere');
+          }
+        }
+      });
     });
 
     test('are restored when the command throws', () async {

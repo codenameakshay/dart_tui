@@ -301,7 +301,9 @@ class CliRunner<T> extends CommandRunner<T> {
         // terminal says so.
         final forced = results.flag('color')
             ? detectColorProfile(
-                environment: {...logger._env, 'FORCE_COLOR': '1'})
+                environment: {...logger._env, 'FORCE_COLOR': '1'},
+                isTerminal:
+                    identical(logger._out, io.stdout) && stdoutIsTerminal())
             : ColorProfile.noColor;
         logger._profile = forced;
         Style.defaultProfile = forced;

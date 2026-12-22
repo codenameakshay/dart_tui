@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 
@@ -41,13 +42,22 @@ import 'msg.dart';
 ColorProfile detectColorProfile({
   Map<String, String>? environment,
   bool? isTerminal,
-}) =>
-    _detectColorProfile(
-      Platform.operatingSystem,
-      Platform.operatingSystemVersion,
-      environment ?? Platform.environment,
-      isTerminal == null ? stdoutIsTerminal : () => isTerminal,
-    );
+}) {
+  final (system, version) = switch (Zone.current[colorSystemKey]) {
+    final (String, String) system => system,
+    _ => (Platform.operatingSystem, Platform.operatingSystemVersion),
+  };
+  return _detectColorProfile(
+    system,
+    version,
+    environment ?? Platform.environment,
+    isTerminal == null ? stdoutIsTerminal : () => isTerminal,
+  );
+}
+
+/// Internal zone key: the `(system, version)` that [detectColorProfile] takes
+/// instead of this machine's, for tests.
+final Object colorSystemKey = Object();
 
 /// Internal: [detectColorProfile] on [system], a [Platform.operatingSystem],
 /// with [version], its [Platform.operatingSystemVersion].
