@@ -1,6 +1,6 @@
  Chapters     │              │
-› Getting star│1. A model ho █
-  Layout      │lds the state │
-  Mouse       │. Update take │
-  日本語 text │s a message.  │
+› Getting star│1. A model    █
+  Layout      │holds the     │
+  Mouse       │state. Update │
+  日本語 text │takes a       │
 [ < ] [ > ] Getting started 1%

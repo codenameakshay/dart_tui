@@ -26,6 +26,7 @@ final class ReaderDemo extends Model implements KeyMap {
         text = text ??
             ViewportModel(
               content: _chapters[chapter].$2,
+              wordWrap: true,
               lineStyleBuilder: (line) => line == 0 ? _accent : const Style(),
             ),
         scrollbar = scrollbar ?? ScrollbarModel();

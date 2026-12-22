@@ -70,6 +70,29 @@ void main() {
     expect(model().text.yOffset, 3);
   });
 
+  test('words stay whole, and the scrollbar follows the new rows', () async {
+    for (final (from, to) in [(22, 51), (51, 40), (40, 30)]) {
+      await drag([(from, 5), (to, 5)]);
+      final text = model().text;
+      expect(text.width, 72 - to - 3);
+      List<String> words(String s) => s.trim().split(RegExp(r'\s+'));
+      final shown = words(stripAnsi(text.view().content));
+      expect(words(text.content).take(shown.length), shown);
+      await drag([(71, 0), (71, 99)]);
+      final bar = model().scrollbar.follow(text);
+      expect(model().text.yOffset, bar.maxOffset);
+      expect(bar.total, model().text.totalLines);
+      expect(t.screen, contains('100%'));
+      await drag([(71, 12), (71, -9)]);
+      expect(model().text.yOffset, 0);
+    }
+    final total = model().text.totalLines;
+    await t.resize(60, 14);
+    expect(model().text.totalLines, isNot(total));
+    await t.resize(72, 14);
+    expect(model().text.totalLines, total);
+  });
+
   test('reads without colour, and has its colours with a profile', () async {
     expect(t.styledScreen, isNot(matches(RegExp(r'\x1b\[(?:[34]8|[349]\d)'))));
     await t.dispose();
