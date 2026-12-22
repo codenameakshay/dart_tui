@@ -57,9 +57,16 @@ const int _lineUnits = 4096;
 const int _ctrlPressed = 0x0008 | 0x0004; // left, right
 const int _altKey = 0x12; // VK_MENU
 const int _enterKey = 0x0d; // VK_RETURN
+const int _spaceKey = 0x20; // VK_SPACE
 const int _waitObject = 0; // WAIT_OBJECT_0
 const int _waitTimeout = 0x102; // WAIT_TIMEOUT
+const int _waitFailed = 0xFFFFFFFF; // WAIT_FAILED
 const int _infinite = 0xFFFFFFFF;
+
+final class _NativeIO extends IOOverrides {}
+
+bool get _isNativeStdin => identical(stdin, _NativeIO().stdin);
+bool get _isNativeStdout => identical(stdout, _NativeIO().stdout);
 
 final DynamicLibrary _k32 = DynamicLibrary.open('kernel32.dll');
 final _getStdHandle =
@@ -116,11 +123,18 @@ final int _lineReadEvent = _event('line_read', manualReset: false, set: false);
 
 bool get _held => _wait(_holdEvent, 0) == _waitObject;
 
-/// The virtual key that types NUL (Ctrl+Space, Ctrl+@) on this keyboard. Its
-/// records hold the character 0, like those of a key without a character.
-final int _nulKey = DynamicLibrary.open('user32.dll')
-        .lookupFunction<_VkKeyScanC, _VkKeyScanD>('VkKeyScanW')(0) &
-    0xff;
+/// The virtual key that types NUL (Ctrl+Space, Ctrl+@) on this keyboard, or -1
+/// when unavailable. Its records hold the character 0, like those of a key
+/// without a character.
+final int _nulKey = () {
+  try {
+    final scan = DynamicLibrary.open('user32.dll')
+        .lookupFunction<_VkKeyScanC, _VkKeyScanD>('VkKeyScanW')(0);
+    return scan < 0 ? -1 : scan & 0xff;
+  } on ArgumentError {
+    return -1;
+  }
+}();
 
 int? _savedMode;
 
@@ -163,7 +177,9 @@ int? _mode(int stdHandle) {
   }
   if (key.char == 0 &&
       !(key.state & _ctrlPressed != 0 &&
-          (key.key == 0 || key.key == _nulKey))) {
+          (key.key == 0 ||
+              key.key == _spaceKey ||
+              (_nulKey >= 0 && key.key == _nulKey)))) {
     return null;
   }
   return (unit: key.char, count: key.repeat < 1 ? 1 : key.repeat);
@@ -179,7 +195,7 @@ int? _mode(int stdHandle) {
 /// Returns true off Windows, and when stdin is not a console (a pipe or a
 /// file), where a blocking read returns the next byte or the end of input.
 bool windowsInputReady(Duration timeout) {
-  if (!Platform.isWindows) return true;
+  if (!Platform.isWindows || !_isNativeStdin) return true;
   final handle = _getStdHandle(_stdInputHandle);
   final n = calloc<Uint32>();
   final records = calloc<Uint8>(_inputRecordBytes * _recordBatch);
@@ -190,16 +206,21 @@ bool windowsInputReady(Duration timeout) {
       if (n.value > 0) {
         if (_peekInput(handle, records, _recordBatch, n) == 0) return true;
         final seen = n.value;
-        for (var i = 0; i < seen; i++) {
-          if (_typedAt(records, i) != null) return true;
+        if (seen > 0) {
+          for (var i = 0; i < seen; i++) {
+            if (_typedAt(records, i) != null) return true;
+          }
+          // None of the peeked records is a character: drop them.
+          if (_readInput(handle, records, seen, n) == 0) return true;
+          if (clock.elapsedMilliseconds >= timeout.inMilliseconds) return false;
+          continue;
         }
-        // None of the peeked records is a character: drop them.
-        if (_readInput(handle, records, seen, n) == 0) return true;
-        continue;
       }
       final left = timeout.inMilliseconds - clock.elapsedMilliseconds;
       if (left <= 0) return false;
-      if (_wait(handle, left) == _waitTimeout) return false;
+      final waited = _wait(handle, left);
+      if (waited == _waitTimeout) return false;
+      if (waited != _waitObject) return true;
     }
   } finally {
     calloc.free(records);
@@ -226,7 +247,11 @@ final class WindowsConsoleInput {
   ///
   /// With [canHold], [holdWindowsConsoleInput] stops this reader.
   static WindowsConsoleInput? open({bool canHold = false}) {
-    if (!Platform.isWindows || _mode(_stdInputHandle) == null) return null;
+    if (!Platform.isWindows ||
+        !_isNativeStdin ||
+        _mode(_stdInputHandle) == null) {
+      return null;
+    }
     return WindowsConsoleInput._(_getStdHandle(_stdInputHandle),
         canHold && _holdEvent != 0 && _readLock != 0 && _lineReadEvent != 0);
   }
@@ -262,11 +287,13 @@ final class WindowsConsoleInput {
       final lineMode = _isLineMode;
       _lineEnded = false;
       while (true) {
-        if (_canHold) _wait(_readLock, _infinite);
+        if (_canHold && _wait(_readLock, _infinite) != _waitObject) {
+          return _flushHigh();
+        }
         final List<int>? units;
         try {
           if (_canHold && _held) return null;
-          if (_countInput(_handle, n) == 0) return const [];
+          if (_countInput(_handle, n) == 0) return _flushHigh();
           if (n.value == 0) {
             units = const [];
           } else {
@@ -277,18 +304,20 @@ final class WindowsConsoleInput {
           if (_canHold) _setEvent(_readLock);
         }
         if (_lineEnded) return null;
-        if (units == null) return const [];
+        if (units == null) return _flushHigh();
         if (units.isNotEmpty) {
           final bytes = _encode(units);
           if (bytes.isNotEmpty) return bytes;
-          continue;
         }
         var left = _infinite;
         if (timeout != null) {
           left = timeout.inMilliseconds - clock.elapsedMilliseconds;
           if (left <= 0) return null;
         }
-        _waitAny(_canHold ? 2 : 1, handles, 0, left);
+        final waited = _waitAny(_canHold ? 2 : 1, handles, 0, left);
+        if (waited == _waitFailed) return _flushHigh();
+        if (_canHold && waited == _waitObject + 1) return null;
+        if (waited == _waitTimeout && timeout != null) return null;
       }
     } finally {
       calloc.free(handles);
@@ -300,17 +329,15 @@ final class WindowsConsoleInput {
   static bool get _isLineMode =>
       (_mode(_stdInputHandle) ?? 0) & _enableLineInput != 0;
 
-  /// Every character in the input buffer now; null when it cannot be read.
+  /// A batch of characters from the input buffer; null when it cannot be read.
   List<int>? _keys(Pointer<Uint8> records, Pointer<Uint32> n) {
     readLine = false;
+    if (_readInput(_handle, records, _recordBatch, n) == 0) return null;
     final units = <int>[];
-    while (_countInput(_handle, n) != 0 && n.value > 0) {
-      if (_readInput(_handle, records, _recordBatch, n) == 0) return null;
-      for (var i = 0; i < n.value; i++) {
-        if (_typedAt(records, i) case (:final unit, :final count)) {
-          for (var repeat = 0; repeat < count; repeat++) {
-            units.add(unit);
-          }
+    for (var i = 0; i < n.value; i++) {
+      if (_typedAt(records, i) case (:final unit, :final count)) {
+        for (var repeat = 0; repeat < count; repeat++) {
+          units.add(unit);
         }
       }
     }
@@ -322,6 +349,7 @@ final class WindowsConsoleInput {
   List<int>? _line(Pointer<Uint8> records, Pointer<Uint32> n) {
     if (_peekInput(_handle, records, _recordBatch, n) == 0) return null;
     final seen = n.value;
+    if (seen == 0) return const [];
     var pressed = false;
     for (var i = 0; !pressed && i < seen; i++) {
       pressed = _keyAt(records, i)?.down ?? false;
@@ -329,23 +357,38 @@ final class WindowsConsoleInput {
     if (!pressed) {
       return _readInput(_handle, records, seen, n) == 0 ? null : const [];
     }
+    final end = (_mode(_stdInputHandle) ?? 0) & _enableProcessedInput != 0
+        ? 0x0a
+        : 0x0d;
     final units = <int>[];
-    if (_canHold) _setEvent(_lineReadEvent);
     final buffer = calloc<Uint16>(_lineUnits);
+    var waiting = _canHold;
+    if (waiting) _setEvent(_lineReadEvent);
     try {
       do {
         if (_readConsole(_handle, buffer, _lineUnits, n, nullptr) == 0) {
           return null;
         }
+        if (waiting) {
+          waiting = false;
+          _lineEnded = _wait(_lineReadEvent, 0) != _waitObject;
+        }
         units.addAll(buffer.asTypedList(n.value));
-        // Nothing read: Ctrl+C ended the read, and its signal is on its way.
-      } while (n.value > 0 && units.last != 0x0a);
+        // A short read ends the line (or Ctrl+C ended it with n == 0).
+      } while (n.value == _lineUnits && units.last != end);
     } finally {
       calloc.free(buffer);
-      _lineEnded = _canHold && _wait(_lineReadEvent, 0) != _waitObject;
+      if (waiting) _lineEnded = _wait(_lineReadEvent, 0) != _waitObject;
     }
     readLine = true;
     return units.isNotEmpty && units.first == 0x1a ? null : units;
+  }
+
+  List<int> _flushHigh() {
+    final high = _high;
+    if (high == null) return const [];
+    _high = null;
+    return utf8.encode(String.fromCharCode(high));
   }
 
   List<int> _encode(List<int> units) {
@@ -370,34 +413,49 @@ Stream<List<int>>? windowsConsoleInput() {
   final input = WindowsConsoleInput.open(canHold: true);
   if (input == null) return null;
   late final StreamController<List<int>> controller;
-  var running = false;
+  Timer? next;
+  var inStep = false;
+
+  void stop() {
+    next?.cancel();
+    next = null;
+  }
+
   void step() {
-    if (controller.isPaused || !controller.hasListener) {
-      running = false;
-      return;
-    }
-    final bytes = input.read(const Duration(milliseconds: 50));
-    if (bytes != null && bytes.isEmpty) {
-      unawaited(controller.close());
-      return;
-    }
-    if (bytes != null) controller.add(bytes);
-    // After a line, leave time for the pause of a prompt that has its answer.
-    Timer(
-      bytes != null && input.readLine
+    next = null;
+    if (controller.isPaused || !controller.hasListener) return;
+    inStep = true;
+    try {
+      final bytes = input.read(const Duration(milliseconds: 50));
+      if (bytes != null && bytes.isEmpty) {
+        unawaited(controller.close());
+        return;
+      }
+      if (bytes != null) controller.add(bytes);
+      if (controller.isPaused || !controller.hasListener) return;
+      // After a line, leave time for a prompt's pause; while held, avoid
+      // spinning.
+      final delay = (bytes != null && input.readLine) ||
+              (bytes == null && _holdEvent != 0 && _held)
           ? const Duration(milliseconds: 5)
-          : Duration.zero,
-      step,
-    );
+          : Duration.zero;
+      next = Timer(delay, step);
+    } finally {
+      inStep = false;
+    }
   }
 
   void start() {
-    if (running) return;
-    running = true;
-    Timer.run(step);
+    if (inStep || next != null) return;
+    next = Timer(Duration.zero, step);
   }
 
-  controller = StreamController(onListen: start, onResume: start);
+  controller = StreamController(
+    onListen: start,
+    onPause: stop,
+    onResume: start,
+    onCancel: stop,
+  );
   return controller.stream;
 }
 
@@ -412,6 +470,7 @@ Stream<List<int>>? windowsConsoleInput() {
 /// If the user presses Enter in the same instant, the added one is left over.
 void holdWindowsConsoleInput(bool hold) {
   if (!Platform.isWindows) return;
+  if (_holdEvent == 0 || _readLock == 0) return;
   if (!hold) {
     _resetEvent(_holdEvent);
     return;
@@ -420,12 +479,19 @@ void holdWindowsConsoleInput(bool hold) {
   // A read of keys ends at once. The limit is for a reader that has died.
   final clock = Stopwatch()..start();
   while (clock.elapsedMilliseconds < 1000) {
-    if (_wait(_readLock, 1) == _waitObject) {
+    final waited = _wait(_readLock, 1);
+    if (waited == _waitObject) {
       _setEvent(_readLock);
       return;
     }
-    if (_wait(_lineReadEvent, 0) == _waitObject) _pressEnter();
+    if (waited == _waitFailed) return;
+    if (_lineReadEvent != 0 && _wait(_lineReadEvent, 0) == _waitObject) {
+      _pressEnter();
+    }
   }
+  // Reader died or wedged while holding the lock; release it for later callers.
+  if (_lineReadEvent != 0) _resetEvent(_lineReadEvent);
+  _setEvent(_readLock);
 }
 
 void _pressEnter() {
@@ -450,7 +516,11 @@ void _pressEnter() {
 /// Returns null off Windows or when stdout is not a console. Cancel the timer
 /// to stop.
 Timer? watchWindowsConsoleSize(void Function() onResize) {
-  if (!Platform.isWindows || _mode(_stdOutputHandle) == null) return null;
+  if (!Platform.isWindows ||
+      !_isNativeStdout ||
+      _mode(_stdOutputHandle) == null) {
+    return null;
+  }
   (int, int)? size() {
     try {
       return (stdout.terminalColumns, stdout.terminalLines);
@@ -510,11 +580,14 @@ bool restoreWindowsConsoleModes(({int input, int output}) modes) {
 /// while entering raw mode; the previous mode is saved for [restoreWindowsVtInput].
 void enableWindowsVtInput() {
   if (!Platform.isWindows) return;
-  final output = _mode(_stdOutputHandle);
-  if (output != null && output & _enableVirtualTerminalProcessing == 0) {
-    _setConsoleMode(_getStdHandle(_stdOutputHandle),
-        output | _enableVirtualTerminalProcessing);
+  if (_isNativeStdout) {
+    final output = _mode(_stdOutputHandle);
+    if (output != null && output & _enableVirtualTerminalProcessing == 0) {
+      _setConsoleMode(_getStdHandle(_stdOutputHandle),
+          output | _enableVirtualTerminalProcessing);
+    }
   }
+  if (!_isNativeStdin) return;
   final mode = _mode(_stdInputHandle);
   if (mode == null) return; // not a console
   _savedMode ??= mode;

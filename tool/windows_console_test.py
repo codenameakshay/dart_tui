@@ -427,7 +427,124 @@ class _ProgramTests:
         app.console.type("n")
         app.finish()
         self.assertIn("Created demo.", app.console.text())
-        self.assertIn("A command-line app", (cwd / "demo" / "pubspec.yaml").read_text())
+        self.assertIn(
+            "A command-line app",
+            (cwd / "demo" / "pubspec.yaml").read_text(encoding="utf-8"))
+
+    def test_overridden_stdin_is_not_bypassed_by_console(self) -> None:
+        app = self.start("overridden-stdin")
+        app.finish()
+        lines = app.lines()
+        self.assertGreaterEqual(len(lines), 3, lines)
+        self.assertEqual(lines[0], "answer:Ada")
+        tag, ready, ms = lines[1].split(":")
+        self.assertEqual(tag, "ready")
+        self.assertEqual(ready, "true")
+        self.assertLess(int(ms), 500)
+        self.assertEqual(lines[2], "empty:null")
+
+    def test_line_mode_without_processed_input_and_long_lines(self) -> None:
+        app = self.start("line-no-processed")
+        app.wait_line("ready")
+        app.console.type("hi", "enter")
+        app.finish()
+        lines = app.lines()
+        self.assertIn("bytes:104,105,13", lines)
+        self.assertIn("readLine:true", lines)
+
+        # >4096 UTF-16 units with a surrogate pair straddling unit 4095/4096.
+        app = self.start("long-line")
+        text = "a" + "\U0001f44d" * 2100
+        app.wait_screen("L1:")
+        app.console.type(text, "enter")
+        app.wait_screen("L2:")
+        app.console.type(text, "enter")
+        app.finish()
+        self.assertEqual(
+            app.lines(), ["async:4201:2100:false", "sync:4201:2100:false"])
+
+    def test_dead_reader_does_not_deadlock_hold_or_next_reader(self) -> None:
+        app = self.start("dead-reader")
+        app.wait_line("spawned")
+        app.console.type("a")
+        app.wait_line("next-ready")
+        app.console.type("k", "enter")
+        app.finish()
+        lines = app.lines()
+        hold2 = [line for line in lines if line.startswith("hold2:")]
+        self.assertEqual(len(hold2), 1, lines)
+        self.assertLess(int(hold2[0].split(":")[1]), 300)
+        self.assertIn("next:k", lines)
+
+    def test_held_console_stream_does_not_busy_spin(self) -> None:
+        app = self.start("held-spin")
+        app.finish()
+        lines = app.lines()
+        self.assertTrue(lines, "expected cpu measurement")
+        tag, ms = lines[-1].split(":")
+        self.assertEqual(tag, "cpu")
+        self.assertLess(int(ms), 80)
+
+    def test_input_ready_respects_timeout_during_non_char_events(self) -> None:
+        app = self.start("input-ready-flood")
+        app.wait_line("ready")
+        app.console.start_mouse_flood(500, 64)
+        app.wait(
+            "a result",
+            lambda: any(line.startswith("result:") for line in app.lines()))
+        app.console.wait_mouse_flood()
+        app.finish()
+        lines = app.lines()
+        results = [line for line in lines if line.startswith("result:")]
+        self.assertEqual(len(results), 1, lines)
+        _, ready, ms = results[0].split(":")
+        self.assertEqual(ready, "false")
+        self.assertLess(int(ms), 250)
+
+    def test_raw_read_respects_timeout_during_non_char_flood(self) -> None:
+        app = self.start("raw-flood")
+        app.wait_line("ready")
+        app.console.start_mouse_flood(500, 64)
+        app.wait(
+            "a result",
+            lambda: any(line.startswith("result:") for line in app.lines()))
+        app.console.wait_mouse_flood()
+        app.finish()
+        result_line = next(
+            line for line in app.lines() if line.startswith("result:"))
+        _, value, ms = result_line.split(":")
+        self.assertEqual(value, "null")
+        self.assertLess(int(ms), 250)
+
+    def test_raw_key_records_edge_cases(self) -> None:
+        app = self.start("raw-records")
+        app.wait_line("step1")
+        # Ctrl+OEM (0xFF) is dropped; Ctrl+Space (0x20) maps to NUL (0).
+        app.console.key_records([
+            [True, 1, 0xFF, 0, 0x0008],
+            [True, 1, 0x20, 0, 0x0008],
+        ])
+        app.wait_line("step2")
+        # Alt+numpad key-up ('\u00e9') followed by a repeat=3 'a' key-down.
+        app.console.key_records([
+            [False, 1, 0x12, 0x00E9, 0],
+            [True, 3, 0x41, 0x61, 0],
+        ])
+        app.wait_line("step3a")
+        app.console.key_records([[True, 1, 0, 0xD83D, 0]])
+        app.wait_line("step3b")
+        app.console.key_records([[True, 1, 0, 0xDC4D, 0]])
+        app.wait_line("step4")
+        app.console.key_records([
+            [True, 1, 0, 0xD83D, 0],
+            [True, 1, 0x41, 0x61, 0],
+        ])
+        app.finish()
+        lines = app.lines()
+        for expected in (
+            "s1:0", "s2:\u00e9aaa", "s3a:null", "s3b:1f44d", "s4:fffd,61",
+        ):
+            self.assertIn(expected, lines)
 
 
 class Jit(_ProgramTests, unittest.TestCase):
@@ -446,6 +563,7 @@ import 'package:dart_tui/dart_tui.dart';
 enum Mode { a, b }
 
 Future<void> main() async {
+  /*before_run*/
   await Program(options: [/*options*/]).run(Counter());
 }
 
@@ -478,16 +596,20 @@ class _DevTests:
 
     runtime: str
 
-    def start(self, options: str = "") -> App:
+    def start(self, options: str = "", before_run: str = "") -> App:
         command = build("bin/dart_tui.dart", self.runtime)
         app = App(self)
         self.app = app.log.parent
         (self.app / "bin").mkdir()
         (self.app / "pubspec.yaml").write_text(
             "name: counter\nenvironment:\n  sdk: '>=3.5.0 <4.0.0'\n"
-            f"dependencies:\n  dart_tui:\n    path: '{ROOT.as_posix()}'\n")
+            f"dependencies:\n  dart_tui:\n    path: '{ROOT.as_posix()}'\n",
+            encoding="utf-8")
         self.source = self.app / "bin" / "counter.dart"
-        self.source.write_text(APP.replace("/*options*/", options))
+        self.source.write_text(
+            APP.replace("/*before_run*/", before_run)
+            .replace("/*options*/", options),
+            encoding="utf-8")
         subprocess.run(
             [DART, "pub", "get", "--offline"], cwd=self.app, check=True,
             capture_output=True, stdin=subprocess.DEVNULL)
@@ -496,9 +618,9 @@ class _DevTests:
         return app
 
     def edit(self, old: str, new: str) -> None:
-        source = self.source.read_text()
+        source = self.source.read_text(encoding="utf-8")
         self.assertIn(old, source)
-        self.source.write_text(source.replace(old, new))
+        self.source.write_text(source.replace(old, new), encoding="utf-8")
 
     def test_reload_and_compile_error(self) -> None:
         app = self.start()
@@ -544,8 +666,10 @@ class _DevTests:
 
     @unittest.skipUnless(HOST == "conpty", "needs a real Ctrl+C signal")
     def test_ctrl_c_before_the_app_has_started(self) -> None:
-        app = self.start()
-        time.sleep(0.8)
+        app = self.start(
+            before_run="print('STARTING'); "
+            "await Future<void>.delayed(const Duration(seconds: 10));")
+        app.wait_screen("STARTING")
         app.console.type("ctrl+c")
         app.finish(CONTROL_C_EXIT)
 

@@ -83,7 +83,7 @@ final class _StdinSyncInput implements SyncPromptInput {
       _pending.isNotEmpty ||
       _ended ||
       (Platform.isWindows
-          ? windowsInputReady(timeout)
+          ? _console == null || windowsInputReady(timeout)
           : posixInputReady(timeout));
 }
 

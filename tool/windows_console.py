@@ -51,6 +51,8 @@ VK = {
 }
 
 _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+_user32 = ctypes.WinDLL("user32", use_last_error=True)
 _INVALID_HANDLE = ctypes.c_void_p(-1).value
 
 
@@ -112,6 +114,8 @@ class _ProcessInfo(ctypes.Structure):
 
 
 _HANDLER = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.DWORD)
+_ENUM_WINDOWS_PROC = ctypes.WINFUNCTYPE(
+    wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
 _k32.CreateFileW.restype = wintypes.HANDLE
 _k32.CreateFileW.argtypes = [
@@ -163,10 +167,32 @@ _k32.UpdateProcThreadAttribute.argtypes = [
     ctypes.c_void_p, wintypes.DWORD, ctypes.c_size_t, ctypes.c_void_p,
     ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p,
 ]
+_k32.DeleteProcThreadAttributeList.restype = None
+_k32.DeleteProcThreadAttributeList.argtypes = [ctypes.c_void_p]
 _k32.CreateProcessW.argtypes = [
     wintypes.LPCWSTR, wintypes.LPWSTR, ctypes.c_void_p, ctypes.c_void_p,
     wintypes.BOOL, wintypes.DWORD, ctypes.c_void_p, wintypes.LPCWSTR,
     ctypes.POINTER(_StartupInfo), ctypes.POINTER(_ProcessInfo),
+]
+_shell32.ShellExecuteW.restype = ctypes.c_void_p
+_shell32.ShellExecuteW.argtypes = [
+    wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR,
+    wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.c_int,
+]
+_user32.EnumWindows.restype = wintypes.BOOL
+_user32.EnumWindows.argtypes = [_ENUM_WINDOWS_PROC, wintypes.LPARAM]
+_user32.GetWindowTextW.restype = ctypes.c_int
+_user32.GetWindowTextW.argtypes = [
+    wintypes.HWND, wintypes.LPWSTR, ctypes.c_int,
+]
+_user32.GetWindowRect.restype = wintypes.BOOL
+_user32.GetWindowRect.argtypes = [
+    wintypes.HWND, ctypes.POINTER(wintypes.RECT),
+]
+_user32.SetWindowPos.restype = wintypes.BOOL
+_user32.SetWindowPos.argtypes = [
+    wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+    ctypes.c_int, ctypes.c_int, wintypes.UINT,
 ]
 
 
@@ -182,6 +208,9 @@ def _check(ok: object) -> None:
 class _Agent:
     def __init__(self) -> None:
         self.child: subprocess.Popen | None = None
+        self._flood_thread: threading.Thread | None = None
+        self._flood_stop = threading.Event()
+        self._flood_count = 0
 
     @staticmethod
     def _open(name: str) -> int:
@@ -281,6 +310,56 @@ class _Agent:
         record.event.mouse = _MouseRecord(wintypes._COORD(x, y), buttons, 0, 0)
         self._write_records([record])
 
+    def key_records(self, items: list[list[int | bool]]) -> None:
+        """Writes raw KEY_EVENT_RECORDs: [down, repeat, vk, char_code, state]."""
+        records = []
+        for down, repeat, vk, char_code, state in items:
+            record = _InputRecord(type=0x0001)
+            record.event.key = _KeyRecord(
+                bool(down), int(repeat), int(vk), 0, chr(int(char_code)),
+                int(state))
+            records.append(record)
+        if records:
+            self._write_records(records)
+
+    def start_mouse_flood(self, duration_ms: int, batch: int = 64) -> None:
+        """Floods CONIN$ with MOUSE_MOVED records for [duration_ms] ms."""
+        if self._flood_thread is not None:
+            self._flood_stop.set()
+            self._flood_thread.join(10)
+            self._flood_thread = None
+        self._flood_stop.clear()
+        self._flood_count = 0
+
+        def flood() -> None:
+            handle = self._open("CONIN$")
+            total = 0
+            try:
+                record = _InputRecord(type=0x0002)
+                record.event.mouse = _MouseRecord(
+                    wintypes._COORD(0, 0), 0, 0, 1)  # MOUSE_MOVED
+                array = (_InputRecord * batch)(*(record for _ in range(batch)))
+                written = wintypes.DWORD()
+                deadline = time.monotonic() + duration_ms / 1000.0
+                while (time.monotonic() < deadline
+                       and not self._flood_stop.is_set()):
+                    if not _k32.WriteConsoleInputW(
+                            handle, array, batch, ctypes.byref(written)):
+                        break
+                    total += written.value
+            finally:
+                self._flood_count = total
+                _k32.CloseHandle(handle)
+
+        self._flood_thread = threading.Thread(target=flood, daemon=True)
+        self._flood_thread.start()
+
+    def wait_mouse_flood(self) -> int:
+        if self._flood_thread is not None:
+            self._flood_thread.join()
+            self._flood_thread = None
+        return self._flood_count
+
     def window(self) -> int:
         """The console's window. Only a classic console has a real one."""
         return _k32.GetConsoleWindow() or 0
@@ -311,6 +390,10 @@ class _Agent:
         return self.child.poll()
 
     def kill_tree(self) -> None:
+        self._flood_stop.set()
+        if self._flood_thread is not None:
+            self._flood_thread.join(10)
+            self._flood_thread = None
         if self.child is not None and self.child.poll() is None:
             subprocess.run(
                 ["taskkill", "/T", "/F", "/PID", str(self.child.pid)],
@@ -354,43 +437,61 @@ class _PseudoConsole:
         self._lock = threading.Lock()
         their_in, self._input = wintypes.HANDLE(), wintypes.HANDLE()
         self._output, their_out = wintypes.HANDLE(), wintypes.HANDLE()
-        _check(_k32.CreatePipe(
-            ctypes.byref(their_in), ctypes.byref(self._input), None, 0))
-        _check(_k32.CreatePipe(
-            ctypes.byref(self._output), ctypes.byref(their_out), None, 0))
         self._console = ctypes.c_void_p()
-        result = _k32.CreatePseudoConsole(
-            wintypes._COORD(columns, rows), their_in, their_out, 0,
-            ctypes.byref(self._console))
-        if result != 0:
-            raise OSError(f"CreatePseudoConsole failed: {result & 0xFFFFFFFF:#x}")
-        _k32.CloseHandle(their_in)
-        _k32.CloseHandle(their_out)
-        size = ctypes.c_size_t()
-        _k32.InitializeProcThreadAttributeList(None, 1, 0, ctypes.byref(size))
-        attributes = ctypes.create_string_buffer(size.value)
-        _check(_k32.InitializeProcThreadAttributeList(
-            attributes, 1, 0, ctypes.byref(size)))
-        _check(_k32.UpdateProcThreadAttribute(
-            attributes, 0, 0x00020016,  # PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE
-            self._console, ctypes.sizeof(ctypes.c_void_p), None, None))
-        startup = _StartupInfo()
-        startup.cb = ctypes.sizeof(startup)
-        # STARTF_USESTDHANDLES with null handles: without it the child gets
-        # this process's own redirected stdio instead of the console.
-        startup.flags = 0x0100
-        startup.attributes = ctypes.cast(attributes, ctypes.c_void_p)
         self._process = _ProcessInfo()
-        _check(_k32.CreateProcessW(
-            None, ctypes.create_unicode_buffer(command), None, None, False,
-            0x00080000,  # EXTENDED_STARTUPINFO_PRESENT
-            None, None, ctypes.byref(startup), ctypes.byref(self._process)))
-        self._reader = threading.Thread(target=self._read, daemon=True)
-        self._reader.start()
+        try:
+            _check(_k32.CreatePipe(
+                ctypes.byref(their_in), ctypes.byref(self._input), None, 0))
+            _check(_k32.CreatePipe(
+                ctypes.byref(self._output), ctypes.byref(their_out), None, 0))
+            result = _k32.CreatePseudoConsole(
+                wintypes._COORD(columns, rows), their_in, their_out, 0,
+                ctypes.byref(self._console))
+            if result != 0:
+                raise OSError(
+                    f"CreatePseudoConsole failed: {result & 0xFFFFFFFF:#x}")
+            _k32.CloseHandle(their_in)
+            their_in = wintypes.HANDLE()
+            _k32.CloseHandle(their_out)
+            their_out = wintypes.HANDLE()
+            size = ctypes.c_size_t()
+            _k32.InitializeProcThreadAttributeList(
+                None, 1, 0, ctypes.byref(size))
+            attributes = ctypes.create_string_buffer(size.value)
+            _check(_k32.InitializeProcThreadAttributeList(
+                attributes, 1, 0, ctypes.byref(size)))
+            try:
+                _check(_k32.UpdateProcThreadAttribute(
+                    attributes, 0, 0x00020016,  # PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE
+                    self._console, ctypes.sizeof(ctypes.c_void_p), None, None))
+                startup = _StartupInfo()
+                startup.cb = ctypes.sizeof(startup)
+                # STARTF_USESTDHANDLES with null handles: without it the child gets
+                # this process's own redirected stdio instead of the console.
+                startup.flags = 0x0100
+                startup.attributes = ctypes.cast(attributes, ctypes.c_void_p)
+                _check(_k32.CreateProcessW(
+                    None, ctypes.create_unicode_buffer(command), None, None,
+                    False, 0x00080000,  # EXTENDED_STARTUPINFO_PRESENT
+                    None, None, ctypes.byref(startup),
+                    ctypes.byref(self._process)))
+            finally:
+                _k32.DeleteProcThreadAttributeList(attributes)
+            self._reader = threading.Thread(target=self._read, daemon=True)
+            self._reader.start()
+        except BaseException:
+            for handle in (their_in, their_out, self._input, self._output,
+                           self._process.process, self._process.thread):
+                if handle:
+                    _k32.CloseHandle(handle)
+            if self._console:
+                _k32.ClosePseudoConsole(self._console)
+            raise
 
     def _read(self) -> None:
         buffer = ctypes.create_string_buffer(65536)
         count = wintypes.DWORD()
+        tail = b""
         while _k32.ReadFile(
                 self._output, buffer, len(buffer), ctypes.byref(count), None):
             if count.value == 0:
@@ -399,8 +500,12 @@ class _PseudoConsole:
             with self._lock:
                 self.data += chunk
             # Newer consoles ask who hosts them and wait for the reply.
-            if b"\x1b[c" in chunk:
-                self.send(b"\x1b[?61;22c")
+            if b"\x1b[c" in tail + chunk:
+                try:
+                    self.send(b"\x1b[?61;22c")
+                except OSError:
+                    break
+            tail = (tail + chunk)[-2:]
 
     def send(self, data: bytes) -> None:
         count = wintypes.DWORD()
@@ -446,11 +551,11 @@ class Console:
             elif host == "conhost":
                 # ShellExecute passes no stdio on. With redirected stdio,
                 # conhost.exe serves a pseudoconsole and opens no window.
-                result = ctypes.WinDLL("shell32").ShellExecuteW(
+                result = _shell32.ShellExecuteW(
                     None, "open", "conhost.exe",
                     subprocess.list2cmdline(command), None,
                     4)  # SW_SHOWNOACTIVATE
-                if result <= 32:
+                if (result or 0) <= 32:
                     raise OSError(f"conhost.exe did not start: {result}")
             else:
                 subprocess.Popen(["wt.exe", "-w", "new", "--size",
@@ -548,19 +653,18 @@ class Console:
 
 def _find_window(title: str) -> int:
     """The top-level window with [title] in its title, or 0."""
-    user32 = ctypes.WinDLL("user32")
     found = 0
     text = ctypes.create_unicode_buffer(256)
 
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    @_ENUM_WINDOWS_PROC
     def visit(hwnd: int, _: int) -> bool:
         nonlocal found
-        user32.GetWindowTextW(wintypes.HWND(hwnd), text, 256)
+        _user32.GetWindowTextW(hwnd, text, 256)
         if title in text.value:
             found = hwnd
         return True
 
-    user32.EnumWindows(visit, 0)
+    _user32.EnumWindows(visit, 0)
     return found
 
 
@@ -568,14 +672,13 @@ def _scale_window(hwnd: int, columns: int, rows: int, console: Console) -> None:
     """Resizes a console's window to about [columns] x [rows]."""
     if not hwnd:
         raise RuntimeError("the console's window was not found")
-    user32 = ctypes.WinDLL("user32")
     rect = wintypes.RECT()
-    user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(rect))
+    _user32.GetWindowRect(hwnd, ctypes.byref(rect))
     now = console.screen()["size"]
     width = (rect.right - rect.left) * columns // now[0]
     height = (rect.bottom - rect.top) * rows // now[1]
     # SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE
-    user32.SetWindowPos(wintypes.HWND(hwnd), None, 0, 0, width, height, 0x16)
+    _user32.SetWindowPos(hwnd, None, 0, 0, width, height, 0x16)
 
 
 def _child_main(kind: str) -> None:
