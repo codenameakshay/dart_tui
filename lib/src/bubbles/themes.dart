@@ -211,7 +211,6 @@ final class Theme {
     ),
     error: Style(
       foregroundRgb: RgbColor(255, 85, 85), // #FF5555 Red
-      foregroundComplete: CompleteColor(ansi: 9),
     ),
     border: Style(
       foregroundRgb: RgbColor(98, 114, 164), // #6272A4 Comment
@@ -681,50 +680,10 @@ final class Theme {
       );
 
   // The series of [ChartStyles.defaults]: the colour, and its slot at 16
-  // colours. The dark magenta is lighter than the original.
-  static const _series = [
-    (
-      AdaptiveColor(
-        light: RgbColor(122, 76, 232), // Violet
-        dark: RgbColor(163, 132, 245),
-      ),
-      13
-    ),
-    (
-      AdaptiveColor(
-        light: RgbColor(200, 80, 0), // Orange
-        dark: RgbColor(236, 122, 51),
-      ),
-      9
-    ),
-    (
-      AdaptiveColor(
-        light: RgbColor(0, 132, 106), // Aqua
-        dark: RgbColor(0, 176, 146),
-      ),
-      6
-    ),
-    (
-      AdaptiveColor(
-        light: RgbColor(154, 112, 0), // Gold
-        dark: RgbColor(201, 143, 16),
-      ),
-      3
-    ),
-    (
-      AdaptiveColor(
-        light: RgbColor(37, 125, 224), // Blue
-        dark: RgbColor(74, 155, 240),
-      ),
-      null // The nearest colours are cyan and bright cyan.
-    ),
-    (
-      AdaptiveColor(
-        light: RgbColor(201, 58, 120), // Magenta
-        dark: RgbColor(238, 116, 164),
-      ),
-      9
-    ),
+  // colours.
+  static final _series = [
+    for (final style in ChartStyles.defaults.series)
+      (style.adaptiveForeground!, style.foregroundComplete?.ansi),
   ];
 
   // [base] without its background or layout, which [paint] gives to the view.

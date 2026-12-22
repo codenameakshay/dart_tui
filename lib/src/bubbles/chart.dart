@@ -77,14 +77,12 @@ final class ChartStyles {
           light: RgbColor(0, 132, 106), // Aqua
           dark: RgbColor(0, 176, 146),
         ),
-        foregroundComplete: CompleteColor(ansi: 6),
       ),
       Style(
         adaptiveForeground: AdaptiveColor(
           light: RgbColor(154, 112, 0), // Gold
           dark: RgbColor(201, 143, 16),
         ),
-        foregroundComplete: CompleteColor(ansi: 3),
       ),
       Style(
         adaptiveForeground: AdaptiveColor(
