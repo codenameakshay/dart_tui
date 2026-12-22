@@ -60,6 +60,8 @@ Future<void> main() async {
     }
 
     writeApp('one');
+    // macOS can report this file to a watcher that starts just after it.
+    await Future<void>.delayed(const Duration(milliseconds: 500));
     final session = DevSession(
       root: root.path,
       file: app.path,
