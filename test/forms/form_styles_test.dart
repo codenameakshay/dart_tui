@@ -47,14 +47,20 @@ void main() {
       FormStyles.light,
       for (final theme in Theme.builtIn) theme.formStyles,
     ]) {
+      // Faint, with no reset before the text.
+      Matcher faint(String text) =>
+          matches(RegExp('\x1b\\[2m(\x1b\\[[1-9][0-9;]*m)*$text'));
       final part = page(ColorProfile.noColor, styles, '2027');
-      expect(part, matches(RegExp('\x1b\\[2m[^\n]*DD')));
-      expect(part, contains('\x1b[2mWhen you leave'));
+      for (final text in ['-', 'MM', 'DD', 'When you leave']) {
+        expect(part, faint(text));
+      }
       final full = page(ColorProfile.noColor, styles, '20270126');
-      expect(full, contains('\x1b[2mTue 26 Jan'));
-      expect(full, contains('\x1b[2mchecking…'));
-      expect(page(ColorProfile.trueColor, styles, '20270126'),
-          isNot(contains('\x1b[2m')));
+      expect(full, faint('Tue 26 Jan'));
+      expect(full, faint('checking…'));
+      for (final typed in ['2027', '20270126']) {
+        expect(page(ColorProfile.trueColor, styles, typed),
+            isNot(contains('\x1b[2m')));
+      }
     }
   });
 }
