@@ -64,7 +64,7 @@ No public signature changed, but these change what you see:
 
 - `Canvas` keeps hyperlinks, wide characters, combining marks and underline
   styles intact where layers overlap, and each row is exactly as wide as the
-  canvas.
+  canvas. A style that is open at a line break goes on in the next row.
 - `Style.render`: the right border keeps the style of the box when the text
   inside ends with a reset, or is cut or wrapped inside a style. With a
   background, this was a gap in the box.
@@ -79,6 +79,7 @@ No public signature changed, but these change what you see:
 - `stripAnsi`, `getWidth` and everything that reads escape sequences no longer
   slow down sharply on text with many OSC or DCS strings that never end.
 - `ViewportModel`: rows with many styles on at once keep them in tmux.
+<!-- PENDING 3.5.0: TextAreaModel, Up and Down on wrapped lines with wide characters -->
 - The cell renderer no longer draws parts of escape sequences such as `ESC ( B`,
   or of broken ones.
 

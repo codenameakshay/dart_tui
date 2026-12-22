@@ -547,7 +547,7 @@ Each has `plainText()` for logs and screen readers. Pass `glyphs: ChartGlyphs.as
 
 ### Modals, dialogs and toasts
 
-`ModalModel` shows any model in a box over your app. While it is open, keys, pastes and mouse events go to its content (except `ctrl+c`, which still reaches the app, and `Esc`, which closes it); ticks, resizes and command results still reach the app. The answer comes back as a message.
+`ModalModel` shows any model in a box over your app. While it is open, keys, pastes and mouse events go to its content. `Esc` closes it, and `ctrl+c` still reaches the app, as do ticks, resizes and command results. The answer comes back as a message.
 
 ```dart
 @override
@@ -569,7 +569,7 @@ Each has `plainText()` for logs and screen readers. Pass `glyphs: ChartGlyphs.as
 View view() => modal.over(newView(body));
 ```
 
-`toasts.show('Saved', level: ToastLevel.success)` returns a toast model and expiry command; forward messages to `toasts.update(msg)` and draw `toasts.over(...)` last. `DialogModel.run()` asks outside a full-screen app, also in plain mode. See the [guide](https://dart-tui.vercel.app/blocks/overlays).
+`toasts.show('Saved', level: ToastLevel.success)` adds a message that goes away on its own: run the command it returns, forward every message to `toasts.update(msg)`, and draw `toasts.over(...)` last. `DialogModel.run()` asks outside a full-screen app, also in plain mode. See the [guide](https://dart-tui.vercel.app/blocks/overlays).
 
 ![overlays](https://dart-tui.vercel.app/gifs/overlays.gif)
 
@@ -976,7 +976,7 @@ There are also 70 single-file examples and two small apps:
 | `cursor_model.dart` | **CursorModel** — blinking block/underline/bar cursor |
 | `layout.dart` | **Layout** — rows and columns that reflow, with click to focus |
 | `overlays.dart` | **Overlays** — a dialog, a form in a modal, and toasts |
-| `command_palette.dart` | **Command palette** — a git client with every action in it |
+| `command_palette.dart` | **Command palette** — a made-up git client with every action in it |
 | `app_chrome.dart` | **App chrome** — split panes, scrollbar, status bar, clickable zones |
 | `dashboard.dart` | **Charts** — sparklines, a line chart and bar charts, live |
 | `spinner.dart` | Animated spinner |

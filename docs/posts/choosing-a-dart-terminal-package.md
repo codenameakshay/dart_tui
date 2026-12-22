@@ -83,8 +83,8 @@ with a clear error. dart_tui asks a plain text question and reads a line.
 nocterm and dart_tui both do this, in different styles.
 
 nocterm works like Flutter. You write components, call `setState`, and lay things
-out with `Row`, `Column` and `Expanded`. It also has markdown, images, navigation
-and text selection.
+out with `Row`, `Column` and `Expanded`. It also has markdown, images, navigation,
+dialogs and text selection.
 
 dart_tui follows the Elm style. You write a model, an `update` function that
 returns the next model, and a `view` function for what to draw. It has 27
