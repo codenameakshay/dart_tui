@@ -17,7 +17,14 @@ import 'text_input.dart';
 ///
 /// It carries a [value], a [cmd], both or neither. The palette hands back the
 /// command itself, so an app can also tell commands apart by [title].
+///
+/// ```dart
+/// const PaletteCommand('Quit', keywords: ['exit'], cmd: quit)
+/// ```
 final class PaletteCommand<T> {
+  /// A command titled [title]. It can carry a [value], a [cmd], both or
+  /// neither. It is not in a group, and it is enabled, unless the arguments say
+  /// otherwise.
   const PaletteCommand(
     this.title, {
     this.group = '',
@@ -86,6 +93,8 @@ final class PaletteCommand<T> {
 /// padding, borders, margins and height are ignored. Set the box around the
 /// palette with [ModalStyles.box].
 final class CommandPaletteStyles {
+  /// Styles of the palette. Each defaults to no styling; [defaults] has
+  /// colours.
   const CommandPaletteStyles({
     this.prompt = const Style(),
     this.query = const Style(),
@@ -101,9 +110,12 @@ final class CommandPaletteStyles {
     this.noResults = const Style(),
   });
 
+  /// [dark] when [isDark] is true, otherwise [light].
   factory CommandPaletteStyles.forDarkBackground(bool isDark) =>
       isDark ? dark : light;
 
+  /// [dark] or [light], by whether the background colour [rgb] (`0xRRGGBB`) is
+  /// dark.
   factory CommandPaletteStyles.forBackground(int rgb) =>
       CommandPaletteStyles.forDarkBackground(isDarkRgb(rgb));
 
@@ -147,6 +159,7 @@ final class CommandPaletteStyles {
   /// Applied to the line that says nothing matches.
   final Style noResults;
 
+  /// Colours for a dark terminal background, in Catppuccin Mocha.
   static const CommandPaletteStyles dark = CommandPaletteStyles(
     prompt: Style(
       foregroundRgb: RgbColor(203, 166, 247), // Mauve
@@ -183,6 +196,7 @@ final class CommandPaletteStyles {
         foregroundComplete: CompleteColor(ansi: 8)), // Subtext0
   );
 
+  /// Colours for a light terminal background, in Catppuccin Latte.
   static const CommandPaletteStyles light = CommandPaletteStyles(
     prompt: Style(foregroundRgb: RgbColor(136, 57, 239), isBold: true),
     query: Style(
@@ -345,6 +359,8 @@ final class CommandPaletteModel<T> extends Model
     help: (key: 'ctrl+k', description: 'commands'),
   );
 
+  /// The commands, in the order they are listed, as an unmodifiable copy of
+  /// the list given.
   final List<PaletteCommand<T>> commands;
 
   /// Commands to show first while the query is empty, such as recent ones.

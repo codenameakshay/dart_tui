@@ -27,7 +27,7 @@ import 'tree.dart';
 ///
 /// Use a built-in theme (see [builtIn]) or construct your own. Component
 /// `XxxStyles.defaults` are pre-wired with [catppuccin] colors so you get
-/// beautiful output out of the box — no configuration required.
+/// beautiful output out of the box, with no configuration required.
 ///
 /// To theme a whole app, keep one [Theme] in your model, give each component
 /// the styles made from it, and [paint] the view:
@@ -90,8 +90,13 @@ final class Theme {
   /// Selected row / active tab background.
   final Style highlight;
 
+  /// Text that says something worked, such as a passed check.
   final Style success;
+
+  /// Text that warns, without stopping anything.
   final Style warning;
+
+  /// Text that says something failed.
   final Style error;
 
   /// Unfocused container border.
@@ -102,7 +107,7 @@ final class Theme {
 
   // ── Built-in themes ──────────────────────────────────────────────────────
 
-  /// Catppuccin Mocha — dark, soft purples. This is the default theme used
+  /// Catppuccin Mocha: dark, soft purples. This is the default theme used
   /// by all component `*.defaults` style constants.
   static const Theme catppuccin = Theme(
     name: 'catppuccin',
@@ -145,7 +150,7 @@ final class Theme {
     ),
   );
 
-  /// Nord — cool arctic blues.
+  /// Nord: cool arctic blues.
   static const Theme nord = Theme(
     name: 'nord',
     base: Style(
@@ -186,7 +191,7 @@ final class Theme {
     ),
   );
 
-  /// Dracula — vivid purples and vibrant accents.
+  /// Dracula: vivid purples and vibrant accents.
   static const Theme dracula = Theme(
     name: 'dracula',
     base: Style(
@@ -226,7 +231,7 @@ final class Theme {
     ),
   );
 
-  /// Catppuccin Latte — light, soft purples. Some colours are darker than
+  /// Catppuccin Latte: light, soft purples. Some colours are darker than
   /// in the original palette, which is too pale for text.
   static const Theme catppuccinLatte = Theme(
     name: 'catppuccin-latte',
@@ -258,7 +263,7 @@ final class Theme {
     ),
   );
 
-  /// GitHub Light — near-black text on white, with a blue accent.
+  /// GitHub Light: near-black text on white, with a blue accent.
   static const Theme githubLight = Theme(
     name: 'github-light',
     base: Style(
@@ -367,9 +372,9 @@ final class Theme {
   ///   background counts as dark.
   /// - A `Program` asks once, right after the first frame. To notice a
   ///   background that changes later, send `requestBackgroundColor` again, for
-  ///   example on a `FocusMsg`. Do not ask while another theme is painted — and
-  ///   do not start on a painted theme if you plan to switch to [auto] — or the
-  ///   terminal answers with the painted colour.
+  ///   example on a `FocusMsg`. Do not ask while another theme is painted,
+  ///   and do not start on a painted theme if you plan to switch to [auto],
+  ///   or the terminal answers with the painted colour.
   /// - Only light and dark are told apart. On a mid-grey background the
   ///   contrast is lower.
   /// - Code that reads [Style.foregroundRgb] or [Style.backgroundRgb] finds
@@ -442,7 +447,7 @@ final class Theme {
     ),
   );
 
-  /// Alias for [catppuccin] — the default theme applied to all component styles.
+  /// Alias for [catppuccin]: the default theme applied to all component styles.
   static const Theme defaultTheme = catppuccin;
 
   /// Every built-in theme, [auto] first. Each has a different [name].

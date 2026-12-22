@@ -21,7 +21,7 @@ import 'values.dart';
 
 part 'date_time_field.dart';
 
-/// A single field in a [Form]. Immutable — editing returns a new field.
+/// A single field in a [Form]. It is immutable: editing returns a new field.
 sealed class FormField {
   const FormField();
 
@@ -44,8 +44,15 @@ sealed class FormField {
   /// directory listing).
   Cmd? init() => null;
 
+  /// Whether the field is hidden for [values]. A hidden field takes no focus,
+  /// is not validated and has no value in [FormValues].
   bool isHidden(FormValues values);
+
+  /// The title for [values]: the dynamic title when the field has one, else
+  /// the static title, else `''`.
   String titleText(FormValues values);
+
+  /// The description, which is drawn below the field, or null when it has none.
   String? descriptionText(FormValues values);
 
   /// Validate the current value; returns an error message or null.
@@ -63,11 +70,30 @@ sealed class FormField {
   /// Return a copy carrying [error].
   FormField withError(String? error);
 
+  /// The field as text, with no width limit. [active] says whether the field
+  /// has the focus, which shows its cursor marker.
   String render(bool active, FormStyles styles, FormValues values);
 }
 
 /// Factory for [FormField]s.
+///
+/// ```dart
+/// Field.select(key: 'size', title: 'Size', options: ['S', 'M', 'L'])
+/// ```
 abstract final class Field {
+  /// A single-line text field. The value is a `String`, [initial] (default
+  /// `''`) at the start.
+  ///
+  /// [placeholder] shows while the field is empty. [description] is drawn below
+  /// the field. [titleFor] makes the title from the values of the form and wins
+  /// over [title]. The field is left out while [hidden] returns true.
+  ///
+  /// [validate] gets the text, which can be empty, when the user goes on to the
+  /// next field; it returns an error message, or null when the text is good.
+  /// [validateAsync] runs after it, see [AsyncCheck].
+  ///
+  /// In plain mode an empty answer keeps [initial], and the placeholder is
+  /// shown in parentheses in the question.
   static FormField input({
     required String key,
     String? title,
@@ -93,6 +119,12 @@ abstract final class Field {
         hiddenFn: hidden,
       );
 
+  /// A single-line text field that hides what is typed: each character shows as
+  /// `•`. The value is the `String` as typed, [initial] (default `''`) at the
+  /// start.
+  ///
+  /// The other parameters work as in [input]. In plain mode nothing is echoed,
+  /// and an empty answer keeps [initial].
   static FormField password({
     required String key,
     String? title,
@@ -117,6 +149,13 @@ abstract final class Field {
         hiddenFn: hidden,
       );
 
+  /// A multi-line text field. The value is a `String` with `\n` between the
+  /// lines, and [initial] is the text at the start, with the cursor at its end.
+  ///
+  /// [maxHeight] (default 6) is the most rows shown at once; a longer text
+  /// scrolls. Enter adds a line, and Tab or ctrl+d goes on to the next field.
+  /// In plain mode the answer is one line. The other parameters work as in
+  /// [input].
   static FormField text({
     required String key,
     String? title,
@@ -177,6 +216,9 @@ abstract final class Field {
         hiddenFn: hidden,
       );
 
+  /// Text in a form that is not a field: a title and a description, with no
+  /// key, no value and no focus. In plain mode it is written as text, and a
+  /// hidden note is skipped.
   static FormField note({
     String? title,
     String Function(FormValues)? titleFor,
@@ -189,6 +231,13 @@ abstract final class Field {
         hiddenFn: hidden,
       );
 
+  /// A choice from [options]. The value is the chosen `String`, and each option
+  /// is also its label.
+  ///
+  /// [initial] is chosen at the start. When it is not in [options], or is
+  /// null, the first option is chosen. Up and left go back, down and right go
+  /// on, and both wrap at the ends. With no options, the value is null. In
+  /// plain mode it is a numbered list, and empty input takes the chosen option.
   static FormField select({
     required String key,
     String? title,
@@ -216,6 +265,15 @@ abstract final class Field {
     );
   }
 
+  /// A choice of typed values. The value is the [Option.value] of the chosen
+  /// option, and works as [select] otherwise.
+  ///
+  /// Give exactly one of [options] and [optionsFor], or it throws an
+  /// [ArgumentError]. [optionsFor] gets the values of the form, and runs again
+  /// when they change. The choice stays while its option is still there. If
+  /// it is gone, the choice keeps its index, or moves to the last option.
+  /// [initial] is chosen at the start when it is an option value, else the
+  /// first option is.
   static FormField selectOf<T>({
     required String key,
     String? title,
@@ -251,6 +309,14 @@ abstract final class Field {
     );
   }
 
+  /// A set of choices from [options]. The value is a `List<String>` of the
+  /// chosen options, in the order of [options].
+  ///
+  /// [initial] lists the options chosen at the start. A value that is not an
+  /// option is dropped. [limit] caps how many can be chosen; Space does
+  /// nothing at the cap. Up and down move, and Space or x toggles. In plain
+  /// mode the answer is numbers separated by commas. Throws an [ArgumentError]
+  /// when two options are the same.
   static FormField multiSelect({
     required String key,
     String? title,
@@ -647,9 +713,15 @@ final class _Body {
 /// A drawn field: its [lines], each up to the width it was drawn for.
 /// Internal: the barrel hides it.
 final class FieldDrawing {
+  /// A drawing of a field: its [lines], the [cursor] of the text, the row to
+  /// keep visible, the error row and the key hint.
   const FieldDrawing(
       this.lines, this.cursor, this.focusRow, this.errorRow, this.keyHint);
+
+  /// The rows of the field, each cut to the width it was drawn for.
   final List<String> lines;
+
+  /// Where the text cursor is, relative to the top left of the field, or null.
   final Cursor? cursor;
 
   /// The row that must stay visible while the user edits the field.
@@ -776,13 +848,19 @@ FieldDrawing drawField(
 enum EnterKey {
   /// Goes to the next field, or submits.
   submit('enter submit'),
+
+  /// Adds a line, in a multi-line text field.
   newLine('enter new line'),
+
+  /// Opens the directory under the cursor, in a file field.
   open('enter open'),
 
   /// Takes the choice, then does what [submit] does.
   choose('enter choose');
 
   const EnterKey(this.help);
+
+  /// The text of this key in the help line.
   final String help;
 }
 

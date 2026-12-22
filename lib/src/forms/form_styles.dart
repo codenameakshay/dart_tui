@@ -5,7 +5,17 @@ import '../bubbles/text_input.dart';
 /// Styling for a [Form] and its fields. Catppuccin Mocha defaults.
 ///
 /// `Theme.formStyles` makes one from a theme.
+///
+/// ```dart
+/// Form(
+///   groups,
+///   styles: FormStyles.forDarkBackground(false),
+/// )
+/// ```
 final class FormStyles {
+  /// Styles for a form. Each style defaults to no styling, so use [dark] or
+  /// [light] for colours. [input] and [textArea] are null by default, which
+  /// means [InputStyles.defaults] and [TextAreaStyles.defaults].
   const FormStyles({
     this.title = const Style(),
     this.activeTitle = const Style(),
@@ -22,22 +32,48 @@ final class FormStyles {
     this.textArea,
   });
 
+  /// [dark] when [isDark] is true, otherwise [light].
   factory FormStyles.forDarkBackground(bool isDark) => isDark ? dark : light;
 
+  /// [dark] or [light], by whether the background colour [rgb] (`0xRRGGBB`)
+  /// is dark.
   factory FormStyles.forBackground(int rgb) =>
       FormStyles.forDarkBackground(isDarkRgb(rgb));
 
-  final Style title; // inactive field title
-  final Style activeTitle; // focused field title
-  final Style description; // field description / note body
-  final Style error; // inline validation error
-  final Style cursor; // focus marker (›)
-  final Style option; // unselected option
-  final Style selectedOption; // highlighted / chosen option
-  final Style checkedBox; // [x]
-  final Style uncheckedBox; // [ ]
-  final Style help; // footer help line
-  final Style pageIndicator; // Group N/M
+  /// The title of a field that does not have the focus.
+  final Style title;
+
+  /// The title of the focused field.
+  final Style activeTitle;
+
+  /// The description below a field, or the text of a note.
+  final Style description;
+
+  /// The inline validation error of a field.
+  final Style error;
+
+  /// The focus marker, `›`, in front of the focused field's title.
+  final Style cursor;
+
+  /// An option that is not chosen.
+  final Style option;
+
+  /// The option that is highlighted or chosen.
+  final Style selectedOption;
+
+  /// The `[x]` of a checked option of a multi-select.
+  final Style checkedBox;
+
+  /// The `[ ]` of an option that is not checked.
+  final Style uncheckedBox;
+
+  /// The help line at the bottom of the form.
+  final Style help;
+
+  /// The line above the fields when the form has several visible pages: the
+  /// title of the page, or `Step` without one, and its number, such as `Step
+  /// 2/3`. The title of an only page has the style [activeTitle].
+  final Style pageIndicator;
 
   /// Typed text and placeholder of input and password fields. Null, the
   /// default, means [InputStyles.defaults], which is for a dark background.
@@ -47,6 +83,7 @@ final class FormStyles {
   /// [TextAreaStyles.defaults], which is for a dark background.
   final TextAreaStyles? textArea;
 
+  /// Colours for a dark terminal background, in Catppuccin Mocha.
   static const FormStyles dark = FormStyles(
     title: Style(foregroundRgb: RgbColor(205, 214, 244)),
     activeTitle: Style(foregroundRgb: RgbColor(203, 166, 247), isBold: true),
@@ -63,6 +100,7 @@ final class FormStyles {
     pageIndicator: Style(foregroundRgb: RgbColor(137, 180, 250), isBold: true),
   );
 
+  /// Colours for a light terminal background, in Catppuccin Latte.
   static const FormStyles light = FormStyles(
     title: Style(
         foregroundRgb: RgbColor(76, 79, 105),

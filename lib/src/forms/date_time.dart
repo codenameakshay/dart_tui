@@ -7,6 +7,11 @@ import 'values.dart';
 /// some days have no midnight where the clocks change. A calendar date has
 /// neither problem: adding a day or a month never moves it by an hour, and it
 /// reads the same everywhere. Use [at] to get a `DateTime`.
+///
+/// ```dart
+/// final due = CalendarDate.tryParse('2026-03-31')!;
+/// print(due.addMonths(1)); // 2026-04-30
+/// ```
 final class CalendarDate implements Comparable<CalendarDate> {
   /// Throws [ArgumentError] when there is no such day, for example 30
   /// February, or when [year] is not from 1 to 9999.
@@ -46,6 +51,7 @@ final class CalendarDate implements Comparable<CalendarDate> {
   static int daysInMonth(int year, int month) =>
       DateTime.utc(year, month + 1, 0).day;
 
+  /// The year, from 1 to 9999.
   final int year;
 
   /// From 1 (January) to 12.
@@ -179,6 +185,8 @@ enum DateOrder {
 ///
 /// The value of the field is a [CalendarDate] in every locale.
 final class DateLocale {
+  /// The ISO 8601 order with English names, unless the arguments say otherwise.
+  /// [weekdays] starts on Monday and [months] on January.
   const DateLocale({
     this.order = DateOrder.ymd,
     this.separator = '-',

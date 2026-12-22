@@ -30,7 +30,14 @@ typedef ChartValueFormat = String Function(double value);
 /// Charts have an exact size, so only colours and text attributes of a [Style]
 /// are used: its padding, margin, border, width, height and transform are
 /// ignored.
+///
+/// ```dart
+/// final quiet = ChartStyles(axis: Style(isDim: true));
+/// final chart = SparklineModel(values: [1, 4, 2], styles: quiet);
+/// ```
 final class ChartStyles {
+  /// Styles for a chart. Each one defaults to no styling; [defaults] has the
+  /// colours of the package.
   const ChartStyles({
     this.series = const [Style()],
     this.axis = const Style(),
@@ -129,12 +136,15 @@ Style chartSeriesStyle(ChartStyles styles, int index) => styles.series.isEmpty
 /// A grid of styled cells. Everything a chart draws goes through it, so the
 /// output is exactly [width] x [height] cells. Writes outside are ignored.
 final class ChartGrid {
+  /// A grid of [width] by [height] blank cells. A negative size counts as 0.
   ChartGrid(int width, int height)
       : width = math.max(0, width),
         height = math.max(0, height);
 
+  /// The number of columns ([width]) and rows ([height]), never negative.
   final int width, height;
 
+  /// Whether the grid has no cell, because its width or its height is 0.
   bool get isEmpty => width == 0 || height == 0;
 
   late final _chars =
@@ -191,6 +201,8 @@ final class ChartGrid {
         cells);
   }
 
+  /// The grid as text: one line per row, with the styles of its cells. Empty
+  /// when the grid has no cell.
   String render() {
     if (isEmpty) return '';
     final cached = Map<Style, Style>.identity();

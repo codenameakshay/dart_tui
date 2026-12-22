@@ -12,6 +12,7 @@ import 'style.dart';
 
 /// One line of a [LineChartModel].
 final class ChartSeries {
+  /// A line named [label] through [values], in [style] and with [marker].
   const ChartSeries(this.label, this.values, {this.style, this.marker});
 
   /// The name in the legend. May hold wide characters and emoji.

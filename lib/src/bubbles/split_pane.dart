@@ -10,6 +10,8 @@ import 'style.dart';
 
 /// Style configuration for [SplitPaneModel].
 final class SplitPaneStyles {
+  /// Styles of the divider. Each defaults to no styling; [defaults] has
+  /// colours.
   const SplitPaneStyles({
     this.divider = const Style(),
     this.activeDivider = const Style(),
@@ -67,6 +69,10 @@ final class SplitPaneStyles {
 /// colour too. In plain mode [layout] is text like any other; keys and mouse
 /// need a full-screen program.
 final class SplitPaneModel extends Model implements KeyMap {
+  /// A split with the panes side by side, or one above the other when
+  /// [stacked] is true. The first pane gets [ratio] of the size (default 0.5).
+  /// [minFirst] and [minSecond] are the fewest cells of each pane, and [step]
+  /// is how many cells a key press moves the divider.
   SplitPaneModel({
     this.id = 'split',
     double ratio = 0.5,
@@ -160,7 +166,8 @@ final class SplitPaneModel extends Model implements KeyMap {
   @override
   List<KeyBinding> get bindings => [shrink, grow];
 
-  /// A copy with another [ratio] or [rect]; a drag goes on.
+  /// A copy with another [ratio] or [rect]. A parameter that is left out keeps
+  /// its value, and a NaN [ratio] is ignored. A drag goes on.
   SplitPaneModel copyWith({double? ratio, CellRect? rect}) => SplitPaneModel._(
         this,
         ratio: ratio == null || ratio.isNaN ? null : ratio.clamp(0.0, 1.0),

@@ -33,6 +33,9 @@ import 'dart:async';
 /// A check cannot be cancelled: when the user cancels the form its result is
 /// ignored, but the request goes on until it ends.
 final class AsyncCheck<T> {
+  /// A check that runs [check] on the value of a field. It waits [debounce]
+  /// (400 milliseconds by default) after each change, and gives up after
+  /// [timeout] (10 seconds by default).
   const AsyncCheck(
     this.check, {
     this.debounce = const Duration(milliseconds: 400),

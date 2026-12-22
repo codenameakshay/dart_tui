@@ -19,6 +19,7 @@ enum CursorMode {
 
 /// Style configuration for [CursorModel].
 final class CursorStyles {
+  /// Styles of the cursor, focused and blurred. Each defaults to no styling.
   const CursorStyles({
     this.focused = const Style(),
     this.blurred = const Style(),
@@ -62,6 +63,8 @@ final class CursorStyles {
 /// '$text${cursor.view().content}';
 /// ```
 final class CursorModel extends Model {
+  /// A cursor in [mode] that has the focus, is shown and blinks when [blink]
+  /// is true.
   CursorModel({
     this.mode = CursorMode.block,
     this.blink = true,
@@ -83,6 +86,7 @@ final class CursorModel extends Model {
   /// [CursorStyles.blurred] and does not blink.
   final bool focused;
 
+  /// Colours of the cursor. Defaults to [CursorStyles.defaults].
   final CursorStyles styles;
 
   /// The cursor character for the current [mode].
@@ -92,14 +96,17 @@ final class CursorModel extends Model {
         CursorMode.bar => '|',
       };
 
-  /// Return a copy focused/blurred.
+  /// A copy with the focus. The cursor is shown, and blinks again.
   CursorModel focus() => _copy(focused: true, visible: true);
+
+  /// A copy without the focus. It does not blink, and it is always shown, in
+  /// [CursorStyles.blurred].
   CursorModel blur() => _copy(focused: false, visible: true);
 
   /// Return a copy with a different mode.
   CursorModel withMode(CursorMode m) => _copy(mode: m);
 
-  /// Return a copy with blink toggled.
+  /// A copy with [blink] set to [b].
   CursorModel withBlink(bool b) => _copy(blink: b);
 
   /// Return a copy with other [styles], for example after a change of theme.

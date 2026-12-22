@@ -13,6 +13,8 @@ import 'style.dart';
 
 /// Style configuration for [ModalModel].
 final class ModalStyles {
+  /// Styles of a modal. Each defaults to no styling. [ModalStyles.defaults]
+  /// has a rounded box and a dim backdrop.
   const ModalStyles({
     this.box = const Style(),
     this.backdrop = const Style(),
@@ -40,6 +42,8 @@ final class ModalStyles {
 /// Sent when a [ModalModel] closes itself, or when another
 /// [ModalModel.open] replaces its content.
 final class ModalClosedMsg extends Msg {
+  /// A message that a modal closed. [id] is the id it was opened with, and
+  /// [value] is its answer, or null when it had none.
   ModalClosedMsg({this.id, this.value});
 
   /// The id given to [ModalModel.open].
@@ -97,6 +101,9 @@ final class ModalClosedMsg extends Msg {
 /// only its last frame, so an open modal shows there and nowhere before. Ask
 /// for a decision a script needs with [DialogModel.run] instead.
 final class ModalModel extends Model {
+  /// A modal with nothing on show. [dim] fades the view behind it, and
+  /// [fillScreen] stretches the view to the screen height. [passKeys] go to the
+  /// app and not to the content. [styles] are the box and the backdrop.
   ModalModel({
     this.dim = true,
     this.fillScreen = true,
@@ -139,6 +146,7 @@ final class ModalModel extends Model {
   /// The press that closed it. Its release must not reach the app either.
   final Msg? _closedBy;
 
+  /// Whether a model is on show.
   bool get isOpen => _content != null;
 
   /// The model on show, or null when closed.
@@ -474,6 +482,8 @@ MouseMsg? _toLocal(MouseMsg msg, CellRect? rect) {
 /// Inline text styling applies (colours, bold, italic, underline, etc.); box
 /// padding, borders, margins and height are ignored.
 final class DialogStyles {
+  /// Styles of a dialog. Each defaults to no styling; [DialogStyles.defaults]
+  /// has colours.
   const DialogStyles({
     this.title = const Style(),
     this.text = const Style(),
@@ -534,6 +544,7 @@ final class DialogStyles {
 /// other go below each other. Blank rows go first, then the end of the text
 /// (marked with `…`), then the title; the focused button always shows.
 ///
+/// A click counts from the top left of the dialog, as a [ModalModel] gives it.
 /// Use [run] to ask outside a full-screen app. In plain mode, a [Program]
 /// writes only its last frame, so an embedded dialog shows only there; use
 /// [run] for a numbered question instead.
@@ -584,11 +595,14 @@ final class DialogModel<T extends Object> extends Model
         styles: styles,
       );
 
+  /// The heading in the first line, on one line and cut to the width. Empty for
+  /// no heading.
   final String title;
 
   /// Wrapped at word boundaries to [maxWidth] or the space there is.
   final String text;
 
+  /// The buttons, in order, as a copy of the list given to the constructor.
   final List<(String label, T value)> buttons;
 
   /// Index of the focused button. Default 0, clamped to the valid range.
@@ -771,25 +785,40 @@ final class _DialogRunner<T extends Object> extends Model
 /// How serious a [Toast] is. The [label] names it on screen, so the levels
 /// can be told apart without colour.
 enum ToastLevel {
+  /// Ordinary news, such as a status.
   info('Info'),
+
+  /// An action that is done.
   success('Success'),
+
+  /// A problem that did not stop the action.
   warning('Warning'),
+
+  /// An action that failed.
   error('Error');
 
   const ToastLevel(this.label);
+
+  /// The name of the level on screen, such as `Error`.
   final String label;
 }
 
 /// A message on show in a [ToastModel].
 final class Toast {
   Toast._(this.text, this.level);
+
+  /// The message, as given to [ToastModel.show].
   final String text;
+
+  /// The severity, as given to [ToastModel.show].
   final ToastLevel level;
 }
 
 /// Style configuration for [ToastModel]: the box of each level. A box needs a
 /// top border to show the level's label.
 final class ToastStyles {
+  /// The box of each level. Each defaults to a rounded border with no colour;
+  /// [ToastStyles.defaults] has colours.
   const ToastStyles({
     this.info = const Style(border: Border.rounded),
     this.success = const Style(border: Border.rounded),
@@ -797,9 +826,16 @@ final class ToastStyles {
     this.error = const Style(border: Border.rounded),
   });
 
+  /// The box of an info toast.
   final Style info;
+
+  /// The box of a success toast.
   final Style success;
+
+  /// The box of a warning toast.
   final Style warning;
+
+  /// The box of an error toast.
   final Style error;
 
   /// Beautiful defaults using the Catppuccin Mocha palette.
@@ -901,6 +937,8 @@ final class ToastModel extends Model {
 
   /// Where the toasts go. Default top right.
   final Align align;
+
+  /// Where the stack of toasts is, from top to bottom. Default top.
   final AlignVertical alignVertical;
 
   /// See [ModalModel.fillScreen].

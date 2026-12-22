@@ -159,6 +159,8 @@ String markZone(String id, String text) {
 /// program that draws there: one on the alternate screen. A frame without
 /// marks costs one text search and is not copied.
 final class MouseZones {
+  /// The zones of [frame], a frame drawn with the marks of [markZone]. Without
+  /// marks, [content] is [frame] and there are no zones.
   factory MouseZones(String frame) {
     if (!frame.contains(_scheme)) return MouseZones._(frame, const {});
     final out = StringBuffer();

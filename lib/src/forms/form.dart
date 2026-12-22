@@ -12,6 +12,12 @@ import 'form_styles.dart';
 import 'values.dart';
 
 /// A page of [FormField]s within a [Form].
+///
+/// ```dart
+/// Group([
+///   Field.input(key: 'name', title: 'Name'),
+/// ], title: 'About you')
+/// ```
 final class Group {
   /// A page with the [fields] below each other.
   Group(this.fields, {this.title, this.hidden})
@@ -45,8 +51,14 @@ final class Group {
   Group._(
       this.fields, this.title, this.hidden, this.minColumnWidth, this._rows);
 
+  /// The fields of this page, in order.
   final List<FormField> fields;
+
+  /// The heading of the page, or null for none.
   final String? title;
+
+  /// Returns true to hide this page for the form [values]. A hidden page is
+  /// skipped, and its fields have no values.
   final bool Function(FormValues)? hidden;
 
   /// The narrowest column of [Group.rows], in cells.
@@ -107,16 +119,30 @@ final class _CheckDoneMsg extends Msg {
 /// The columns between two fields in a row.
 const _columnGap = 2;
 
-/// An immutable, key-based, huh-style form.
+/// An immutable form: pages ([Group]s) of [Field]s, each with a key.
 ///
-/// Give it every message, not only keys: it takes its size from
-/// [WindowSizeMsg], and an [AsyncCheck] or a file field answers with messages
-/// of its own. Run the commands that [init] and [update] return.
+/// ```dart
+/// final form = Form([
+///   Group([
+///     Field.input(key: 'name', title: 'Name'),
+///     Field.confirm(key: 'news', title: 'Subscribe?'),
+///   ]),
+/// ]);
+/// final values = await form.run();
+/// final name = values?.get<String>('name');
+/// ```
 ///
-/// Until it gets a size it draws everything at full width. With a size, it
-/// wraps and cuts to the width, and a page taller than the height scrolls so
-/// that the active field stays visible. When the form is only a part of the
-/// screen, send it a [WindowSizeMsg] with the size of that part.
+/// [run] shows it on its own. To use it as a part of a larger model, give it
+/// every message, not only keys: it takes its size from [WindowSizeMsg], and an
+/// [AsyncCheck] or a file field answers with messages of its own. Run the
+/// commands that [init] and [update] return. The form does not end your
+/// program: look at [submitted] and [cancelled].
+///
+/// Until it gets a size, each field is drawn as wide as it needs, and its text
+/// is not cut or wrapped. With a size, it wraps and cuts to the width, and a
+/// page taller than the height scrolls so that the active field stays visible.
+/// When the form is only a part of the screen, send it a [WindowSizeMsg] with
+/// the size of that part.
 ///
 /// The [View] has the text cursor of the active field, relative to the form's
 /// top left corner: move it when you draw the form somewhere else.
@@ -203,12 +229,25 @@ final class Form extends Model implements OutcomeModel<FormValues> {
       this._width,
       this._height);
 
+  /// The pages, in order.
   final List<Group> groups;
+
+  /// The colours of the form. Defaults to [FormStyles.defaults].
   final FormStyles styles;
+
   final Map<String, String?> Function(FormValues)? _validate;
+
+  /// The index of the page with the focus, from 0.
   final int groupIndex;
+
+  /// The index of the field with the focus, from 0, within its page.
   final int fieldIndex;
+
+  /// Whether the user submitted the form, and every field passed its checks.
   final bool submitted;
+
+  /// Whether the user cancelled with Esc or ctrl+c. Then the values are not
+  /// returned.
   final bool cancelled;
 
   /// The async checks by field key.
@@ -275,9 +314,9 @@ final class Form extends Model implements OutcomeModel<FormValues> {
     return FormValues(out);
   }
 
-  /// Values of every keyed field including hidden ones — drives
-  /// `hidden()` / `optionsFor()` / `recompute()`. The public [values] filters
-  /// hidden fields out (Decision B).
+  /// Values of every keyed field, including hidden ones. They drive
+  /// `hidden()`, `optionsFor()` and `recompute()`. The public [values] leaves
+  /// hidden fields out.
   FormValues get _rawValues {
     final raw = <String, Object?>{};
     for (final g in groups) {
@@ -989,7 +1028,7 @@ final class Form extends Model implements OutcomeModel<FormValues> {
 }
 
 /// Wraps a [Form] so `run()` quits on submit or cancel without the `Form`
-/// itself issuing a quit — keeping it safely embeddable in a larger model.
+/// itself issuing a quit, which keeps it safely embeddable in a larger model.
 final class _FormRunner extends Model {
   _FormRunner(this.form);
   final Form form;

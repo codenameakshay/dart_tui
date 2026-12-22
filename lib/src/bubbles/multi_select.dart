@@ -6,6 +6,9 @@ import 'style.dart';
 
 /// A single option in a [MultiSelectModel].
 final class MultiSelectItem {
+  /// An item shown as [label]. Its [value] is what
+  /// [MultiSelectModel.selectedValues] returns, and [selected] says whether it
+  /// starts checked.
   const MultiSelectItem({
     required this.label,
     this.value = '',
@@ -21,6 +24,8 @@ final class MultiSelectItem {
   /// Whether the item is currently checked.
   final bool selected;
 
+  /// A copy with the given fields changed. A field that is left out keeps its
+  /// value.
   MultiSelectItem copyWith({String? label, String? value, bool? selected}) =>
       MultiSelectItem(
         label: label ?? this.label,
@@ -33,6 +38,7 @@ final class MultiSelectItem {
 
 /// Style configuration for [MultiSelectModel].
 final class MultiSelectStyles {
+  /// Styles of a list. Each defaults to no styling; [defaults] has colours.
   const MultiSelectStyles({
     this.title = const Style(),
     this.cursor = const Style(),
@@ -114,6 +120,10 @@ final class MultiSelectStyles {
 /// }
 /// ```
 final class MultiSelectModel extends Model {
+  /// A list of [items] with the cursor on [cursor] (default the first item). It
+  /// shows [height] items at once (default 10), with the `n/m selected` line
+  /// under them when [showStatusBar] is true. With [wrap], the cursor goes from
+  /// the last item to the first.
   MultiSelectModel({
     required this.items,
     this.cursor = 0,
@@ -124,19 +134,28 @@ final class MultiSelectModel extends Model {
     this.styles = MultiSelectStyles.defaults,
   });
 
+  /// The options, in the order they are shown.
   final List<MultiSelectItem> items;
+
+  /// The index of the highlighted item, from 0, as it was given. A value past
+  /// the end highlights the last item.
   final int cursor;
+
+  /// A heading above the list, or `''` for none.
   final String title;
 
   /// Maximum number of item rows to show at once (viewport height).
   final int height;
 
-  /// Whether to show the `n selected` status bar.
+  /// Whether to show how many items are selected, as `2/5 selected`, under the
+  /// list. Default true.
   final bool showStatusBar;
 
-  /// Whether cursor navigation wraps around at the list boundaries.
+  /// Whether the cursor goes from the last item to the first and back. Default
+  /// false.
   final bool wrap;
 
+  /// The colours. Defaults to [MultiSelectStyles.defaults].
   final MultiSelectStyles styles;
 
   int get _safeCursor => items.isEmpty ? 0 : cursor.clamp(0, items.length - 1);
