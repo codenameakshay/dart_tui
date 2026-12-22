@@ -161,8 +161,10 @@ final class ChartGrid {
       final cells = graphemeWidth(char);
       if (cells == 0) continue;
       put(column, y, char, style);
-      // The right half of a wide character: no text of its own.
-      if (cells == 2) put(column + 1, y, '', style);
+      // The other cells of a wide character: no text of their own.
+      for (var i = 1; i < cells; i++) {
+        put(column + i, y, '', style);
+      }
       column += cells;
     }
   }

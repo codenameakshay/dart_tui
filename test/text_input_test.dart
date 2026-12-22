@@ -351,7 +351,7 @@ void main() {
       expect(next.value.characters.length, 1);
       expect(next.cursorPos, 1);
       expect(next.cursorColumn, 1);
-      expect(next.view().cursor!.x, 1);
+      expect(next.view().cursor!.x, 2); // The stem takes a cell of its own.
       expect(_apply(next, _k(KeyCode.backspace)).value, '');
     });
 

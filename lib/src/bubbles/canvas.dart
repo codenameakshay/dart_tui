@@ -188,16 +188,17 @@ final class Canvas {
           last = -1;
           break;
         }
-        if (cells == 2 && (col < 0 || col + 1 >= width)) {
-          // Half of it is outside the canvas.
-          final visible = col < 0 ? col + 1 : col;
-          if (visible >= 0) grid.put(row * width + visible, ' ', pen);
+        if (cells > 1 && (col < 0 || col + cells > width)) {
+          // Part of it is outside the canvas.
+          for (var c = col < 0 ? 0 : col; c < col + cells && c < width; c++) {
+            grid.put(row * width + c, ' ', pen);
+          }
           last = -1;
         } else if (col >= 0) {
           last = row * width + col;
           final cellChar =
               char.endsWith('\u200d') ? _stripTrailingZwj(char) : char;
-          grid.put(last, cellChar, pen, wide: cells == 2);
+          grid.put(last, cellChar, pen, cells: cells);
         }
         col += cells;
       }
@@ -300,8 +301,8 @@ final class _Pen {
   }
 }
 
-/// The painted cells, row by row. The second cell of a double-width
-/// grapheme holds ''.
+/// The painted cells, row by row. The cells of a wide grapheme after its first
+/// one hold ''.
 final class _Grid {
   _Grid(this.width, int height)
       : _chars = List.filled(width * height, ' '),
@@ -313,25 +314,25 @@ final class _Grid {
   final List<String> _sgr;
   final List<String> _links;
 
-  void put(int cell, String char, _Pen pen, {bool wide = false}) {
-    _split(cell);
-    _chars[cell] = char;
-    _sgr[cell] = pen.sgr;
-    _links[cell] = pen.link;
-    if (!wide) return;
-    _split(cell + 1);
-    _chars[cell + 1] = '';
-    _sgr[cell + 1] = pen.sgr;
-    _links[cell + 1] = pen.link;
+  void put(int cell, String char, _Pen pen, {int cells = 1}) {
+    for (var i = cell; i < cell + cells; i++) {
+      _split(i);
+      _chars[i] = i == cell ? char : '';
+      _sgr[i] = pen.sgr;
+      _links[i] = pen.link;
+    }
   }
 
-  /// Turns a double-width grapheme that covers [cell] into two blanks.
+  /// Turns a grapheme of several cells that covers [cell] into blanks.
   void _split(int cell) {
-    if (_chars[cell].isEmpty) {
-      _chars[cell - 1] = _chars[cell] = ' ';
-    } else if ((cell + 1) % width != 0 && _chars[cell + 1].isEmpty) {
-      _chars[cell] = _chars[cell + 1] = ' ';
+    var start = cell, end = cell + 1;
+    while (_chars[start].isEmpty) {
+      start--;
     }
+    while (end % width != 0 && _chars[end].isEmpty) {
+      end++;
+    }
+    if (end > start + 1) _chars.fillRange(start, end, ' ');
   }
 
   /// Adds the zero-width [mark] to the grapheme at [cell]. Control characters
