@@ -21,6 +21,12 @@ String serviceFilePath(String root) =>
 /// What a service file says. [uri] is null while the app starts.
 typedef ServiceFile = ({String session, Uri? uri});
 
+/// Whether [error] says that Windows has the file locked
+/// (ERROR_SHARING_VIOLATION), which passes. A file that the user may not open
+/// gives ERROR_ACCESS_DENIED instead.
+bool isLocked(FileSystemException error) =>
+    Platform.isWindows && error.osError?.errorCode == 32;
+
 /// Reads the service file of the project in [root]; null when there is none,
 /// it is not valid, or Windows keeps it locked. Only a loopback URI counts:
 /// the file never names another machine, so one that does was not written by
@@ -51,9 +57,7 @@ ServiceFile? readServiceFile(String root) {
       // This blocks the inspector's screen, so it gives up after about 50 ms,
       // the last sleep included. `dart_tui devtools` reads again after a miss;
       // [ServiceFileWriter.close] does not.
-      if (Platform.isWindows &&
-          error.osError?.errorCode == 32 &&
-          clock.elapsedMilliseconds < 35) {
+      if (isLocked(error) && clock.elapsedMilliseconds < 35) {
         sleep(const Duration(milliseconds: 5));
         continue;
       }
@@ -191,14 +195,27 @@ final class ServiceFileWriter {
   Future<void> close() async {
     _closed = true;
     await _last;
+    final file = File(serviceFilePath(root));
     try {
       await _whileOpen(() {
-        if (readServiceFile(root)?.session == _session) {
-          File(serviceFilePath(root)).deleteSync();
+        final String text;
+        try {
+          text = file.readAsStringSync();
+        } on FileSystemException catch (error) {
+          // Locked: it can still be this run's, so look again. Otherwise it is
+          // gone, or another user's.
+          if (isLocked(error)) rethrow;
+          return;
+        }
+        if (jsonDecode(text) case {'session': final String session}
+            when session == _session) {
+          file.deleteSync();
         }
       });
     } on FileSystemException {
       // Best effort.
+    } on FormatException {
+      // Not ours.
     }
   }
 }
