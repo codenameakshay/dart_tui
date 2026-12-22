@@ -2,8 +2,8 @@ import 'package:dart_tui/dart_tui.dart';
 import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
 
-Layout _pane(String char) =>
-    Layout(id: char, (w, h) => List.filled(h, char * w).join('\n'));
+CellLayout _pane(String char) =>
+    CellLayout(id: char, (w, h) => List.filled(h, char * w).join('\n'));
 
 String _draw(SplitPaneModel split, int width, int height) =>
     stripAnsi(split.layout(_pane('a'), _pane('b')).render(width, height));
@@ -166,7 +166,7 @@ void main() {
   test('nested splits each move their own divider', () {
     var outer = SplitPaneModel(id: 'outer', ratio: 0.5);
     var inner = SplitPaneModel(id: 'inner', stacked: true);
-    Layout screen() =>
+    CellLayout screen() =>
         outer.layout(_pane('a'), inner.layout(_pane('b'), _pane('c')));
     void send(Msg msg) {
       final rects = screen().rects(21, 7);
@@ -350,7 +350,7 @@ void main() {
 
     var outer = SplitPaneModel(id: 'outer', ratio: 0.5);
     var inner = SplitPaneModel(id: 'inner', stacked: true);
-    Layout screen() =>
+    CellLayout screen() =>
         outer.layout(_pane('a'), inner.layout(_pane('b'), _pane('c')));
     void send(Msg msg) {
       final rects = screen().rects(21, 7);
@@ -399,7 +399,7 @@ void main() {
 
   test('layout wraps panes along the split axis for non-default child sizes',
       () {
-    Layout fixedPane(String id, int cells) => Layout(
+    CellLayout fixedPane(String id, int cells) => CellLayout(
           id: id,
           size: LayoutSize.fixed(cells),
           (w, h) => List.filled(h, id * w).join('\n'),

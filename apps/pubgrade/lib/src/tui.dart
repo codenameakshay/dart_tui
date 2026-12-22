@@ -949,15 +949,15 @@ final class UpgraderModel extends Model {
     return _modal.over(View(
       altScreen: true,
       windowTitle: '$appName: ${project.name}',
-      content: Layout.column([
-        Layout(
+      content: CellLayout.column([
+        CellLayout(
           (w, h) => '${_title.render(appName)}  '
               '${_bold.render(project.name)}  $header',
           size: LayoutSize.fixed(_headerHeight),
         ),
         body,
-        Layout((w, h) => status, size: const LayoutSize.fixed(1)),
-        Layout((w, h) => _keys(keys, w), size: const LayoutSize.fixed(1)),
+        CellLayout((w, h) => status, size: const LayoutSize.fixed(1)),
+        CellLayout((w, h) => _keys(keys, w), size: const LayoutSize.fixed(1)),
       ]).render(_width, _height),
     ));
   }
@@ -978,14 +978,14 @@ final class UpgraderModel extends Model {
 
   String get _spin => _spinner.view().content;
 
-  static Layout _lines(List<String> lines) => Layout((w, h) => [
+  static CellLayout _lines(List<String> lines) => CellLayout((w, h) => [
         for (final line in lines) _wrap(line, w),
       ].join('\n'));
 
   static String _wrap(String text, int width) =>
       Style(width: width, wordWrap: true).render(text);
 
-  (String, Layout, String, List<(String, String)>) _loadingView() {
+  (String, CellLayout, String, List<(String, String)>) _loadingView() {
     // Show the project right away; pub needs a moment for the versions.
     final all = [
       for (final pubspec in project.pubspecs)
@@ -996,7 +996,7 @@ final class UpgraderModel extends Model {
     final slow = _loadClock.elapsed > const Duration(seconds: 8);
     return (
       '$_spin ${_dim.render('looking for newer versions')}',
-      Layout((w, h) => [
+      CellLayout((w, h) => [
             for (final (name, constraint) in all.take(h))
               _dim.render('      ${name.padRight(width)}  $constraint'),
           ].join('\n')),
@@ -1008,7 +1008,7 @@ final class UpgraderModel extends Model {
     );
   }
 
-  (String, Layout, String, List<(String, String)>) _loadFailedView() => (
+  (String, CellLayout, String, List<(String, String)>) _loadFailedView() => (
         _bad.render('could not read the versions'),
         _lines([
           ..._loadError!.message.split('\n'),
@@ -1019,7 +1019,7 @@ final class UpgraderModel extends Model {
         const [('r', 'try again'), ('q', 'quit')],
       );
 
-  (String, Layout, String, List<(String, String)>) _pickView() {
+  (String, CellLayout, String, List<(String, String)>) _pickView() {
     final candidates = _report.candidates;
     final breaking =
         candidates.where((c) => c.isBreaking(_versionOf(c))).length;
@@ -1028,13 +1028,13 @@ final class UpgraderModel extends Model {
           '${_dim.render('${count(candidates.length, 'upgrade')}, '
               '$breaking breaking')}',
       !_hasDetails
-          ? Layout(_list)
-          : Layout.row(gap: 1, [
-              Layout(_list,
+          ? CellLayout(_list)
+          : CellLayout.row(gap: 1, [
+              CellLayout(_list,
                   size: LayoutSize.fixed(math.min(_listWidth, _width - 36))),
-              Layout((w, h) => List.filled(h, _dim.render('│')).join('\n'),
+              CellLayout((w, h) => List.filled(h, _dim.render('│')).join('\n'),
                   size: const LayoutSize.fixed(1)),
-              Layout(_details),
+              CellLayout(_details),
             ]),
       _filtering
           ? '${_accent.render('/')} ${_filter.view().content}'
@@ -1171,7 +1171,7 @@ final class UpgraderModel extends Model {
     ].join('\n');
   }
 
-  (String, Layout, String, List<(String, String)>) _reviewView() {
+  (String, CellLayout, String, List<(String, String)>) _reviewView() {
     final plan = _plan!;
     final notes = [
       if (_fvmNotice case final notice?) _warn.render(notice),
@@ -1185,7 +1185,7 @@ final class UpgraderModel extends Model {
       'review ${count(plan.targets.length, 'upgrade')}',
       plan.diff.isEmpty
           ? _lines(['pubspec.yaml stays as it is.'])
-          : Layout((w, h) => _text.view().content),
+          : CellLayout((w, h) => _text.view().content),
       notes.isEmpty
           ? 'Enter writes this. If something fails, you can roll back.'
           : notes.join('  '),
@@ -1199,7 +1199,7 @@ final class UpgraderModel extends Model {
     );
   }
 
-  (String, Layout, String, List<(String, String)>) _changelogView() {
+  (String, CellLayout, String, List<(String, String)>) _changelogView() {
     final candidate = _reading[_readingIndex];
     final target = _versionOf(candidate);
     final changelog = _changelog;
@@ -1232,7 +1232,7 @@ final class UpgraderModel extends Model {
             changelog.notice!,
             if (link.isNotEmpty) ...['', 'Read about it online: $link'],
           ]),
-        _ => Layout((w, h) => _text.view().content),
+        _ => CellLayout((w, h) => _text.view().content),
       },
       _status.isNotEmpty
           ? _warn.render(_status)
@@ -1250,7 +1250,7 @@ final class UpgraderModel extends Model {
     );
   }
 
-  (String, Layout, String, List<(String, String)>) _applyView() {
+  (String, CellLayout, String, List<(String, String)>) _applyView() {
     final upgrade = _upgrade!;
     final rollingBack = _stage == _Stage.rollingBack;
     final steps = [
@@ -1267,10 +1267,10 @@ final class UpgraderModel extends Model {
       rollingBack
           ? 'rolling back'
           : 'upgrading ${count(upgrade.plan.targets.length, 'package')}',
-      Layout.column(gap: 1, [
-        Layout((w, h) => steps.join('\n'),
+      CellLayout.column(gap: 1, [
+        CellLayout((w, h) => steps.join('\n'),
             size: LayoutSize.fixed(steps.length)),
-        Layout((w, h) => _log
+        CellLayout((w, h) => _log
             .skip(math.max(0, _log.length - h))
             .map(_dim.render)
             .join('\n')),
@@ -1280,9 +1280,9 @@ final class UpgraderModel extends Model {
     );
   }
 
-  (String, Layout, String, List<(String, String)>) _failedView() => (
+  (String, CellLayout, String, List<(String, String)>) _failedView() => (
         _bad.render('failed: ${_upgrade!.step.label.toLowerCase()}'),
-        Layout((w, h) => _text.view().content),
+        CellLayout((w, h) => _text.view().content),
         'Roll back to put pubspec.yaml and pubspec.lock back as they were.',
         const [
           ('r', 'roll back'),

@@ -58,7 +58,7 @@ example/gmail/
 │   ├── source.dart            # GmailSource interface
 │   └── gws_source.dart        # shells to `gws gmail +triage` / `+read`
 └── app/
-    ├── model.dart             # AppModel (Elm-style update/view), screen Layout
+    ├── model.dart             # AppModel (Elm-style update/view), screen CellLayout
     ├── messages.dart          # MessagesLoaded / MessageBodyLoaded / LoadFailed
     └── views/
         ├── message_list.dart  # left pane renderer

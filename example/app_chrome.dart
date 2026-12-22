@@ -48,19 +48,19 @@ final class ReaderDemo extends Model implements KeyMap {
       ];
 
   // The whole screen. `view` draws it, and `update` asks it where things are.
-  Layout get layout => Layout.column([
+  CellLayout get layout => CellLayout.column([
         split.layout(
-          Layout(_chapterList),
-          Layout.row(id: 'pane', gap: 1, [
-            Layout(id: 'text', (w, h) => text.view().content),
-            Layout(
+          CellLayout(_chapterList),
+          CellLayout.row(id: 'pane', gap: 1, [
+            CellLayout(id: 'text', (w, h) => text.view().content),
+            CellLayout(
               id: 'scrollbar',
               size: const LayoutSize.fixed(1),
               (w, h) => scrollbar.follow(text).render(h),
             ),
           ]),
         ),
-        Layout(size: const LayoutSize.fixed(1), _statusBar),
+        CellLayout(size: const LayoutSize.fixed(1), _statusBar),
       ]);
 
   late final MouseZones screen = MouseZones(layout.render(width, height));

@@ -182,7 +182,7 @@ with a coloured border keeps its style: read **Changed** before you upgrade.
   ranked fuzzy search, groups, suggested commands on top, key hints and disabled
   commands. `PaletteCommand.forBinding` takes the key hint from the app's
   `KeyMap`. See `example/command_palette.dart`.
-- **`SplitPaneModel`** puts two panes in a `Layout` with a divider that moves
+- **`SplitPaneModel`** puts two panes in a `CellLayout` with a divider that moves
   with the keys or the mouse. Splits can be nested. See
   `example/app_chrome.dart`, which also uses the next three.
 - **`ScrollbarModel`** is a scrollbar for a viewport or any list, vertical or
@@ -254,7 +254,7 @@ No public signature changed, but these change what you see:
 ## 3.4.0 - 2026-12-22
 
 Watch a running app with `dart_tui devtools`, split the screen into rows and
-columns with `Layout`, and draw charts. On Windows, keys, prompts and resizing
+columns with `CellLayout`, and draw charts. On Windows, keys, prompts and resizing
 now work in a real console, and CI tests them there. Some symbols, such as ✓,
 are now measured as one cell: read **Changed** before you upgrade.
 
@@ -277,12 +277,12 @@ are now measured as one cell: read **Changed** before you upgrade.
   Whoever has the address can run code in the app, so only you can open the
   file, on macOS, Linux and Windows. On a drive without file permissions, such
   as FAT, it is not written: give `dart_tui devtools` the address yourself.
-- **Rows and columns.** `Layout.row` and `Layout.column` split the screen
+- **Rows and columns.** `CellLayout.row` and `CellLayout.column` split the screen
   between children with fixed, percent and weighted fill sizes, `min`, `max`
   and gaps. They can be nested. Each child is built with its exact width and
   height, and the result is exactly the size you ask for when width and height
   are above 0. Long lines are clipped without cutting an escape sequence or a
-  wide character, and a style never runs into the next pane. `Layout.rects`
+  wide character, and a style never runs into the next pane. `CellLayout.rects`
   returns where each part is, for mouse clicks. `splitCells` is the arithmetic
   alone. See `example/layout.dart`.
 - **Charts: `SparklineModel`, `BarChartModel` and `LineChartModel`.** Display

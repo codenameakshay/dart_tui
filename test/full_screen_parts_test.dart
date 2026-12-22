@@ -172,15 +172,15 @@ A **bold** word, `code` and [a link](https://example.com).
       );
 
   /// The page without the modal.
-  String get page => Layout.column([
-        Layout(
+  String get page => CellLayout.column([
+        CellLayout(
             size: const LayoutSize.fixed(4),
             (w, h) => theme
                 .pane(focused: true)
                 .withWidth(max(0, w - 2))
                 .withHeight(max(0, h - 2))
                 .render(picture.view().content)),
-        Layout((w, h) => ViewportModel(
+        CellLayout((w, h) => ViewportModel(
               content: renderMarkdown(_page, width: w, hyperlinks: true),
               width: max(1, w),
               height: max(1, h),
@@ -247,7 +247,7 @@ void main() {
         expect(rows.map(getWidth), everyElement(lessThanOrEqualTo(width)),
             reason: reason);
         expect(rows.where(_leaks), isEmpty, reason: reason);
-        // Each row alone, because that is how Layout and Canvas place it.
+        // Each row alone, because that is how CellLayout and Canvas place it.
         expect(_visible(rows.expand((row) => _draw(row).single)), wanted,
             reason: reason);
 
@@ -291,9 +291,9 @@ void main() {
       Style.defaultProfile = profile;
       final text =
           ViewportModel(content: _randomText(3).styled, wordWrap: true);
-      final screen = Layout.column([
+      final screen = CellLayout.column([
         SplitPaneModel(ratio: 0.4).layout(
-          Layout((w, h) => [
+          CellLayout((w, h) => [
                 for (var i = 0; i < h; i++)
                   markZone(
                       'row:$i',
@@ -301,8 +301,8 @@ void main() {
                           .withWidth(w)
                           .render('item $i 日本')),
               ].join('\n')),
-          Layout.row([
-            Layout((w, h) => Style(
+          CellLayout.row([
+            CellLayout((w, h) => Style(
                   border: Border.rounded,
                   borderForeground: const RgbColor(90, 90, 200),
                   isBold: true,
@@ -310,13 +310,13 @@ void main() {
                   height: max(0, h - 2),
                 ).render(
                     text.resize(max(1, w - 2), max(1, h - 2)).view().content)),
-            Layout(
+            CellLayout(
               size: const LayoutSize.fixed(1),
               (w, h) => ScrollbarModel().follow(text.resize(20, h)).render(h),
             ),
           ]),
         ),
-        Layout(
+        CellLayout(
           size: const LayoutSize.fixed(1),
           (w, h) =>
               StatusBarModel(left: markZone('menu', '[Menu]'), right: '12:4')

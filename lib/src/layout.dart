@@ -4,7 +4,7 @@ import 'ansi_state.dart';
 import 'bubbles/style.dart' show getWidth;
 import 'msg.dart' show Mouse;
 
-/// How many cells one child of a [Layout.row] or [Layout.column] gets along
+/// How many cells one child of a [CellLayout.row] or [CellLayout.column] gets along
 /// that row or column. See [splitCells] for the exact rules.
 ///
 /// Bounds are in cells. When [min] is above [max], [min] wins. Negative
@@ -55,7 +55,7 @@ enum _Kind { fixed, percent, fill }
 /// Splits [total] cells between [sizes], in order, with [gap] empty cells
 /// between neighbours, and returns where each child starts and its size.
 ///
-/// This is the arithmetic behind [Layout], for code that only needs numbers:
+/// This is the arithmetic behind [CellLayout], for code that only needs numbers:
 ///
 /// ```dart
 /// final [label, input] = splitCells(width, const [
@@ -236,11 +236,11 @@ final class CellRect {
 /// is (for mouse clicks, or to size a viewport in `update`):
 ///
 /// ```dart
-/// Layout get screen => Layout.column([
-///       Layout((w, h) => header(w), size: const LayoutSize.fixed(1)),
-///       Layout.row(gap: 1, [
-///         Layout(id: 'list', size: const LayoutSize.percent(30, min: 20), list),
-///         Layout(id: 'detail', detail),
+/// CellLayout get screen => CellLayout.column([
+///       CellLayout((w, h) => header(w), size: const LayoutSize.fixed(1)),
+///       CellLayout.row(gap: 1, [
+///         CellLayout(id: 'list', size: const LayoutSize.percent(30, min: 20), list),
+///         CellLayout(id: 'detail', detail),
 ///       ]),
 ///     ]);
 ///
@@ -261,13 +261,13 @@ final class CellRect {
 ///
 /// A layout only makes strings: it adds no colours, so `NO_COLOR` needs no
 /// care, and it works the same in plain mode, at the size you pass.
-final class Layout {
+final class CellLayout {
   /// One child, drawn by [build] with its exact width and height in cells.
   ///
   /// [size] (default: [LayoutSize.fill]) is its size along the row or column
   /// it is in; across it, a child always gets the full size. [id] is its key
   /// in [rects].
-  const Layout(
+  const CellLayout(
     String Function(int width, int height) build, {
     this.size = const LayoutSize.fill(),
     this.id,
@@ -278,8 +278,8 @@ final class Layout {
 
   /// Children side by side, with [gap] empty columns between them (default 0).
   /// Their [size]s are widths; each child gets the full height.
-  const Layout.row(
-    List<Layout> children, {
+  const CellLayout.row(
+    List<CellLayout> children, {
     int gap = 0,
     this.size = const LayoutSize.fill(),
     this.id,
@@ -290,8 +290,8 @@ final class Layout {
 
   /// Children stacked from top to bottom, with [gap] empty rows between them
   /// (default 0). Their [size]s are heights; each child gets the full width.
-  const Layout.column(
-    List<Layout> children, {
+  const CellLayout.column(
+    List<CellLayout> children, {
     int gap = 0,
     this.size = const LayoutSize.fill(),
     this.id,
@@ -307,7 +307,7 @@ final class Layout {
   final Object? id;
 
   final String Function(int width, int height)? _build;
-  final List<Layout> _children;
+  final List<CellLayout> _children;
   final int _gap;
   final bool _isRow;
 
@@ -334,7 +334,8 @@ final class Layout {
   void _collect(CellRect rect, Map<Object, CellRect> found) {
     if (id case final id?) {
       if (found.containsKey(id)) {
-        throw ArgumentError.value(id, 'id', 'used by two parts of a Layout');
+        throw ArgumentError.value(
+            id, 'id', 'used by two parts of a CellLayout');
       }
       found[id] = rect;
     }
