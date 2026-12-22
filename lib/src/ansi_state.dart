@@ -38,9 +38,7 @@ List<AnsiToken> tokenizeAnsi(String input) {
     final end = _escapeSequenceEnd(input, index);
     if (end != null && end > index) {
       final value = input.substring(index, end);
-      // ESC O alone is the start of a sequence. It takes no cells, but it is
-      // not a control that can be copied: it would swallow what comes next.
-      tokens.add(AnsiToken(value, 0, isControl: value != '\x1bO'));
+      tokens.add(AnsiToken(value, 0, isControl: !_isUnfinished(value)));
       index = end;
       continue;
     }
@@ -163,6 +161,14 @@ bool _isSgr(String sequence) {
   return first < 0x3c || first > 0x3f;
 }
 
+/// Whether [sequence] is only the start of an ESC O or character set sequence.
+/// It takes no cells, but it is not a control that can be copied: it would
+/// swallow what comes next.
+bool _isUnfinished(String sequence) {
+  final last = sequence.codeUnitAt(sequence.length - 1);
+  return (last >= 0x20 && last <= 0x2f) || sequence == '\x1bO';
+}
+
 String? _oscPayload(String sequence) {
   if (!sequence.startsWith('\x1b]')) return null;
   if (sequence.endsWith('\x07')) {
@@ -178,7 +184,8 @@ String? _oscPayload(String sequence) {
 /// the sequence does, or [start] when a character that cannot be part of it
 /// (a control character, another ESC, or non-ASCII text) breaks it off.
 ///
-/// ESC O without its last character ends after the O.
+/// ESC O and character set sequences such as ESC ( B end before a missing last
+/// character.
 int? _escapeSequenceEnd(String input, int start) {
   if (start + 1 >= input.length) return null;
   final introducer = input.codeUnitAt(start + 1);
@@ -207,5 +214,14 @@ int? _escapeSequenceEnd(String input, int start) {
     final code = input.codeUnitAt(start + 2);
     return code < 0x20 || code > 0x7e ? start + 2 : start + 3;
   }
-  return start + 2;
+  // Intermediate characters, as in ESC ( B, come before the last one.
+  var index = start + 1;
+  while (index < input.length &&
+      input.codeUnitAt(index) >= 0x20 &&
+      input.codeUnitAt(index) <= 0x2f) {
+    index++;
+  }
+  if (index >= input.length) return index;
+  final last = input.codeUnitAt(index);
+  return last < 0x20 || last > 0x7e ? index : index + 1;
 }

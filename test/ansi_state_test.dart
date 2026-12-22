@@ -125,6 +125,14 @@ void main() {
       });
     }
 
+    test('character set sequences are whole controls', () {
+      expect(tokens('\x1b(Bb'), [('\x1b(B', 0, true), ('b', 1, false)]);
+      expect(stripAnsi('a\x1b(B\x1b[mb'), 'ab');
+      expect(tokens('a\x1b('), [('a', 1, false), ('\x1b(', 0, false)]);
+      expect(tokens('\x1b(🙂'), [('\x1b(', 0, false), ('🙂', 2, false)]);
+      expect(stripAnsi('a\x1b(\x1b[31mb'), 'ab');
+    });
+
     test('stripping never joins a broken escape to later text', () {
       // Keeping the first ESC here would leave ESC c, a full terminal reset.
       expect(stripAnsi('\x1b\x1b[31mc'), 'c');

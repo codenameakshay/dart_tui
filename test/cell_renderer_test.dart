@@ -392,4 +392,24 @@ void main() {
       expect(buf.toString(), isNot(contains(';1H')));
     });
   });
+
+  test('CellRenderer draws the text around escapes as wide as it is measured',
+      () {
+    for (final (content, drawn) in [
+      ('a\x1b🙂b', 'a🙂b'),
+      ('a\x1bOPb', 'ab'),
+      ('a\x1b(Bb', 'ab'),
+      ('a\x1b\x1b[31mb', 'a\x1b[31mb\x1b[0m'),
+      ('a\x1bO', 'a'),
+    ]) {
+      final buf = StringBuffer();
+      CellRenderer(
+        output: CaptureSink(buf),
+        defaultAltScreen: true,
+        defaultHideCursor: false,
+      ).render(newView(content));
+      expect(buf.toString(), endsWith('\x1b[1;1H$drawn'), reason: content);
+      expect(getWidth(content), getWidth(drawn));
+    }
+  });
 }

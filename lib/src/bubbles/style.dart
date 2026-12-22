@@ -537,9 +537,11 @@ final class Style {
       // Word wrap closes every line it returns.
       final isWrapped = !identical(wrapped, lines);
       final padded = _applyPadding(wrapped);
-      final constrained = _applyConstraints(padded, isWrapped);
+      final sized = _applyWidth(padded, isWrapped);
+      final constrained = _applyHeight(sized);
       final closed = isWrapped ? constrained : _closeLinesInFrame(constrained);
-      final withBorder = _applyBorder(closed);
+      final withBorder =
+          _applyBorder(closed, closed.isEmpty ? _widestLine(sized) : 0);
       final withMargin = _applyMargin(withBorder);
       final joined = withMargin.join('\n');
       // Closed lines stay closed, unless the title or a border character opens
@@ -602,7 +604,12 @@ final class Style {
     return out;
   }
 
-  List<String> _applyConstraints(List<String> lines, bool isWrapped) {
+  static int _widestLine(List<String> lines) => lines.fold<int>(0, (m, line) {
+        final w = _visibleWidth(line);
+        return w > m ? w : m;
+      });
+
+  List<String> _applyWidth(List<String> lines, bool isWrapped) {
     var result = lines;
 
     // Width constraint
@@ -638,7 +645,11 @@ final class Style {
       }).toList();
     }
 
-    // Height constraint
+    return result;
+  }
+
+  List<String> _applyHeight(List<String> lines) {
+    var result = lines;
     var targetHeight = height ?? maxHeight;
     if (targetHeight != null) {
       if (targetHeight < 0) targetHeight = 0;
@@ -774,15 +785,11 @@ final class Style {
     }
   }
 
-  List<String> _applyBorder(List<String> lines) {
+  /// Draws the border around [lines]. Without any, as with a height of 0, its
+  /// edges are [emptyWidth] wide.
+  List<String> _applyBorder(List<String> lines, int emptyWidth) {
     if (!border.enabled) return lines;
-    final maxW = lines.fold<int>(
-      0,
-      (m, line) {
-        final w = _visibleWidth(line);
-        return w > m ? w : m;
-      },
-    );
+    final maxW = lines.isEmpty ? emptyWidth : _widestLine(lines);
     final horizontal = border.horizontal * maxW;
 
     // Build top edge with optional title
@@ -952,20 +959,28 @@ final class Style {
         : '${underlineSgr.isEmpty ? '' : '\x1b[59m'}$_sgrReset';
     final close = '$sgrClose${linkOpen.isEmpty ? '' : linkClose}';
     final reOpen = '$linkOpen$sgrOpen';
-    final balancedValue = value.replaceAll('\n', '$close\n$reOpen');
+    final lineBreak = '$close\n$reOpen';
 
-    // When underlineSpaces is false and underline is set, wrap each word
-    // individually.
-    if (effectiveUnderline != UnderlineStyle.none && !underlineSpaces) {
-      final result = balancedValue.replaceAll(' ', '$close $reOpen');
-      return '$reOpen$result$close';
-    }
-    if ((isStrikethrough ?? false) && !strikethroughSpaces) {
-      final result = balancedValue.replaceAll(' ', '$close $reOpen');
-      return '$reOpen$result$close';
+    if ((effectiveUnderline != UnderlineStyle.none && !underlineSpaces) ||
+        ((isStrikethrough ?? false) && !strikethroughSpaces)) {
+      // Wrap each word individually. The styles inside [value] go on after the
+      // space, and spaces inside its escape sequences are not text.
+      final inner = AnsiStateTracker();
+      final out = StringBuffer(reOpen);
+      for (final token in tokenizeAnsi(value)) {
+        if (token.isControl) {
+          inner.accept(token.value);
+          out.write(token.value);
+        } else if (token.isSpace) {
+          out.write('$close $reOpen${inner.sgrOpenSequence}');
+        } else {
+          out.write(token.value.replaceAll('\n', lineBreak));
+        }
+      }
+      return '$out$close';
     }
 
-    return '$reOpen$balancedValue$close';
+    return '$reOpen${value.replaceAll('\n', lineBreak)}$close';
   }
 
   /// Resolve a color, considering [CompleteColor], adaptive colors, and profile.
@@ -1093,21 +1108,24 @@ List<String> _wordWrapLine(String line, int maxWidth) {
     current.add(token);
     currentWidth += token.width;
     if (token.isSpace) lastSpace = current.length - 1;
-    if (currentWidth <= maxWidth || token.isControl) continue;
+    if (token.isControl) continue;
 
-    if (lastSpace case final breakAt?) {
-      emit(current.sublist(0, breakAt));
-      current = current.sublist(breakAt + 1);
-    } else {
-      final overflow = current.removeLast();
-      if (current.any((item) => item.width > 0)) {
+    // The rest after a break at a space can still be too wide.
+    while (currentWidth > maxWidth) {
+      if (lastSpace case final breakAt?) {
+        emit(current.sublist(0, breakAt));
+        current = current.sublist(breakAt + 1);
+      } else {
+        final overflow = current.removeLast();
+        if (!current.any((item) => item.width > 0)) {
+          current.add(overflow); // Too wide for any line.
+          break;
+        }
         emit(current);
         current = [overflow];
-      } else {
-        current.add(overflow);
       }
+      recalculate();
     }
-    recalculate();
   }
 
   if (result.isNotEmpty && current.every((token) => token.isControl)) {

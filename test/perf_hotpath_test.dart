@@ -1,3 +1,5 @@
+import 'dart:math' show min;
+
 import 'package:dart_tui/dart_tui.dart';
 import 'package:dart_tui/src/renderer.dart';
 import 'package:test/test.dart';
@@ -123,25 +125,37 @@ void main() {
 
 void rendererTests() {
   group('CellRenderer identical-frame guard (Task 3)', () {
-    test('large rows are parsed within a linear rendering budget', () {
-      final buf = StringBuffer();
-      final renderer = CellRenderer(
-        output: CaptureSink(buf),
-        defaultAltScreen: false,
-        defaultHideCursor: false,
-      );
-      final row = 'x' * 200000;
-      final stopwatch = Stopwatch()..start();
+    test('one long row takes about as long as the same text in short rows', () {
+      int render(String row, int times) {
+        final stopwatch = Stopwatch()..start();
+        for (var i = 0; i < times; i++) {
+          CellRenderer(
+            output: CaptureSink(StringBuffer()),
+            defaultAltScreen: false,
+            defaultHideCursor: false,
+          ).render(View(content: row));
+        }
+        return stopwatch.elapsedMicroseconds;
+      }
 
-      renderer.render(View(content: row));
-
-      stopwatch.stop();
+      // Both sides do the same amount of work, in turns, and only their fastest
+      // runs count, so a busy machine slows both alike.
+      const rows = 40;
+      final short = 'x' * 1000;
+      final long = short * rows;
+      render(short, rows); // Warm up.
+      final times = [
+        for (var i = 0; i < 3; i++) (render(short, rows), render(long, 1)),
+      ];
+      final shortest = times.map((time) => time.$1).reduce(min);
+      final longest = times.map((time) => time.$2).reduce(min);
       expect(
-        stopwatch.elapsed,
-        lessThan(const Duration(milliseconds: 500)),
-        reason: 'a row must not rescan every remaining suffix',
+        longest / shortest,
+        lessThan(15),
+        reason: 'about 1 is expected; a row that rescans every remaining '
+            'suffix takes about 40 times as long',
       );
-    }, timeout: const Timeout(Duration(seconds: 5)));
+    });
 
     test('second identical render emits no new output', () {
       final buf = StringBuffer();

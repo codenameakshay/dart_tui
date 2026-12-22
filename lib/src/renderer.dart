@@ -1,7 +1,5 @@
 import 'dart:io';
 
-import 'package:characters/characters.dart';
-
 import 'ansi_state.dart';
 import 'bubbles/style.dart' show getWidth, truncate;
 import 'grapheme_width.dart';
@@ -853,28 +851,18 @@ final class CellRenderer implements TeaRenderer {
     for (final line in lines) {
       final cells = <_Cell>[];
       final state = AnsiStateTracker();
-      var i = 0;
-      final raw = line; // raw string with ANSI codes
-      while (i < raw.length) {
-        if (raw[i] == '\x1b') {
-          // Consume the escape sequence
-          final seq = _consumeEscape(raw, i);
-          state.accept(seq.raw);
-          i += seq.length;
-        } else {
-          final nextEscape = raw.indexOf('\x1b', i);
-          final plainEnd = nextEscape < 0 ? raw.length : nextEscape;
-          final plainText = raw.substring(i, plainEnd);
-          final attrs = state.sgrOpenSequence;
-          final hyperlink = state.hyperlinkOpenSequence;
-          for (final cluster in plainText.characters) {
-            cells.add(_Cell(cluster, attrs, hyperlink));
-            final width = graphemeWidth(cluster);
-            for (var column = 1; column < width; column++) {
-              cells.add(_Cell.continuation(attrs, hyperlink));
-            }
-          }
-          i = plainEnd;
+      for (final token in tokenizeAnsi(line)) {
+        if (token.isControl) {
+          state.accept(token.value);
+          continue;
+        }
+        // A broken escape sequence.
+        if (token.value.startsWith('\x1b')) continue;
+        final attrs = state.sgrOpenSequence;
+        final hyperlink = state.hyperlinkOpenSequence;
+        cells.add(_Cell(token.value, attrs, hyperlink));
+        for (var column = 1; column < token.width; column++) {
+          cells.add(_Cell.continuation(attrs, hyperlink));
         }
       }
       grid.add(cells);
@@ -966,53 +954,4 @@ List<_Cell> _truncateCells(List<_Cell> row, int columns) {
     end--;
   }
   return row.sublist(0, end);
-}
-
-// ── Escape sequence parser helper ─────────────────────────────────────────────
-
-final class _EscSeq {
-  const _EscSeq({required this.raw, required this.length});
-  final String raw;
-  final int length;
-}
-
-/// Consume one escape sequence starting at [start] in [s].
-/// Returns the raw sequence and its length.
-_EscSeq _consumeEscape(String s, int start) {
-  // Expect s[start] == '\x1b'
-  if (start + 1 >= s.length) {
-    return const _EscSeq(raw: '\x1b', length: 1);
-  }
-
-  final next = s[start + 1];
-  if (next == '[') {
-    // CSI sequence: \x1b[ ... final_byte (@ through ~, i.e. 0x40-0x7E)
-    var i = start + 2;
-    while (i < s.length && (s.codeUnitAt(i) < 0x40 || s.codeUnitAt(i) > 0x7E)) {
-      i++;
-    }
-    if (i < s.length) i++; // include the final byte
-    final raw = s.substring(start, i);
-    return _EscSeq(raw: raw, length: i - start);
-  } else if (next == ']' || next == 'P') {
-    // OSC strings end with BEL or ST; DCS strings end with ST. Consume the
-    // complete two-byte ST so its trailing backslash cannot become content.
-    final isOsc = next == ']';
-    var i = start + 2;
-    while (i < s.length) {
-      if (isOsc && s[i] == '\x07') {
-        i++;
-        break;
-      }
-      if (s[i] == '\x1b' && i + 1 < s.length && s[i + 1] == '\\') {
-        i += 2;
-        break;
-      }
-      i++;
-    }
-    return _EscSeq(raw: s.substring(start, i), length: i - start);
-  } else {
-    // Single-char escape (e.g. \x1b7, \x1b8)
-    return _EscSeq(raw: s.substring(start, start + 2), length: 2);
-  }
 }

@@ -333,10 +333,16 @@ void main() {
       }
     }
 
-    test('a bordered child in a one-row pane renders', () {
+    test('a bordered child in a one-row pane keeps its width', () {
       const h = 1;
-      expect(const Style(border: Border.normal, height: h - 2).render('text'),
-          '++\n++');
+      const style = Style(border: Border.normal, height: h - 2);
+      expect(style.render('text'), '+----+\n+----+');
+      expect(style.withWidth(6).render('text'), '+------+\n+------+');
+      expect(style.withWidth(6).withBorderTitle('T').render(''),
+          '+T-----+\n+------+');
+      expect(const Style(border: Border.normal, maxHeight: 0).render('ab'),
+          '+--+\n+--+');
+      expect(style.withBorder(Border.none).render('text'), '');
     });
 
     test('one negative side does not make the blank rows narrower', () {

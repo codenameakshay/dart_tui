@@ -250,4 +250,38 @@ void main() {
       expect(out, equals('x'));
     });
   });
+
+  group('styles that skip spaces', () {
+    const close = '\x1b[0m';
+    for (final (name, style, open) in [
+      (
+        'underlineSpaces',
+        const Style(isUnderline: true, underlineSpaces: false),
+        '\x1b[4m'
+      ),
+      (
+        'strikethroughSpaces',
+        const Style(isStrikethrough: true, strikethroughSpaces: false),
+        '\x1b[9m'
+      ),
+    ]) {
+      test('$name keeps inner colours after a space', () {
+        expect(
+          style.render('\x1b[31ma b$close c'),
+          '$open\x1b[31ma$close $open\x1b[31mb$close$close ${open}c$close',
+        );
+      });
+
+      test('$name does not break hyperlinks that contain a space', () {
+        const link = '\x1b]8;;https://a.b/c d\x1b\\';
+        final outer = style.withHyperlink('https://a.b/c d').render('a b\nc');
+        expect(stripAnsi(outer), 'a b\nc  ');
+        final rest =
+            outer.replaceAll(link, '').replaceAll('\x1b]8;;\x1b\\', '');
+        expect(rest, isNot(contains(']8;')));
+        final inner = style.render('${link}x\x1b]8;;\x1b\\');
+        expect(inner, contains('${link}x'));
+      });
+    }
+  });
 }
