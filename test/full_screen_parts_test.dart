@@ -405,6 +405,9 @@ void main() {
         alt: 'Orange',
         protocol: protocol,
       );
+      final isKitty = protocol == ImageProtocol.kitty;
+      expect(picture.init(), isKitty ? isNotNull : isNull);
+      expect(picture.dispose(), isKitty ? isNotNull : isNull);
       Model app = _TripApp(picture: picture);
       _TripApp trip() => app as _TripApp;
       void send(Msg msg) => app = app.update(msg).$1;
@@ -415,7 +418,7 @@ void main() {
         send(keyPressFor(digit));
       }
       final themes = <String>{};
-      final looks = <String>{};
+      final looks = <String, String>{};
       var compared = 0;
       for (var i = 0; i < Theme.builtIn.length; i++) {
         themes.add(trip().theme.name);
@@ -437,7 +440,18 @@ void main() {
             compared++;
           }
           if (width == 80) {
-            looks.add(view.content);
+            looks[trip().theme.name] = view.content;
+            // Theme.paint colours every theme but auto, which stays bare.
+            final painted = trip().theme != Theme.auto;
+            expect(view.backgroundColor, painted ? isNotNull : isNull,
+                reason: reason);
+            expect(view.foregroundColor, painted ? isNotNull : isNull,
+                reason: reason);
+            // The picture is drawn, not its alt text or nothing.
+            expect(stripAnsi(trip().page), isNot(contains('Orange')),
+                reason: reason);
+            expect(trip().page, contains(isKitty ? '\u{10eeee}' : '▀'),
+                reason: reason);
             final text = stripAnsi(view.content);
             expect(text, contains('2027-03-14'), reason: reason);
             // The table is behind the modal or next to it, and its lines are
@@ -460,7 +474,8 @@ void main() {
       }
       expect(themes, hasLength(Theme.builtIn.length));
       // On a dark terminal, auto has the colours of catppuccin.
-      expect(looks, hasLength(Theme.builtIn.length - 1));
+      expect(looks['auto'], looks['catppuccin']);
+      expect(looks.values.toSet(), hasLength(Theme.builtIn.length - 1));
       expect(compared, greaterThan(50));
     });
   }
@@ -484,10 +499,11 @@ void main() {
     await t.type('20270301');
     await t.press('enter');
     await t.waitFor((screen) => screen.contains('Too early.'));
+    expect(t.screen, contains('Return'));
     await t.press('ctrl+t');
     await t.resize(1, 1);
     await t.resize(80, 24);
-    await t.waitFor((screen) => screen.contains('Too early.'));
+    expect(t.screen, contains('Too early.'));
     for (var day = 1; day < 21; day++) {
       await t.press('up');
     }
