@@ -39,18 +39,28 @@ final class Upgrade {
   /// Called for each line of output.
   final void Function(String line)? onLine;
 
-  late final _cancel =
-      Cancel(onStart: (pid) => _backup?.toolStarted(pid, _arguments.join(' ')));
+  late final _cancel = Cancel(
+    onStart: (pid) => _backup?.toolStarted(
+      pid,
+      _arguments.join(' '),
+      tool: _toolName,
+    ),
+  );
+  String? _toolName;
   List<String> _arguments = const [];
   ProjectLock? _lock;
   Backup? _backup;
   Future<ApplyStatus>? _running;
+  Future<void>? _rollingBack;
 
   /// The step that is running, or the one that failed.
   ApplyStep step = ApplyStep.write;
 
   /// What the failed step printed, or the reason it could not run.
   List<String> output = const [];
+
+  /// The exit code for an error that happened before the upgrade could finish.
+  int? errorCode;
 
   /// Whether files may have changed and neither [keep] nor [rollBack] has
   /// ended the upgrade yet.
@@ -98,8 +108,10 @@ final class Upgrade {
       }
       return _cancel.requested ? ApplyStatus.cancelled : ApplyStatus.success;
     } on AppError catch (e) {
+      errorCode = e.exitCode;
       output = [e.message];
     } on FileSystemException catch (e) {
+      errorCode = ExitCode.io;
       output = ['$e'];
     }
     return _stopped;
@@ -114,6 +126,7 @@ final class Upgrade {
   }
 
   Future<bool> _tool(String tool, List<String> arguments, String cwd) async {
+    _toolName = p.basenameWithoutExtension(tool);
     _arguments = arguments;
     final result = await _run(tool, arguments,
         workingDirectory: cwd, onLine: onLine, cancel: _cancel);
@@ -124,22 +137,28 @@ final class Upgrade {
   void _write() {
     final project = plan.project;
     _lock = ProjectLock.acquire(project.root);
-    if (Backup.find(project.root) != null) {
-      throw AppError(ExitCode.busy, unfinishedMessage);
-    }
-    for (final pubspec in plan.newTexts.keys) {
-      final PubspecFile now;
-      try {
-        now = PubspecFile.read(pubspec.path);
-      } on AppError {
-        throw _changedOnDisk(pubspec);
+    try {
+      if (Backup.find(project.root) != null) {
+        throw AppError(ExitCode.busy, unfinishedMessage);
       }
-      if (now.text != pubspec.text ||
-          now.bytes.length != pubspec.bytes.length) {
-        throw _changedOnDisk(pubspec);
+      for (final pubspec in project.pubspecs) {
+        final PubspecFile now;
+        try {
+          now = PubspecFile.read(pubspec.path);
+        } on AppError catch (e) {
+          if (e.exitCode == ExitCode.io) rethrow;
+          throw _changedOnDisk(pubspec);
+        }
+        if (now.text != pubspec.text ||
+            now.bytes.length != pubspec.bytes.length) {
+          throw _changedOnDisk(pubspec);
+        }
       }
+      _backup = Backup.create(project.root, filesToBackUp(project));
+    } catch (_) {
+      if (_backup == null) _close();
+      rethrow;
     }
-    _backup = Backup.create(project.root, filesToBackUp(project));
     for (final MapEntry(key: pubspec, value: text) in plan.newTexts.entries) {
       File(pubspec.path).writeAsBytesSync(pubspec.encode(text), flush: true);
     }
@@ -152,17 +171,28 @@ final class Upgrade {
 
   /// Ends the upgrade and keeps the changes.
   void keep() {
-    _backup?.discard();
-    _close();
+    try {
+      _backup?.discard();
+    } finally {
+      _close();
+    }
   }
 
   /// Stops whatever still runs, then puts every file back as it was. Throws
   /// when that fails; the backup then stays.
-  Future<void> rollBack() async {
+  Future<void> rollBack() => _rollingBack ??= _doRollBack();
+
+  Future<void> _doRollBack() async {
     _cancel.request();
     await _running;
-    _backup?.restore();
-    _close();
+    try {
+      _backup?.restore();
+      _backup = null;
+    } finally {
+      _lock?.release();
+      _lock = null;
+      _rollingBack = null;
+    }
   }
 
   void _close() {
@@ -179,7 +209,11 @@ const unfinishedMessage = 'An earlier upgrade did not finish. '
 /// The pubspecs of [project] with uncommitted changes, relative to its root.
 /// Empty outside a git repository. Only reads: `--no-optional-locks` keeps
 /// git from refreshing its index.
-Future<List<String>> uncommittedPubspecs(Project project, RunTool run) async {
+Future<List<String>> uncommittedPubspecs(
+  Project project,
+  RunTool run, {
+  Cancel? cancel,
+}) async {
   try {
     final result = await run(
       'git',
@@ -191,6 +225,7 @@ Future<List<String>> uncommittedPubspecs(Project project, RunTool run) async {
         for (final pubspec in project.pubspecs) project.shown(pubspec.path),
       ],
       workingDirectory: project.root,
+      cancel: cancel,
     );
     if (result.exitCode != 0) return const [];
     return [

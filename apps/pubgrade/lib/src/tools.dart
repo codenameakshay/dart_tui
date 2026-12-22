@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:io' as io show pid;
 
 import 'package:dart_tui/dart_tui.dart' show stripAnsi;
 import 'package:path/path.dart' as p;
@@ -43,6 +44,18 @@ typedef RunTool = Future<ToolResult> Function(
   Cancel? cancel,
 });
 
+/// Whether [executable] needs a shell on Windows. `dart` and `flutter` on PATH
+/// or an FVM `flutter.bat` are batch files, which `CreateProcess` cannot run
+/// directly without `cmd.exe`.
+bool needsWindowsShell(String executable, {bool? isWindows}) {
+  final windows = isWindows ?? Platform.isWindows;
+  if (!windows) return false;
+  final context = p.windows;
+  return !context.isAbsolute(executable) ||
+      const {'.bat', '.cmd'}
+          .contains(context.extension(executable).toLowerCase());
+}
+
 /// The real [RunTool]. When [cancel] is requested it stops the program and
 /// everything the program started, and returns only when they are all gone, so
 /// nothing can write to the project afterwards.
@@ -55,14 +68,16 @@ Future<ToolResult> runTool(
   void Function(String line)? onLine,
   Cancel? cancel,
 }) async {
+  if (cancel?.requested ?? false) {
+    return ToolResult(ExitCode.cancelled, '', const []);
+  }
   final Process process;
   try {
     process = await Process.start(
       executable,
       arguments,
       workingDirectory: workingDirectory,
-      // dart and flutter can be .bat files on Windows, which need a shell.
-      runInShell: Platform.isWindows && !p.isAbsolute(executable),
+      runInShell: needsWindowsShell(executable),
     );
   } on ProcessException {
     throw AppError(
@@ -70,55 +85,121 @@ Future<ToolResult> runTool(
         'Cannot run "$executable". '
         'Check that it is installed and in your PATH.');
   }
-  cancel?.onStart?.call(process.pid);
+  if (cancel?.requested ?? false) {
+    await killTree(process.pid);
+    await process.exitCode;
+    return ToolResult(ExitCode.cancelled, '', const []);
+  }
+  try {
+    cancel?.onStart?.call(process.pid);
+  } catch (_) {
+    await killTree(process.pid);
+    await process.exitCode;
+    rethrow;
+  }
   // The child never reads the terminal.
   unawaited(process.stdin.close().catchError((Object _) {}));
 
   final stdout = StringBuffer();
   final lines = <String>[];
-  Future<void> read(Stream<List<int>> stream, {bool keep = false}) => stream
-          .transform(const Utf8Decoder(allowMalformed: true))
-          .transform(const LineSplitter())
-          .forEach((raw) {
+  var closed = false;
+  final subs = <StreamSubscription<String>>[];
+  Future<void> read(Stream<List<int>> stream, {bool keep = false}) {
+    final done = Completer<void>();
+    final sub = stream
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .transform(const LineSplitter())
+        .listen(
+      (raw) {
+        if (closed) return;
         if (keep) stdout.writeln(raw);
         final line = stripAnsi(raw);
         lines.add(line);
         if (lines.length > ToolResult.maxLines) lines.removeAt(0);
         onLine?.call(line);
-      });
+      },
+      onError: (Object _) {
+        if (!done.isCompleted) done.complete();
+      },
+      onDone: () {
+        if (!done.isCompleted) done.complete();
+      },
+      cancelOnError: true,
+    );
+    subs.add(sub);
+    return done.future;
+  }
+
   final output =
       Future.wait([read(process.stdout, keep: true), read(process.stderr)]);
 
+  var exited = false;
   Future<void>? killed;
-  unawaited(cancel?.future.then((_) => killed = killTree(process.pid)));
+  unawaited(cancel?.future.then((_) {
+    if (!exited) killed ??= killTree(process.pid);
+  }));
   var code = await process.exitCode;
   if (cancel?.requested ?? false) {
+    killed ??= killTree(process.pid);
     await killed;
     code = ExitCode.cancelled;
+  } else {
+    exited = true;
   }
   // A background process the tool left behind can keep its pipes open.
   await output.timeout(const Duration(seconds: 2), onTimeout: () => []);
+  closed = true;
+  for (final sub in subs) {
+    unawaited(sub.cancel());
+  }
   return ToolResult(code, '$stdout', lines);
+}
+
+/// Whether [commandLine] matches a tool run with [arguments] (and optional
+/// executable basename [tool]).
+bool matchesCommandLine(String commandLine, String arguments, {String? tool}) {
+  if (arguments.isEmpty) return false;
+  final argsPattern = RegExp('(?:^|\\s)${RegExp.escape(arguments)}(?:\\s|\$)');
+  if (!argsPattern.hasMatch(commandLine)) return false;
+  if (tool != null && tool.isNotEmpty) {
+    final toolPattern = RegExp(
+      '(?:^|[\\s/\\\\"\'])${RegExp.escape(tool)}(?:\\.exe|\\.bat|\\.cmd)?(?:[\\s"\']|\$)',
+      caseSensitive: false,
+    );
+    if (!toolPattern.hasMatch(commandLine)) return false;
+  }
+  return true;
 }
 
 /// Whether process [pid] runs a command with [arguments]. Process ids are used
 /// again, so check before stopping one from an earlier run.
-Future<bool> isRunning(int pid, String arguments) async {
-  final result = Platform.isWindows
-      ? await Process.run('powershell', [
-          '-NoProfile',
-          '-Command',
-          '(Get-CimInstance Win32_Process -Filter "ProcessId=$pid").CommandLine',
-        ])
-      : await Process.run('ps', ['-ww', '-p', '$pid', '-o', 'command=']);
-  return '${result.stdout}'.contains(arguments);
+Future<bool> isRunning(int pid, String arguments, {String? tool}) async {
+  if (arguments.isEmpty) return false;
+  try {
+    final result = Platform.isWindows
+        ? await Process.run('powershell', [
+            '-NoProfile',
+            '-Command',
+            '(Get-CimInstance Win32_Process -Filter "ProcessId=$pid").CommandLine',
+          ])
+        : await Process.run('ps', ['-ww', '-p', '$pid', '-o', 'command=']);
+    if (result.exitCode != 0) return false;
+    return matchesCommandLine('${result.stdout}', arguments, tool: tool);
+  } on ProcessException {
+    return false;
+  }
 }
 
 /// Stops [pid] and every process below it, and waits until they are gone.
 /// `flutter pub get` runs pub in a child process that outlives its parent.
 Future<void> killTree(int pid) async {
+  if (pid == io.pid) return;
   if (Platform.isWindows) {
-    await Process.run('taskkill', ['/PID', '$pid', '/T', '/F']);
+    try {
+      await Process.run('taskkill', ['/PID', '$pid', '/T', '/F']);
+    } on ProcessException {
+      Process.killPid(pid, ProcessSignal.sigkill);
+    }
     return;
   }
   var tree = {pid};
@@ -126,22 +207,43 @@ Future<void> killTree(int pid) async {
   final signalled = <int>{};
   while (true) {
     final processes = <int, int>{};
-    final ps = await Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
+    final ProcessResult ps;
+    try {
+      ps = await Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
+    } on ProcessException {
+      Process.killPid(pid, ProcessSignal.sigkill);
+      return;
+    }
+    if (ps.exitCode != 0) {
+      Process.killPid(pid, ProcessSignal.sigkill);
+      return;
+    }
     for (final line in const LineSplitter().convert('${ps.stdout}')) {
-      final [id, parent, stat, ...] = line.trim().split(RegExp(r'\s+'));
+      final parts = line.trim().split(RegExp(r'\s+'));
+      if (parts.length < 3) continue;
+      final id = int.tryParse(parts[0]);
+      final parent = int.tryParse(parts[1]);
+      final stat = parts[2];
       // A zombie has ended; only its exit code is left.
-      if (!stat.startsWith('Z')) processes[int.parse(id)] = int.parse(parent);
+      if (id != null && parent != null && !stat.startsWith('Z')) {
+        processes[id] = parent;
+      }
     }
     for (var before = -1; before != tree.length;) {
       before = tree.length;
       tree = {
         ...tree,
         for (final MapEntry(key: id, value: parent) in processes.entries)
-          if (tree.contains(parent)) id,
+          if (tree.contains(parent) && id != io.pid) id,
       };
     }
-    final alive = tree.where(processes.containsKey).toList();
+    final alive = [
+      for (final id in tree)
+        if (id != io.pid && processes.containsKey(id)) id,
+    ];
     if (alive.isEmpty) return;
+    // Drop dead PIDs so a reused PID cannot be pulled into the tree.
+    tree = alive.toSet();
     final force = clock.elapsed > const Duration(seconds: 3);
     for (final id in alive) {
       if (force) {

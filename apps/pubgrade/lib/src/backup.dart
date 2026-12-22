@@ -40,18 +40,28 @@ final class Backup {
             'createdAt': final String createdAt,
             'files': final Map<String, Object?> files,
           }) {
-        for (final path in files.keys) {
+        final mapped = <String, String?>{};
+        for (final MapEntry(:key, :value) in files.entries) {
           // Never write outside the project, whatever the file says.
-          if (p.posix.isAbsolute(path) ||
-              p.isAbsolute(path) ||
-              !p.isWithin(root, p.join(root, path))) {
-            throw FormatException('bad path $path');
+          if (p.posix.isAbsolute(key) ||
+              p.isAbsolute(key) ||
+              !p.isWithin(root, p.join(root, key))) {
+            throw FormatException('bad path $key');
+          }
+          if (value == null) {
+            mapped[key] = null;
+          } else if (value is String &&
+              value.isNotEmpty &&
+              value != '.' &&
+              value != '..' &&
+              p.basename(value) == value &&
+              p.posix.basename(value) == value) {
+            mapped[key] = value;
+          } else {
+            throw FormatException('bad backup name $value');
           }
         }
-        return Backup._(root, DateTime.parse(createdAt), {
-          for (final MapEntry(:key, :value) in files.entries)
-            key: value == null ? null : p.basename(value as String),
-        });
+        return Backup._(root, DateTime.parse(createdAt), mapped);
       }
       throw const FormatException('unknown format');
     } on Exception catch (e) {
@@ -64,13 +74,13 @@ final class Backup {
   /// member. Reads no pubspec, because a crash can leave a broken one.
   static Backup? findFor(String directory) {
     final start = p.normalize(p.absolute(directory));
+    final target = p.join(start, 'pubspec.yaml');
     for (var dir = start;; dir = p.dirname(dir)) {
       final backup = find(dir);
-      if (backup != null) {
-        final pubspec = p.relative(p.join(start, 'pubspec.yaml'), from: dir);
-        if (backup._files.containsKey(p.posix.joinAll(p.split(pubspec)))) {
-          return backup;
-        }
+      if (backup != null &&
+          backup._files.keys
+              .any((file) => p.equals(p.join(dir, file), target))) {
+        return backup;
       }
       if (p.dirname(dir) == dir) return null;
     }
@@ -80,6 +90,10 @@ final class Backup {
   /// changes nothing, when that fails.
   static Backup create(String root, List<String> paths) {
     final directory = _directory(root);
+    if (_manifest(root).existsSync()) {
+      throw AppError(ExitCode.busy,
+          'A backup already exists in ${directory.path}. It was not touched.');
+    }
     // Copies without a manifest are from a run that stopped before it
     // changed anything.
     if (directory.existsSync()) directory.deleteSync(recursive: true);
@@ -118,19 +132,33 @@ final class Backup {
   File get _tool => File(p.join(_directory(root).path, 'tool.json'));
 
   /// Remembers the tool that is changing the files.
-  void toolStarted(int pid, String arguments) =>
-      _tool.writeAsStringSync(jsonEncode({'pid': pid, 'arguments': arguments}),
-          flush: true);
+  void toolStarted(int pid, String arguments, {String? tool}) {
+    final file = _tool;
+    File('${file.path}.tmp')
+      ..writeAsStringSync(
+        jsonEncode({
+          'pid': pid,
+          if (tool != null) 'tool': tool,
+          'arguments': arguments,
+        }),
+        flush: true,
+      )
+      ..renameSync(file.path);
+  }
 
   /// Stops the tool of a run that was killed. It survives that, and would
   /// write its files after they are restored.
   Future<void> stopLeftoverTool() async {
     if (!_tool.existsSync()) return;
     try {
-      if (jsonDecode(_tool.readAsStringSync())
-          case {'pid': final int pid, 'arguments': final String arguments}
-          when await isRunning(pid, arguments)) {
-        await killTree(pid);
+      final data = jsonDecode(_tool.readAsStringSync());
+      if (data
+          case {'pid': final int pid, 'arguments': final String arguments}) {
+        final tool = data['tool'];
+        if (await isRunning(pid, arguments,
+            tool: tool is String ? tool : null)) {
+          await killTree(pid);
+        }
       }
     } on FormatException {
       // Killed while writing it, so the tool had only just started.
@@ -147,19 +175,52 @@ final class Backup {
   /// checks the result, and then forgets the backup. The backup stays when
   /// something fails, so it can be tried again.
   void restore() {
+    var wroteAny = false;
+    final errors = <String>[];
     for (final MapEntry(key: path, value: name) in _files.entries) {
       final file = File(p.join(root, path));
-      if (name == null) {
-        if (file.existsSync()) file.deleteSync();
-      } else {
-        // In place, to keep permissions and symlinks.
-        file.parent.createSync(recursive: true);
-        file.writeAsBytesSync(_copy(name).readAsBytesSync(), flush: true);
+      try {
+        if (name == null) {
+          if (file.existsSync()) {
+            file.deleteSync();
+            wroteAny = true;
+          }
+        } else {
+          final bytes = _copy(name).readAsBytesSync();
+          if (file.existsSync() && _equal(file.readAsBytesSync(), bytes)) {
+            if (wroteAny) {
+              try {
+                file.setLastModifiedSync(DateTime.now());
+              } on FileSystemException {
+                // Content is already identical; read-only files stay as is.
+              }
+            }
+          } else {
+            // In place, to keep permissions and symlinks.
+            file.parent.createSync(recursive: true);
+            file.writeAsBytesSync(bytes, flush: true);
+            wroteAny = true;
+          }
+        }
+      } on FileSystemException catch (e) {
+        errors.add('$path (${e.osError?.message ?? e.message})');
       }
     }
-    if (changed() case final left when left.isNotEmpty) {
+    final List<String> left;
+    try {
+      left = changed();
+    } on FileSystemException catch (e) {
       throw AppError(ExitCode.io,
-          'Could not restore ${left.join(', ')}. The backup is in ${_directory(root).path}.');
+          'Could not verify restored files ($e). The backup is in ${_directory(root).path}.');
+    }
+    if (errors.isNotEmpty || left.isNotEmpty) {
+      final details = [
+        ...errors,
+        for (final path in left)
+          if (!errors.any((e) => e.startsWith('$path ('))) path,
+      ];
+      throw AppError(ExitCode.io,
+          'Could not restore ${details.join(', ')}. The backup is in ${_directory(root).path}.');
     }
     discard();
   }
@@ -167,7 +228,8 @@ final class Backup {
   /// Forgets the backup and keeps the files as they are now.
   void discard() {
     // The manifest first: without it the rest is only leftovers.
-    _manifest(root).deleteSync();
+    final manifest = _manifest(root);
+    if (manifest.existsSync()) manifest.deleteSync();
     try {
       _directory(root).deleteSync(recursive: true);
     } on FileSystemException {
