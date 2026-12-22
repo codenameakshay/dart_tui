@@ -44,7 +44,8 @@ enum ImageProtocol {
 ///    `off`, `0`, `false`) gives that one. Use it for a terminal that is not
 ///    in this list, such as VS Code with `terminal.integrated.enableImages` on
 ///    (`iterm2`; the setting is off by default and a program cannot see it).
-///    `blocks` needs 256 colours or more; with fewer the text shows instead.
+///    `blocks` still gives [ImageProtocol.halfBlocks], but drawing it needs
+///    256 colours or more; with fewer, the alt text shows instead.
 /// 3. `DART_TUI_ACCESSIBLE` or `ACCESSIBLE` (any value other than empty, `0`
 ///    or `false`) gives [ImageProtocol.none].
 /// 4. Outside tmux, screen and Zellij, which do not pass images on: a `TERM`
