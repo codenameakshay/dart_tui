@@ -1,7 +1,7 @@
 # Maintenance
 
 This page says how dart_tui is maintained. It describes what the repository
-shows on 22 December 2026, at version 3.3.0. A **TODO** marks a promise that only
+shows on 22 December 2026, at version 3.4.0. A **TODO** marks a promise that only
 the maintainer can make.
 
 ## Versions
@@ -9,8 +9,8 @@ the maintainer can make.
 dart_tui follows [semantic versioning](https://semver.org):
 
 - A major version (4.0.0) can break your code.
-- A minor version (3.4.0) adds features.
-- A patch version (3.3.1) fixes bugs.
+- A minor version (3.5.0) adds features.
+- A patch version (3.4.1) fixes bugs.
 
 The [changelog](CHANGELOG.md) has a "Breaking changes" section for each version
 that has them. Versions 2.0.0 and 3.0.0 have one, with migration notes.
@@ -36,7 +36,7 @@ TODO (maintainer): say which kind of release can raise the lowest Dart version.
 |---|---|
 | Linux | Unit tests, and tests in a pseudo-terminal, in CI |
 | macOS | Unit tests, and tests in a pseudo-terminal, in CI. Version 3.0.0 also had a [longer check in pseudo-terminals](docs/quality/2026-10-17-macos-3.0.0-validation.md) |
-| Windows | Unit tests in CI. The project has not proven raw key input in a real console |
+| Windows | Unit tests, and tests in a real console (ConPTY), in CI. Version 3.4.0 also passed the main tests in Windows Terminal and in the classic console, on Windows 11. Windows 10 is not tested |
 
 pub.dev also lists Android and iOS, because the package does not limit its
 platforms. CI does not test them.
@@ -52,9 +52,11 @@ platforms. CI does not test them.
 | Formatting | Linux, macOS |
 | At least 90% line coverage of `lib/` | Linux, macOS |
 | Pseudo-terminal tests of the examples and the runtime | Linux, macOS |
-| Pseudo-terminal test of `dart_tui dev` | Linux |
+| Pseudo-terminal tests of `dart_tui dev` and `dart_tui devtools` | Linux |
+| Console tests: keys, resizing, prompts, `dart_tui create`, `dev` and `devtools`, on Dart 3.5.4 and stable | Windows |
 | Projects made by `dart_tui create`: analyze and test | Linux |
 | Analysis and tests on Dart 3.5.4 | Linux |
+| The example app [pubgrade](apps/pubgrade): analyze and test | Linux, macOS |
 | Recording scripts and the website build | Linux |
 
 The coverage number leaves out code marked `coverage:ignore`. That includes the
@@ -76,8 +78,9 @@ There is no fixed schedule. These are the dates on pub.dev:
 | 3.1.0 | 18 November | 32 |
 | 3.1.1 and 3.2.0 | 19 November | 1 |
 | 3.3.0 | 26 November | 7 |
+| 3.4.0 | 22 December | 26 |
 
-That is 12 releases in about eight months. The gaps ran from the same day to 78
+That is 13 releases in nine months. The gaps ran from the same day to 78
 days.
 
 ## Which versions get fixes

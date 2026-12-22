@@ -161,8 +161,8 @@ void main() {
       },
       {
         type: "callout",
-        variant: "warn",
-        md: "On Windows the raw path is implemented, but only CI unit tests on windows-latest check it. Nobody has run it in an interactive console. The pseudo-terminal tests run on macOS and Linux only.",
+        variant: "note",
+        md: "On Windows, CI runs the sync and async prompts in a real console (ConPTY), from source and compiled.",
       },
     ],
     related: ["forms", "gum-helpers", "migrating-from-mason-logger"],
