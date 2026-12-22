@@ -230,16 +230,19 @@ final class AnsiStateTracker {
       }
     }
     _sgr.clear();
-    if (keepEnds) {
-      // One sequence each: tmux ignores one with more than 63 characters or 24
-      // numbers. Alone, a reset would clear this state when it is read again.
+    final joined = active.values.join(';');
+    // tmux ignores a sequence with more than 63 characters or 23 numbers.
+    final isTooLong = joined.length > 63 || joined.split(';').length > 23;
+    if (keepEnds || isTooLong) {
+      // One sequence each. Alone, a reset would clear this state when it is
+      // read again.
       final reset = active.length > 1 ? active.remove(0) : null;
       final codes = active.values.join('m\x1b[');
       if (active.isNotEmpty) {
         _sgr.write('\x1b[${reset == null ? '' : '$reset;'}${codes}m');
       }
     } else if (active.isNotEmpty) {
-      _sgr.write('\x1b[${active.values.join(';')}m');
+      _sgr.write('\x1b[${joined}m');
     }
     _sgrOpenCache = null;
   }
