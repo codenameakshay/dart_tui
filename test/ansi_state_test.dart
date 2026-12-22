@@ -174,13 +174,17 @@ void main() {
     /// Every character of [text] with what is on for it.
     List<String> cells(String text) {
       final cells = <String>[];
-      var codes = '';
+      final codes = StringBuffer();
+      String? look; // Of the characters since the last code.
       for (final token in tokenizeAnsi(text)) {
         if (token.isControl) {
-          codes += token.value;
+          if (token.value == '\x1b[0m') codes.clear();
+          codes.write(token.value);
+          look = null;
         } else {
-          final state = _sgrState(codes).entries.map((e) => '$e').toList();
-          cells.add('${token.value} ${state..sort()}');
+          look ??=
+              '${_sgrState('$codes').entries.map((e) => '$e').toList()..sort()}';
+          cells.add('${token.value} $look');
         }
       }
       return cells;

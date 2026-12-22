@@ -102,8 +102,12 @@ void main() {
               .last
               .split('y')
               .first;
-      const at = '1;3;4:3;7;9;53'; // 14 characters: 65 with the colours.
-      expect(open('1;3;4;7;9;;$colours'), '\x1b[1;3;4;7;9;${colours}m');
+      // Exactly 63 and 64 characters.
+      const most = '1;3;4;5;7;53;$colours', over = '1;3;4;5;7;8;9;$colours';
+      expect((most.length, over.length), (63, 64));
+      expect(open('1;3;4;5;7;53;;$colours'), '\x1b[${most}m');
+      expect(open('1;3;4;5;7;8;9;;$colours'), startsWith('\x1b[1m\x1b[3m'));
+      const at = '1;3;4:3;7;9;53'; // 65 with the colours.
       expect(
         open('$at;;$colours'),
         '\x1b[1m\x1b[3m\x1b[4:3m\x1b[7m\x1b[9m\x1b[53m'
