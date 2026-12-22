@@ -8,3 +8,4 @@ export 'src/forms.dart';
 export 'src/gum.dart';
 export 'src/layout.dart';
 export 'src/log.dart';
+export 'src/markdown.dart';

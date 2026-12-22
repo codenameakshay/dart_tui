@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'bubbles/list.dart';
 import 'bubbles/spinner.dart';
+import 'bubbles/style.dart';
 import 'bubbles/viewport.dart';
 import 'cmd.dart';
+import 'color_detect.dart';
+import 'markdown.dart';
 import 'model.dart';
 import 'msg.dart';
 import 'program.dart';
@@ -122,6 +126,53 @@ Future<void> pager(
     ViewportModel(content: content, width: width, height: height),
   );
   await program.run(model);
+}
+
+/// Prints [markdown] as styled text, and completes at once: it reads no input
+/// and starts no [Program].
+///
+/// It wraps to [width], by default the width of the terminal up to 120 cells,
+/// or 80 when there is none. See [renderMarkdown] for what it supports and for
+/// [styles] and [hyperlinks].
+///
+/// It writes to [output], by default stdout. [plain] picks text without escape
+/// codes. By default stdout gets that when it is not a terminal, such as a
+/// pipe or a file, when `TERM=dumb`, and when `ACCESSIBLE` or
+/// `DART_TUI_ACCESSIBLE` is set; another [output] gets styled text. Colours on
+/// stdout follow [detectColorProfile].
+void format(
+  String markdown, {
+  int? width,
+  MarkdownStyles styles = MarkdownStyles.defaults,
+  bool? hyperlinks,
+  bool? plain,
+  StringSink? output,
+}) {
+  final env = Platform.environment;
+  bool on(String? value) =>
+      !const {'', '0', 'false'}.contains((value ?? '').toLowerCase());
+  final columns = stdout.hasTerminal ? stdout.terminalColumns : 0;
+  final profile = Style.defaultProfile;
+  if (output == null) {
+    // Never more colour than the app asked for.
+    final detected = detectColorProfile();
+    if (detected.index < profile.index) Style.defaultProfile = detected;
+  }
+  try {
+    (output ?? stdout).writeln(renderMarkdown(
+      markdown,
+      width: width ?? (columns > 0 ? columns.clamp(1, 120) : 80),
+      styles: styles,
+      hyperlinks: hyperlinks,
+      plain: plain ??
+          output == null &&
+              (isPlainOutput(env, stdoutIsTerminal()) ||
+                  on(env['DART_TUI_ACCESSIBLE']) ||
+                  on(env['ACCESSIBLE'])),
+    ));
+  } finally {
+    Style.defaultProfile = profile;
+  }
 }
 
 // ── Models ───────────────────────────────────────────────────────────────────
