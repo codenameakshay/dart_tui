@@ -91,7 +91,9 @@ void main() {
         p.join(system32, 'WindowsPowerShell', 'v1.0', 'powershell.exe'), [
       '-NoProfile',
       '-Command',
-      "(Get-Acl -LiteralPath '${serviceFilePath(root.path)}')"
+      // Not Get-Acl: started from PowerShell 7, as in hosted CI, Windows
+      // PowerShell cannot load the module it is in.
+      "[IO.File]::GetAccessControl('${serviceFilePath(root.path)}')"
           '.GetOwner([Security.Principal.SecurityIdentifier]).Value',
     ]);
     expect('${result.stdout}'.trim(), sid, reason: '${result.stderr}');

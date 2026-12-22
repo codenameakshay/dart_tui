@@ -52,13 +52,14 @@ void main() {
       expect(result.exitCode, 0);
     } else {
       expect(Process.runSync('chmod', ['000', path]).exitCode, 0);
-      try {
-        file.readAsStringSync();
-        markTestSkipped('root can read every file');
-        return;
-      } on FileSystemException {
-        // As intended.
-      }
+    }
+    try {
+      file.readAsStringSync();
+      markTestSkipped('this user can read every file (root, or the built-in '
+          'Administrator in hosted CI)');
+      return;
+    } on FileSystemException {
+      // As intended.
     }
     final (code, text) = await devtools();
     expect(code, 77);
