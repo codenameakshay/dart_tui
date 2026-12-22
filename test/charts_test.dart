@@ -125,19 +125,21 @@ void main() {
       });
     });
 
-    test('ignores the sizes, padding and borders of a style', () {
-      const style = Style(
-        padding: EdgeInsets.all(2),
-        margin: EdgeInsets.all(1),
+    test('ignores the sizes, padding, borders and transform of a style', () {
+      final style = Style(
+        padding: const EdgeInsets.all(2),
+        margin: const EdgeInsets.all(1),
         border: Border.rounded,
         width: 3,
         height: 9,
         isBold: true,
+        foregroundRgb: const RgbColor(10, 20, 30),
+        transform: (s) => '[$s]\n$s'.toUpperCase(),
       );
-      const styles =
+      final styles =
           ChartStyles(series: [style], axis: style, label: style, value: style);
       Style.defaultProfile = ColorProfile.trueColor;
-      const bars = [ChartBar('a', 1, style: style), ChartBar('b', -2)];
+      final bars = [ChartBar('a', 1, style: style), const ChartBar('b', -2)];
       for (final chart in [
         SparklineModel(
             values: const [1, 2], width: 20, height: 9, styles: styles),
@@ -148,14 +150,65 @@ void main() {
               height: 9,
               direction: direction,
               styles: styles),
-        LineChartModel(series: const [
-          ChartSeries('a', [1, 2]),
-          ChartSeries('b', [2, 1], style: style),
+        LineChartModel(series: [
+          const ChartSeries('a', [1, 2]),
+          ChartSeries('b', const [2, 1], style: style),
         ], width: 20, height: 9, styles: styles),
       ]) {
         expectSize(chart, 20, 9, '${chart.runtimeType}');
-        expect(chart.view().content, contains('\x1b[1m'));
+        final content = chart.view().content;
+        expect(content, contains('\x1b[1m'));
+        expect(content, contains('\x1b[38;2;10;20;30m'));
+        expect(stripAnsi(content), isNot(contains('[')));
       }
+    });
+
+    test('keeps underline and hyperlink attributes without breaking the grid',
+        () {
+      const style = Style(
+        isUnderline: true,
+        underlineStyle: UnderlineStyle.curly,
+        underlineColor: RgbColor(200, 100, 50),
+        underlineSpaces: false,
+        hyperlinkUrl: 'https://example.com',
+      );
+      const styles =
+          ChartStyles(series: [style], axis: style, label: style, value: style);
+      Style.defaultProfile = ColorProfile.trueColor;
+      final chart = BarChartModel(
+        bars: const [ChartBar('a b', 5, style: style)],
+        width: 20,
+        height: 1,
+        styles: styles,
+      );
+      expectSize(chart, 20, 1, 'underline + hyperlink');
+      final content = chart.view().content;
+      expect(content, contains('\x1b[4:3m'));
+      expect(content, contains('\x1b[58;2;200;100;50m'));
+      expect(content, contains('\x1b]8;;https://example.com\x1b\\'));
+    });
+
+    test('ChartGrid keeps wide character alignment and cell width', () {
+      final grid = ChartGrid(4, 1);
+      grid.textRight(0, 0, '検索', const Style(), 3);
+      expect(grid.render(), ' 検 ');
+      expect(getWidth(grid.render()), 4);
+
+      final clipped = ChartGrid(4, 1);
+      clipped.text(-1, 0, '検索', const Style(), 4);
+      expect(getWidth(clipped.render()), 4);
+
+      final overwriteLeft = ChartGrid(4, 1);
+      overwriteLeft.text(0, 0, '検索', const Style(), 4);
+      overwriteLeft.put(0, 0, 'a', const Style());
+      expect(overwriteLeft.render(), 'a 索');
+      expect(getWidth(overwriteLeft.render()), 4);
+
+      final overwriteRight = ChartGrid(4, 1);
+      overwriteRight.text(0, 0, '検索', const Style(), 4);
+      overwriteRight.put(1, 0, 'a', const Style());
+      expect(overwriteRight.render(), ' a索');
+      expect(getWidth(overwriteRight.render()), 4);
     });
 
     test('works without any series style', () {
@@ -299,6 +352,9 @@ void main() {
     test('min and max set the range and cut values outside', () {
       expect(line([50, 50], width: 2, min: 0, max: 100), '▅▅');
       expect(line([-10, 200], width: 2, min: 0, max: 100), '▁█');
+      expect(line([1, 2, 3], width: 3, min: 100), '▁▁▁');
+      expect(line([1, 2, 3], width: 3, max: -100), '███');
+      expect(line([10, 20], width: 2, min: 5, max: 5), '██');
     });
 
     test('a peak stays visible with more values than columns', () {
@@ -315,6 +371,8 @@ void main() {
           'latest 7.5, min 3, max 9, 3 values');
       expect(SparklineModel(values: const [3]).plainText(),
           'latest 3, min 3, max 3, 1 value');
+      expect(SparklineModel(values: const [-0.0]).plainText(),
+          'latest 0, min 0, max 0, 1 value');
       expect(SparklineModel(values: const [nan]).plainText(), 'no data');
     });
   });
@@ -379,6 +437,35 @@ void main() {
           ['██████', '███   ']);
       expect(rows(chart({'a': 100, 'b': 50}, 6, 2, max: 200)),
           ['███   ', '█▌    ']);
+      // max: 0 clips positive bars, matching min: 0 clipping negative bars.
+      expect(
+          rows(chart({'a': 10}, 20, 1, max: 0)).single, isNot(contains('█')));
+      expect(
+          rows(chart({'a': -10}, 20, 1, min: 0)).single, isNot(contains('█')));
+      expect(rows(chart({'a': 10, 'b': -10}, 20, 2, min: 0, max: 0)).join(),
+          isNot(contains('█')));
+    });
+
+    test('mixed-sign zero position maximizes the shared bar scale', () {
+      final posHeavy =
+          rows(chart({'a': 20, 'b': -1}, 34, 2, showValues: false));
+      expect('█'.allMatches(posHeavy.first), hasLength(29));
+      final negHeavy =
+          rows(chart({'a': 1, 'b': -20}, 34, 2, showValues: false));
+      expect('█'.allMatches(negHeavy.last), hasLength(29));
+    });
+
+    test('infinite bars fill their side even without finite bars there', () {
+      expect(rows(chart({'a': -inf}, 20, 1)).single, contains('████│'));
+      final posAndNegInf = rows(chart({'a': 5, 'b': -inf}, 20, 2));
+      expect(posAndNegInf[0], contains('│████'));
+      expect(posAndNegInf[1], contains('████│'));
+      final negAndPosInf = rows(chart({'a': -5, 'b': inf}, 20, 2));
+      expect(negAndPosInf[0], contains('████│'));
+      expect(negAndPosInf[1], contains('│████'));
+      final onlyInfs = rows(chart({'a': inf, 'b': -inf}, 20, 2));
+      expect(onlyInfs[0], contains('│████'));
+      expect(onlyInfs[1], contains('████│'));
     });
 
     test('bars have a gap when all of them fit with it', () {
@@ -430,6 +517,15 @@ void main() {
       expect(rows(chart(many, 20, 8, direction: vertical)).last.trimRight(),
           '+10 more');
       expect(text(chart(many, 20, 1)), isNot(contains('more')));
+      // No truncated "+N more" when the chart is too narrow to fit it.
+      expect(text(chart(many, 4, 3)), isNot(contains('+')));
+      expect(
+          text(chart(many, 4, 5, direction: vertical)), isNot(contains('+')));
+      // Wide vertical labels that cannot fit in barWidth 1 do not reserve a blank row.
+      expect(
+        rows(chart({'検索': 5, '結果': 10}, 2, 6, direction: vertical)).last,
+        '──',
+      );
     });
 
     test('vertical bars hide their values unless all of them fit', () {
@@ -465,8 +561,9 @@ void main() {
 
     test('plainText holds every bar', () {
       expect(
-        chart({'a\nb': 1234.5, '検索': -2, 'n': nan, 'i': inf}, 1, 1).plainText(),
-        'a b: 1234.5\n検索: -2\nn: n/a\ni: inf',
+        chart({'a\nb': 1234.5, '検索': -2, 'z': -0.0, 'n': nan, 'i': inf}, 1, 1)
+            .plainText(),
+        'a b: 1234.5\n検索: -2\nz: 0\nn: n/a\ni: inf',
       );
     });
   });
@@ -561,6 +658,11 @@ void main() {
       expect(rows(flat(0, max: 0)).first, startsWith('   0┤⠉⠉'));
       expect(rows(flat(0, max: 0))[4], startsWith('  -1┤'));
       expect(rows(flat(4, min: 4))[4], startsWith('4┤⣀⣀'));
+      // Non-finite limits are ignored, so flat data still sits in the middle.
+      expect(rows(flat(5, max: inf))[2], startsWith('  5┤⠤⠤'));
+      expect(rows(flat(5, min: -inf))[2], startsWith('  5┤⠤⠤'));
+      // Subnormal flat data still expands around the value.
+      expect(rows(flat(5e-324))[2], startsWith('5e-324┤⠤⠤'));
     });
 
     test('infinite values are at the edge', () {
@@ -584,6 +686,52 @@ void main() {
       expect(scale(-0.1, 0.1), ['0.1', '0', '-0.1']);
       expect(scale(0, 1e-9), ['1e-9', '5e-10', '0']);
       expect(scale(0, 2500), ['2.5k', '1.25k', '0']);
+      expect(scale(-5e-324, 5e-324), ['5e-324', '0', '-5e-324']);
+      // A pinned range that cannot expand above double.maxFinite draws one tick.
+      final pinned = rows(LineChartModel(
+        series: const [
+          ChartSeries('a', [1, 2]),
+        ],
+        width: 40,
+        height: 8,
+        min: double.maxFinite,
+      ));
+      expect([
+        for (final r in pinned)
+          if (r.contains('┤')) r
+      ], hasLength(1));
+    });
+
+    test('tick rows match where the same value is plotted', () {
+      for (final (lo, hi, value, label) in [
+        (-1 - 1e-12, 1.0, 0.0, '0'),
+        (0.1, 0.7, 0.4, '0.4'),
+        (0.3, 0.9, 0.6, '0.6'),
+        (-5e-324, 5e-324, 5e-324, '5e-324'),
+      ]) {
+        for (final glyphs in ChartGlyphs.values) {
+          final tick = glyphs == ChartGlyphs.ascii ? '+' : '┤';
+          final lines = rows(LineChartModel(
+            series: [
+              ChartSeries('a', [value, value, value, value]),
+            ],
+            width: 35,
+            height: 7,
+            min: lo,
+            max: hi,
+            glyphs: glyphs,
+          ));
+          final axisCol = lines.first.indexOf(tick);
+          final tickRow = lines.indexWhere((r) =>
+              r[axisCol] == tick && r.substring(0, axisCol).trim() == label);
+          final plotRows = [
+            for (var y = 0; y < lines.length - 1; y++)
+              if (lines[y].substring(axisCol + 1).trim().isNotEmpty) y,
+          ];
+          expect(plotRows, [tickRow],
+              reason: '$label in [$lo, $hi] (${glyphs.name})');
+        }
+      }
     });
 
     test('each series has its own marker without colour', () {
@@ -607,6 +755,21 @@ void main() {
         const ChartSeries('b', [5, 5]),
       ], width: 60, height: 6, showLegend: false));
       expect(s, contains('▲'));
+
+      // Even when a longer series shares column 0 or falls back to the last column.
+      final six = text(LineChartModel(series: [
+        for (var i = 0; i < 5; i++) ChartSeries('s$i', List.filled(20, 5)),
+        const ChartSeries('s5', [5]),
+      ], width: 10, height: 6, showLegend: false));
+      for (final marker in ['●', '▲', '■', '◆', '○', '△']) {
+        expect(six, contains(marker));
+      }
+
+      final sparse = text(LineChartModel(series: [
+        ChartSeries('s0', [for (var i = 0; i < 12; i++) i == 3 ? nan : 5]),
+        ChartSeries('s1', [for (var i = 0; i < 12; i++) i == 11 ? 5 : nan]),
+      ], width: 13, height: 6, showLegend: false));
+      expect(sparse, allOf(contains('●'), contains('▲')));
     });
 
     test('one series has no marker and no legend', () {
@@ -616,13 +779,37 @@ void main() {
       expect(s, isNot(contains('api')));
     });
 
-    test('own markers, unless they are not one cell wide', () {
+    test(
+        'own markers, unless they are not one cell wide or non-ASCII in ASCII mode',
+        () {
       final s = text(LineChartModel(series: const [
         ChartSeries('a', [1, 2], marker: 'A'),
         ChartSeries('b', [2, 1], marker: '🚀'),
       ], width: 30, height: 8));
       expect(s, contains('A a  ▲ b'));
       expect(s, isNot(contains('🚀')));
+
+      final ascii = LineChartModel(series: const [
+        ChartSeries('a', [1, 2], marker: 'A'),
+        ChartSeries('b', [2, 1], marker: '●'),
+      ], width: 30, height: 8, glyphs: ChartGlyphs.ascii)
+          .view()
+          .content;
+      expect(ascii, matches(RegExp(r'^[\n\x20-\x7e]*$')));
+      expect(ascii, contains('A a  + b'));
+    });
+
+    test('drops the legend when wide names cannot show even one character', () {
+      final narrow = rows(LineChartModel(series: const [
+        ChartSeries('データベース', [1, 2]),
+        ChartSeries('検索エンジン', [2, 1]),
+      ], width: 12, height: 8));
+      expect(narrow.first, isNot(contains('●')));
+      final wider = rows(LineChartModel(series: const [
+        ChartSeries('データベース', [1, 2]),
+        ChartSeries('検索エンジン', [2, 1]),
+      ], width: 14, height: 8));
+      expect(wider.first, contains('● デ  ▲ 検'));
     });
 
     test('labels that touch are left out, first and last stay', () {
@@ -635,6 +822,27 @@ void main() {
       expect(s, contains('first'));
       expect(s, endsWith('last'));
       expect(s, isNot(contains('second')));
+
+      // Empty xLabels neither block real labels nor reserve a blank row.
+      final withEmpty = rows(LineChartModel(
+        series: const [
+          ChartSeries('a', [1, 2]),
+        ],
+        width: 20,
+        height: 8,
+        xLabels: const ['', '123456789012345'],
+      )).last;
+      expect(withEmpty, contains('123456789012345'));
+
+      final allEmpty = rows(LineChartModel(
+        series: const [
+          ChartSeries('a', [1, 2]),
+        ],
+        width: 20,
+        height: 8,
+        xLabels: const ['', ''],
+      )).last;
+      expect(allEmpty, contains('└'));
     });
 
     test('an empty chart says so', () {
@@ -653,15 +861,18 @@ void main() {
       expect(
         LineChartModel(series: const [
           ChartSeries('web 🚀', [1, 2.25]),
+          ChartSeries('zero', [-0.0]),
           ChartSeries('api', []),
         ]).plainText(),
-        'web 🚀: latest 2.25, min 1, max 2.25, 2 values\napi: no data',
+        'web 🚀: latest 2.25, min 1, max 2.25, 2 values\n'
+        'zero: latest 0, min 0, max 0, 1 value\n'
+        'api: no data',
       );
       expect(LineChartModel(series: const []).plainText(), 'No data');
     });
   });
 
-  test('formatChartValue', () {
+  test('formatChartValue and formatChartScale', () {
     expect([
       for (final v in [
         0.0,
@@ -684,6 +895,13 @@ void main() {
       '0', '0', '1', '1k', '1.23k', '-1.5M', '2.5G', '7T', //
       '1e15', '0.00012', '1e-5', 'n/a', 'inf', '-inf',
     ]);
+    // Pure decimal scaling avoids float-division collisions and float noise.
+    expect(formatChartValue(1000.7, 17), '1.0007k');
+    expect(formatChartValue(1e-5, 17), '1e-5');
+    expect(
+      formatChartScale([1000.7, 1000.7 + 1e-13], null),
+      ['1.0007k', '1.0007000000000002k'],
+    );
   });
 }
 

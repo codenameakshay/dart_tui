@@ -109,6 +109,7 @@ final class BarChartModel extends Model {
   /// The characters to draw with. Defaults to [ChartGlyphs.unicode].
   final ChartGlyphs glyphs;
 
+  /// Style configuration. Defaults to [ChartStyles.defaults].
   final ChartStyles styles;
 
   // The steps of one cell, thinnest first. Unicode has eighths that grow right
@@ -148,7 +149,15 @@ final class BarChartModel extends Model {
       texts.fold(0, (w, text) => math.max(w, getWidth(text)));
 
   void _horizontal(ChartGrid grid) {
-    final shown = _fit(grid.height);
+    final moreText = bars.length > grid.height && grid.height > 1
+        ? '+${bars.length - (grid.height - 1)} more'
+        : null;
+    final showMore = moreText != null && grid.width >= moreText.length;
+    final shown = showMore
+        ? bars.sublist(0, grid.height - 1)
+        : bars.length <= grid.height
+            ? bars
+            : bars.sublist(0, grid.height);
     final labels = [for (final bar in shown) chartText(bar.label)];
     final values = [for (final bar in shown) _format(bar)];
 
@@ -189,9 +198,7 @@ final class BarChartModel extends Model {
             grid.width - valueWidth, y, values[i], styles.value, valueWidth);
       }
     }
-    if (shown.length < bars.length && grid.height > 1) {
-      _more(grid, shown.length);
-    }
+    if (showMore) _more(grid, moreText);
   }
 
   void _vertical(ChartGrid grid) {
@@ -205,8 +212,14 @@ final class BarChartModel extends Model {
     var spare = grid.height - 3; // The bars keep 3 rows.
     final axis = spare >= 1 ? 1 : 0;
     spare -= axis;
-    final hasLabels = shown.any((bar) => chartText(bar.label).isNotEmpty) ||
-        shown.length < bars.length;
+    final moreText = shown.length < bars.length
+        ? '+${bars.length - shown.length} more'
+        : null;
+    final showMore = moreText != null && grid.width >= moreText.length;
+    final hasLabels = (shown.length == bars.length &&
+            shown.any((bar) =>
+                truncate(chartText(bar.label), barWidth).isNotEmpty)) ||
+        showMore;
     final labelRow = spare >= 1 && hasLabels ? 1 : 0;
     spare -= labelRow;
     final valueRow =
@@ -240,15 +253,11 @@ final class BarChartModel extends Model {
             left, grid.height - 1, bar.label, styles.label, barWidth);
       }
     }
-    if (labelRow > 0 && shown.length < bars.length) _more(grid, shown.length);
+    if (labelRow > 0 && showMore) _more(grid, moreText);
   }
 
-  /// The bars that fit in [rows], with one row left for the `+N more` line.
-  List<ChartBar> _fit(int rows) =>
-      bars.length <= rows ? bars : bars.sublist(0, math.max(1, rows - 1));
-
-  void _more(ChartGrid grid, int shown) => grid.text(0, grid.height - 1,
-      '+${bars.length - shown} more', styles.label, grid.width);
+  void _more(ChartGrid grid, String text) =>
+      grid.text(0, grid.height - 1, text, styles.label, grid.width);
 
   /// The data as text, one `label: value` line per bar, or [emptyText]
   /// without bars. It holds every bar, also those that do not fit in the view.
@@ -266,27 +275,78 @@ final class BarChartModel extends Model {
 final class _BarScale {
   _BarScale(BarChartModel chart, this._size)
       : _ascii = chart.glyphs == ChartGlyphs.ascii {
-    final (dataLo, dataHi) = chartRange(
-      [for (final bar in chart.bars) bar.value],
-      min: chart.min,
-      max: chart.max,
-    );
-    final lo = math.min(0.0, dataLo);
-    final hi = lo == 0 && dataHi <= 0 ? 1.0 : math.max(0.0, dataHi);
+    var dataLo = double.infinity, dataHi = double.negativeInfinity;
+    var hasPosInf = false, hasNegInf = false;
+    for (final bar in chart.bars) {
+      final v = bar.value.toDouble();
+      if (v == double.infinity) {
+        hasPosInf = true;
+      } else if (v == double.negativeInfinity) {
+        hasNegInf = true;
+      } else if (v.isFinite) {
+        dataLo = math.min(dataLo, v);
+        dataHi = math.max(dataHi, v);
+      }
+    }
+    final from =
+        chart.min != null && chart.min!.isFinite ? chart.min!.toDouble() : null;
+    final to =
+        chart.max != null && chart.max!.isFinite ? chart.max!.toDouble() : null;
+    var lo = 0.0, hi = 0.0;
+    if (dataLo <= dataHi) {
+      var rLo = from ?? dataLo;
+      var rHi = to ?? dataHi;
+      if (rLo > rHi) {
+        if (from != null) {
+          rHi = rLo;
+        } else {
+          rLo = rHi;
+        }
+      }
+      lo = math.min(0.0, rLo);
+      hi = math.max(0.0, rHi);
+    } else {
+      lo = from != null ? math.min(0.0, from) : 0.0;
+      hi = to != null ? math.max(0.0, to) : 0.0;
+    }
+    if (hasPosInf && hi == 0 && (to == null || to > 0)) {
+      hi = lo < 0 ? -lo : 1.0;
+    }
+    if (hasNegInf && lo == 0 && (from == null || from < 0)) {
+      lo = hi > 0 ? -hi : -1.0;
+    }
+    if (lo == 0 && hi == 0) {
+      below = to != null && to <= 0 && (from == null || from < 0) ? _size : 0;
+      above = _size - below;
+      _unit = 1;
+      _perUnit = 0;
+      return;
+    }
     // As shares of the larger side, so that no sum can overflow.
     _unit = math.max(-lo, hi);
     final down = -lo / _unit, up = hi / _unit;
-    // Each side that has values gets at least one cell.
-    var cells = (_size * down / (down + up)).round();
-    if (_size > 1 && lo < 0) cells = math.max(1, cells);
-    if (_size > 1 && hi > 0) cells = math.min(_size - 1, cells);
+    double scaleFor(int cells) => math.min(
+          cells > 0 && down > 0 ? cells / down : double.infinity,
+          _size - cells > 0 && up > 0 ? (_size - cells) / up : double.infinity,
+        );
+    int cells;
+    if (lo == 0) {
+      cells = 0;
+    } else if (hi == 0) {
+      cells = _size;
+    } else if (_size == 1) {
+      cells = down > up ? 1 : 0;
+    } else {
+      // Pick the integer zero position that maximises the shared bar scale.
+      final exact = _size * down / (down + up);
+      final loCells = exact.floor().clamp(1, _size - 1);
+      final hiCells = exact.ceil().clamp(1, _size - 1);
+      cells = scaleFor(hiCells) > scaleFor(loCells) ? hiCells : loCells;
+    }
     below = cells;
     above = _size - below;
     // One scale for both sides, so that their bars can be compared.
-    _perUnit = math.min(
-      below > 0 && down > 0 ? below / down : double.infinity,
-      above > 0 && up > 0 ? above / up : double.infinity,
-    );
+    _perUnit = scaleFor(below);
   }
 
   final int _size;
@@ -300,7 +360,9 @@ final class _BarScale {
   /// [steps] of one cell.
   List<String> cells(num value, List<String> steps) {
     final side = value < 0 ? below : above;
-    if (value.isNaN || value == 0 || side == 0) return const [];
+    if (value.isNaN || value == 0 || side == 0 || _perUnit == 0) {
+      return const [];
+    }
     final glyphs = _ascii ? BarChartModel._ascii : steps;
     final share = value.isInfinite ? 1.0 : value.abs() / _unit;
     final length = value.isInfinite

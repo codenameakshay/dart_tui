@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
+import 'package:characters/characters.dart';
+
 import '../cmd.dart';
+import '../grapheme_width.dart';
 import '../model.dart';
 import '../msg.dart' show Msg;
 import '../view.dart';
@@ -24,7 +27,8 @@ final class ChartSeries {
   /// The character that marks this line on the chart and in the legend.
   ///
   /// Defaults to one of `●▲■◆○△`, or of `*+ox#@` with [ChartGlyphs.ascii], by
-  /// position. A marker that is not one cell wide is replaced by the default.
+  /// position. A marker that is not one cell wide, or not ASCII with
+  /// [ChartGlyphs.ascii], is replaced by the default.
   final String? marker;
 }
 
@@ -115,6 +119,7 @@ final class LineChartModel extends Model {
   /// The characters to draw with. Defaults to [ChartGlyphs.unicode].
   final ChartGlyphs glyphs;
 
+  /// Style configuration. Defaults to [ChartStyles.defaults].
   final ChartStyles styles;
 
   static const _markers = ['●', '▲', '■', '◆', '○', '△'];
@@ -140,17 +145,26 @@ final class LineChartModel extends Model {
     // Hand out rows and columns. The plot keeps 8 x 3 cells.
     final axis = grid.width > 8 && grid.height > 3 ? 1 : 0;
     var spare = grid.height - 3 - axis;
-    final xLabelRow = axis > 0 && spare > 0 && xLabels.isNotEmpty ? 1 : 0;
+    final hasXLabels = xLabels.any((label) => chartText(label).isNotEmpty);
+    final xLabelRow = axis > 0 && spare > 0 && hasXLabels ? 1 : 0;
     spare -= xLabelRow;
     var plotHeight = grid.height - axis - xLabelRow;
     var ticks = _ticks(plotHeight, lo, hi);
     var labelWidth = axis > 0 ? _scaleWidth(grid.width, ticks) : 0;
-    // The legend goes before the scale, and needs a cell for each name.
+    // The legend goes before the scale, and needs room for every name's first glyph.
+    final minNameWidth = series.fold<int>(1, (w, s) {
+      final name = chartText(s.label);
+      return name.isEmpty
+          ? w
+          : math.max(w, graphemeWidth(name.characters.first));
+    });
+    final legendRoom =
+        series.length * (2 + minNameWidth) + math.max(0, series.length - 1) * 2;
     final legendRow = labelWidth > 0 &&
             spare > 0 &&
             showLegend &&
             series.length > 1 &&
-            grid.width - labelWidth - axis >= series.length * 5 - 2
+            grid.width - labelWidth - axis >= legendRoom
         ? 1
         : 0;
     if (legendRow > 0) {
@@ -194,9 +208,11 @@ final class LineChartModel extends Model {
         chartRange(series.expand((s) => s.values), min: min, max: max);
     if (lo < hi) return (lo, hi);
     // Flat data: make room around it, but keep a limit the caller chose.
-    final room = lo == 0 ? 1.0 : lo.abs() / 2;
-    final up = max == null || min != null;
-    if (min == null && (lo != 0 || !up)) lo -= room;
+    final hasMin = min != null && min!.isFinite;
+    final hasMax = max != null && max!.isFinite;
+    final room = lo == 0 ? 1.0 : math.max(lo.abs() / 2, double.minPositive);
+    final up = !hasMax || hasMin;
+    if (!hasMin && (lo != 0 || !up)) lo -= room;
     if (up) hi += room;
     const most = double.maxFinite;
     return (lo.clamp(-most, most), hi.clamp(-most, most));
@@ -204,18 +220,37 @@ final class LineChartModel extends Model {
 
   /// The labels of the value axis and their share of the range.
   List<(double, String)> _ticks(int rows, double lo, double hi) {
+    if (hi <= lo) {
+      final text = formatChartScale([lo], formatValue).single;
+      return [(0.0, chartText(text))];
+    }
     final steps = switch (rows) { >= 9 => 4, >= 5 => 2, _ => 1 };
+    final halfSpan = hi / 2 - lo / 2;
+    final eps = halfSpan > 0 ? halfSpan * 2e-9 : (hi - lo) * 1e-9;
+    final ulp = halfSpan > 0 ? halfSpan * 2e-14 : (hi - lo) * 1e-14;
+    final safeSum =
+        lo.abs() < double.maxFinite / 8 && hi.abs() < double.maxFinite / 8;
     final values = <double>[];
     for (var i = 0; i <= steps; i++) {
-      final at = i / steps;
-      // Halved first, so that a very large range cannot overflow.
-      final half = lo / 2 * (1 - at) + hi / 2 * at;
+      var value = i == 0
+          ? lo
+          : i == steps
+              ? hi
+              : safeSum
+                  ? ((lo * (steps - i) + hi * i) / steps).clamp(lo, hi)
+                  : ((lo / steps) * (steps - i) + (hi / steps) * i)
+                      .clamp(lo, hi);
+      if (i > 0 && i < steps && value != 0) {
+        final clean = double.parse(value.toStringAsPrecision(15));
+        if (clean.isFinite && (clean - value).abs() <= ulp) value = clean;
+      }
       // Rounding can miss zero by a hair, and 1e-17 is not a useful label.
-      values.add(half.abs() < (hi / 2 - lo / 2) * 1e-9 ? 0 : half * 2);
+      values.add(value.abs() < eps ? 0.0 : value);
     }
     final texts = formatChartScale(values, formatValue);
     return [
-      for (var i = 0; i <= steps; i++) (i / steps, chartText(texts[i])),
+      for (var i = 0; i <= steps; i++)
+        (chartFraction(values[i], lo, hi), chartText(texts[i])),
     ];
   }
 
@@ -228,7 +263,15 @@ final class LineChartModel extends Model {
 
   String _marker(int index) {
     final own = series[index].marker;
-    if (own != null && getWidth(own) == 1 && chartText(own) == own) return own;
+    if (own != null &&
+        getWidth(own) == 1 &&
+        chartText(own) == own &&
+        (!_isAscii ||
+            (own.length == 1 &&
+                own.codeUnitAt(0) >= 0x20 &&
+                own.codeUnitAt(0) <= 0x7e))) {
+      return own;
+    }
     final defaults = _isAscii ? _asciiMarkers : _markers;
     return defaults[index % defaults.length];
   }
@@ -258,6 +301,7 @@ final class LineChartModel extends Model {
     for (final i in [0, if (last > 0) last, for (var i = 1; i < last; i++) i]) {
       final text = truncate(chartText(xLabels[i]), room);
       final cells = getWidth(text);
+      if (cells == 0) continue;
       final center = last == 0 ? 0 : i * (room - 1) / last;
       final x = (center - (cells - 1) / 2).round().clamp(0, room - cells);
       final end = x + cells;
@@ -297,9 +341,15 @@ final class LineChartModel extends Model {
     if (_isAscii || series.length < 2) return;
 
     // Markers, about every 16 columns, in different columns for each line.
+    // Place shorter/sparser series first so longer ones do not take their cells.
     final used = <int>{};
     final step = math.min(plot.width, math.max(16, series.length * 3));
-    for (var i = 0; i < series.length; i++) {
+    final counts = [
+      for (final path in paths) path.where((row) => row >= 0).length,
+    ];
+    final order = [for (var i = 0; i < series.length; i++) i]..sort((a, b) =>
+        counts[a] != counts[b] ? counts[a].compareTo(counts[b]) : a - b);
+    for (final i in order) {
       bool mark(int x) {
         final row = paths[i][x];
         if (row < 0 || !used.add(row * plot.width + x)) return false;

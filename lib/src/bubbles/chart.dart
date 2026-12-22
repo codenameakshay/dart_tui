@@ -28,7 +28,8 @@ typedef ChartValueFormat = String Function(double value);
 /// [LineChartModel].
 ///
 /// Charts have an exact size, so only colours and text attributes of a [Style]
-/// are used: its padding, margin, border, width and height are ignored.
+/// are used: its padding, margin, border, width, height and transform are
+/// ignored.
 final class ChartStyles {
   const ChartStyles({
     this.series = const [Style()],
@@ -140,12 +141,20 @@ final class ChartGrid {
   /// Writes [char], which must be one cell wide.
   void put(int x, int y, String char, Style style) {
     if (x < 0 || y < 0 || x >= width || y >= height) return;
+    if (_chars[y][x].isEmpty && x > 0) {
+      _chars[y][x - 1] = ' ';
+      _styles[y][x - 1] = null;
+    } else if (x + 1 < width && _chars[y][x + 1].isEmpty) {
+      _chars[y][x + 1] = ' ';
+      _styles[y][x + 1] = null;
+    }
     _chars[y][x] = char;
     _styles[y][x] = style;
   }
 
   /// Writes [text] from column [x], cut to [maxWidth] cells.
   void text(int x, int y, String text, Style style, int maxWidth) {
+    if (x < 0 || y < 0 || x >= width || y >= height || maxWidth <= 0) return;
     var column = x;
     final room = math.min(maxWidth, width - x);
     for (final char in truncate(chartText(text), room).characters) {
@@ -160,18 +169,22 @@ final class ChartGrid {
 
   /// Like [text], with [text] at the right end of the [cells] cells from [x].
   void textRight(int x, int y, String text, Style style, int cells) {
-    final pad = cells - getWidth(chartText(text));
-    this.text(x + math.max(0, pad), y, text, style, cells);
+    if (cells <= 0) return;
+    final shown = truncate(chartText(text), cells);
+    this.text(x + math.max(0, cells - getWidth(shown)), y, shown, style, cells);
   }
 
   /// Like [text], centred in the [cells] cells from [x].
   void textCenter(int x, int y, String text, Style style, int cells) {
-    final pad = cells - getWidth(chartText(text));
-    this.text(x + math.max(0, pad ~/ 2), y, text, style, cells);
+    if (cells <= 0) return;
+    final shown = truncate(chartText(text), cells);
+    this.text(x + math.max(0, (cells - getWidth(shown)) ~/ 2), y, shown, style,
+        cells);
   }
 
   String render() {
     if (isEmpty) return '';
+    final cached = Map<Style, Style>.identity();
     final out = StringBuffer();
     for (var y = 0; y < height; y++) {
       if (y > 0) out.write('\n');
@@ -181,15 +194,44 @@ final class ChartGrid {
         for (; x < width && identical(_styles[y][x], style); x++) {
           run.write(_chars[y][x]);
         }
-        // Inline drops padding, borders and sizes, which would break the grid.
+        // Drop padding, borders, sizes and transforms, which would break the grid.
         out.write(style == null
             ? run.toString()
-            : style.withInline(true).render(run.toString()));
+            : cached.putIfAbsent(style, () => _cellStyle(style)).render(
+                  run.toString(),
+                ));
       }
     }
     return out.toString();
   }
 }
+
+Style _cellStyle(Style style) => Style(
+      foreground256: style.foreground256,
+      background256: style.background256,
+      foregroundRgb: style.foregroundRgb,
+      backgroundRgb: style.backgroundRgb,
+      foregroundComplete: style.foregroundComplete,
+      backgroundComplete: style.backgroundComplete,
+      adaptiveForeground: style.adaptiveForeground,
+      adaptiveBackground: style.adaptiveBackground,
+      isBold: style.isBold,
+      isDim: style.isDim,
+      isItalic: style.isItalic,
+      isUnderline: style.isUnderline,
+      underlineStyle: style.underlineStyle,
+      underlineColor: style.underlineColor,
+      isStrikethrough: style.isStrikethrough,
+      isReverse: style.isReverse,
+      isBlink: style.isBlink,
+      isOverline: style.isOverline,
+      underlineSpaces: style.underlineSpaces,
+      strikethroughSpaces: style.strikethroughSpaces,
+      inline: true,
+      profile: style.profile,
+      hyperlinkUrl: style.hyperlinkUrl,
+      hyperlinkParams: style.hyperlinkParams,
+    );
 
 final _controls = RegExp(r'[\x00-\x1f\x7f-\x9f]+');
 
@@ -219,10 +261,12 @@ String chartText(String text) => stripAnsi(text).replaceAll(_controls, ' ');
 }
 
 /// Where [value] is between [lo] and [hi], from 0 to 1. Values outside, and
-/// infinite ones, are at the nearest end. A flat range gives 0.
+/// infinite ones, are at the nearest end. A flat range gives 0 at or below it
+/// and 1 above it.
 double chartFraction(double value, double lo, double hi) {
   if (value == double.infinity) return 1;
-  if (value == double.negativeInfinity || hi <= lo) return 0;
+  if (value == double.negativeInfinity) return 0;
+  if (hi <= lo) return value > hi ? 1 : 0;
   final span = hi - lo;
   final at = span.isFinite
       ? (value - lo) / span
@@ -234,27 +278,49 @@ double chartFraction(double value, double lo, double hi) {
 String formatChartValue(double value, [int digits = 3]) {
   if (value.isNaN) return 'n/a';
   if (value.isInfinite) return value > 0 ? 'inf' : '-inf';
-  final rounded = double.parse(value.toStringAsPrecision(digits));
-  final size = rounded.abs();
-  if (size == 0) return '0';
-  if (size < 1e-4 || size >= 1e15) {
-    // From the text, since rounding up the largest double gives infinity.
-    return value
-        .toStringAsExponential(math.max(0, digits - 1))
-        .replaceFirst(RegExp(r'\.?0+e'), 'e')
-        .replaceFirst('e+', 'e');
+  if (value == 0) return '0';
+  final keep = math.max(1, digits);
+  var (sig, exp) = _decimalParts(value.abs().toString());
+  if (sig.length > keep) {
+    (sig, exp) = _decimalParts(value.abs().toStringAsExponential(keep - 1));
   }
-  for (final (unit, suffix) in const [
-    (1e12, 'T'),
-    (1e9, 'G'),
-    (1e6, 'M'),
-    (1e3, 'k'),
-  ]) {
-    if (size >= unit) {
-      return '${_plainNumber(rounded / unit, digits)}$suffix';
-    }
+  final sign = value < 0 ? '-' : '';
+  if (exp < -4 || exp >= 15) {
+    final frac = sig.length > 1 ? '.${sig.substring(1)}' : '';
+    return '$sign${sig[0]}${frac}e$exp';
   }
-  return _plainNumber(rounded, digits);
+  if (exp >= 3) {
+    const suffixes = ['k', 'M', 'G', 'T'];
+    return '$sign${_decimalString(sig, exp % 3 + 1)}${suffixes[exp ~/ 3 - 1]}';
+  }
+  if (exp >= 0) return '$sign${_decimalString(sig, exp + 1)}';
+  return '${sign}0.${'0' * (-exp - 1)}$sig';
+}
+
+(String, int) _decimalParts(String text) {
+  final e = text.indexOf('e');
+  var mantissa = e < 0 ? text : text.substring(0, e);
+  var exp = e < 0 ? 0 : int.parse(text.substring(e + 1));
+  final dot = mantissa.indexOf('.');
+  if (dot >= 0) {
+    exp -= mantissa.length - dot - 1;
+    mantissa = mantissa.substring(0, dot) + mantissa.substring(dot + 1);
+  }
+  var start = 0;
+  while (start < mantissa.length && mantissa.codeUnitAt(start) == 0x30) {
+    start++;
+  }
+  var end = mantissa.length;
+  while (end > start && mantissa.codeUnitAt(end - 1) == 0x30) {
+    end--;
+  }
+  exp += mantissa.length - start - 1;
+  return (mantissa.substring(start, end), exp);
+}
+
+String _decimalString(String sig, int whole) {
+  if (sig.length <= whole) return '$sig${'0' * (whole - sig.length)}';
+  return '${sig.substring(0, whole)}.${sig.substring(whole)}';
 }
 
 String _plainNumber(double value, int digits) {
@@ -279,6 +345,7 @@ List<String> formatChartScale(List<double> values, ChartValueFormat? format) {
 String chartPlainValue(double value, ChartValueFormat? format) {
   if (format != null) return chartText(format(value));
   if (!value.isFinite) return formatChartValue(value);
+  if (value == 0) return '0';
   return _plainNumber(value, 6);
 }
 

@@ -65,6 +65,7 @@ final class SparklineModel extends Model {
   /// Style of the bars. Defaults to the first of [ChartStyles.series].
   final Style? style;
 
+  /// Style configuration. Defaults to [ChartStyles.defaults].
   final ChartStyles styles;
 
   static const _blocks = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
