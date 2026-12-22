@@ -253,23 +253,55 @@ void main() {
 
   group('styles that skip spaces', () {
     const close = '\x1b[0m';
-    for (final (name, style, open) in [
+    for (final (name, style, open, off) in [
       (
         'underlineSpaces',
         const Style(isUnderline: true, underlineSpaces: false),
-        '\x1b[4m'
+        '\x1b[4m',
+        '\x1b[24m',
       ),
       (
         'strikethroughSpaces',
         const Style(isStrikethrough: true, strikethroughSpaces: false),
-        '\x1b[9m'
+        '\x1b[9m',
+        '\x1b[29m',
       ),
     ]) {
+      test('$name writes plain text as before', () {
+        expect(style.render('a b'), '${open}a$close ${open}b$close');
+      });
+
       test('$name keeps inner colours after a space', () {
+        const red = '\x1b[31m';
         expect(
-          style.render('\x1b[31ma b$close c'),
-          '$open\x1b[31ma$close $open\x1b[31mb$close$close ${open}c$close',
+          style.render('${red}a b$close c'),
+          '$open${red}a$open$red$off $open${red}b$close$close ${open}c$close',
         );
+      });
+
+      test('$name keeps the background of a space', () {
+        const bg = '\x1b[48;5;4m';
+        final out = style.backgroundColor256(4).render('a b');
+        expect(out, '$open${bg}a$open$bg$off ${open}b$close');
+        const innerBg = '\x1b[41m';
+        expect(style.render('${innerBg}a b'), contains('$innerBg$off '));
+        // An inner reset does not leave a gap in the outer background.
+        expect(style.backgroundColor256(4).render('\x1b[1ma$close b'),
+            contains('$close$open$bg$off '));
+      });
+
+      test('$name keeps one link over all words', () {
+        final out = style.withHyperlink('u').render('a b c');
+        expect(']8;;u'.allMatches(out), hasLength(1));
+        expect(']8;;'.allMatches(out), hasLength(2));
+        expect(stripAnsi(out), 'a b c');
+      });
+
+      test('$name goes on with the outer link after an inner one', () {
+        final out = style
+            .withHyperlink('out')
+            .render('\x1b]8;;in\x1b\\a\x1b]8;;\x1b\\ b');
+        expect(out.split(' ').last, startsWith('\x1b]8;;out\x1b\\'));
       });
 
       test('$name does not break hyperlinks that contain a space', () {
@@ -285,8 +317,9 @@ void main() {
 
       test('$name keeps an inner hyperlink after a space', () {
         const link = '\x1b]8;;in\x1b\\', linkEnd = '\x1b]8;;\x1b\\';
-        expect(style.withHyperlink('out').render('${link}a b$linkEnd'),
-            contains(' \x1b]8;;out\x1b\\$open${link}b'));
+        final out = style.withHyperlink('out').render('${link}a b$linkEnd');
+        final words = out.split(link).last.split(linkEnd).first;
+        expect(stripAnsi(words), 'a b');
       });
 
       test('$name does not repeat every ended colour at each space', () {

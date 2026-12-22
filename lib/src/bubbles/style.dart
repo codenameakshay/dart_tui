@@ -987,22 +987,44 @@ final class Style {
     final reOpen = '$linkOpen$sgrOpen';
     final lineBreak = '$close\n$reOpen';
 
-    if ((effectiveUnderline != UnderlineStyle.none && !underlineSpaces) ||
-        ((isStrikethrough ?? false) && !strikethroughSpaces)) {
-      // Wrap each word individually. The styles inside [value] go on after the
-      // space, and spaces inside its escape sequences are not text.
+    final isStruck = isStrikethrough ?? false;
+    final skipsUnderline = underlineCode != null && !underlineSpaces;
+    final skipsStrike = isStruck && !strikethroughSpaces;
+    if (skipsUnderline || skipsStrike) {
+      // Spaces inside the escape sequences of [value] are not text.
+      final linesOff =
+          '${skipsUnderline ? '\x1b[24m' : ''}${skipsStrike ? '\x1b[29m' : ''}';
+      final linesOn =
+          '${skipsUnderline ? underlineCode : ''}${skipsStrike ? '\x1b[9m' : ''}';
+      // Whether more of this style than those lines shows on a space.
+      final showsOnSpaces = effectiveBg != null ||
+          linkOpen.isNotEmpty ||
+          (isReverse ?? false) ||
+          (isOverline ?? false) ||
+          (underlineCode != null && !skipsUnderline) ||
+          (isStruck && !skipsStrike);
       final inner = AnsiStateTracker();
+      var isLinkClosed = false;
       final out = StringBuffer(reOpen);
       for (final token in tokenizeAnsi(value)) {
         if (token.isControl) {
           inner.accept(token.value);
           out.write(token.value);
+          if (token.value.startsWith('\x1b]8;')) {
+            isLinkClosed = inner.hyperlinkOpenSequence.isEmpty;
+          }
         } else if (token.value.startsWith(' ')) {
+          if (!showsOnSpaces && inner.openSequence.isEmpty) {
+            out.write('$close $reOpen${token.value.substring(1)}');
+            continue;
+          }
+          // Only the lines stop, so that a background or link has no gaps. A
+          // reset in [value] ended the outer style; it starts again here.
           _limitState(inner);
-          // The outer link replaced the inner one.
-          final link = linkOpen.isEmpty ? '' : inner.hyperlinkOpenSequence;
-          out.write('$close $reOpen$link${inner.sgrOpenSequence}'
-              '${token.value.substring(1)}');
+          final innerOpen = inner.sgrOpenSequence;
+          out.write('$sgrOpen$innerOpen$linesOff${token.value}'
+              '${isLinkClosed ? linkOpen : ''}$linesOn$innerOpen');
+          isLinkClosed = false;
         } else {
           out.write(token.value.replaceAll('\n', lineBreak));
         }
