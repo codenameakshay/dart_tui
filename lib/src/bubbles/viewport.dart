@@ -546,6 +546,11 @@ final class ViewportModel extends Model {
         } while (start < line.length);
         continue;
       }
+      if (!softWrap && !line.contains('\x1b')) {
+        rows.add(_ViewportRow(line, lineIndex, 0, line.characters.length,
+            open: open, close: close));
+        continue;
+      }
       var text = StringBuffer();
       // Escape sequences wait for the next grapheme, so none ends a row.
       final pending = StringBuffer();
