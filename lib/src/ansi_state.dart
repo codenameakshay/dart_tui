@@ -84,16 +84,24 @@ String stripAnsiSequences(String input) {
 ///
 /// Active state is also closed at the end so callers cannot leak it into the
 /// rest of a terminal frame.
-String balanceAnsiState(String input) {
+///
+/// Text that never fully resets opens every earlier style again on each line.
+/// With [limitStyles], lines open only what is still on once that has reached
+/// 256 characters. This changes bytes but not the picture, so the renderers do
+/// not ask for it.
+String balanceAnsiState(String input, {bool limitStyles = false}) {
   if (!input.contains(_escape)) return input;
   final state = AnsiStateTracker();
   final output = StringBuffer();
+  var isLong = false;
   for (final token in tokenizeAnsi(input)) {
     if (token.isNewline) {
       output
         ..write(state.closeSequence)
-        ..write('\n')
-        ..write(state.openSequence);
+        ..write('\n');
+      isLong = isLong || limitStyles && state.sgrOpenSequence.length >= 256;
+      if (isLong) state.dropEndedStyles(keepEnds: true);
+      output.write(state.openSequence);
       continue;
     }
     output.write(token.value);
@@ -150,9 +158,17 @@ final class AnsiStateTracker {
   /// Otherwise only a full reset drops any, so in text that ends its colours
   /// with `ESC[39m` they pile up. Callers ask for this because it changes the
   /// bytes of [sgrOpenSequence], though not what they mean.
-  void dropEndedStyles() {
+  ///
+  /// With [keepEnds], codes that end a style stay, one for each: inside another
+  /// style, `ESC[39m` ends the colour of that one too.
+  void dropEndedStyles({bool keepEnds = false}) {
     if (_sgr.isEmpty) return;
     final active = <int, String>{}; // Values by what they set.
+    void setOff(int key, String value) {
+      active.remove(key);
+      if (keepEnds) active[key] = value;
+    }
+
     for (final match in _sgrPattern.allMatches(sgrOpenSequence)) {
       final parts = match[1]!.split(';');
       for (var i = 0; i < parts.length;) {
@@ -179,12 +195,13 @@ final class AnsiStateTracker {
             active
               ..remove(1)
               ..remove(2);
+            setOff(22, value);
           case 23 || 24 || 25 || 27 || 28 || 29:
-            active.remove(code - 20);
+            setOff(code - 20, value);
           case 39 || 49 || 59:
-            active.remove(code - 1);
+            setOff(code - 1, value);
           case 55:
-            active.remove(53);
+            setOff(53, value);
           case >= 30 && <= 37 || >= 90 && <= 97:
             active[38] = value;
           case >= 40 && <= 47 || >= 100 && <= 107:
