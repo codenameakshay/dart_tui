@@ -12,7 +12,7 @@ executables:
   pubgrade: pubgrade
 
 dependencies:
-  # Becomes `dart_tui: ^3.4.0` (the first release with Layout) when this
+  # Becomes `dart_tui: ^3.6.0` (the first release with renderMarkdown) when this
   # package is published.
   dart_tui:
     path: ../..
