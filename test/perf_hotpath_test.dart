@@ -147,17 +147,20 @@ void rendererTests() {
           }
 
           // The same amount of text, in many short pieces and in one. In turns,
-          // and only the fastest runs count, so a busy machine slows both.
+          // and only the fastest runs count, so a busy machine slows both. A
+          // few runs can all meet a pause, so a slow result gets more of them.
           const pieces = 60;
           final short = start * 300;
           final long = short * pieces;
           time(short, pieces); // Warm up.
-          final times = [
-            for (var i = 0; i < 3; i++) (time(short, pieces), time(long, 1)),
-          ];
+          var shortest = time(short, pieces);
+          var longest = time(long, 1);
+          for (var i = 0; i < 4 && longest >= shortest * 12; i++) {
+            shortest = min(shortest, time(short, pieces));
+            longest = min(longest, time(long, 1));
+          }
           expect(
-            times.map((time) => time.$2).reduce(min) /
-                times.map((time) => time.$1).reduce(min),
+            longest / shortest,
             lessThan(12),
             reason: 'about 1 is expected, and about 60 if every start scans '
                 'to the end',
