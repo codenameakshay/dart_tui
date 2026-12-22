@@ -139,7 +139,10 @@ final class Style {
   /// Whether spaces inside struck-through text are also struck through (default true).
   final bool strikethroughSpaces;
 
+  /// Blank cells between the content and the border. Negative sides count as 0.
   final EdgeInsets padding;
+
+  /// Blank cells outside the border. Negative sides count as 0.
   final EdgeInsets margin;
   final Border border;
 
@@ -159,9 +162,18 @@ final class Style {
   /// Horizontal alignment of [borderTitle] within the top edge.
   final Align borderTitleAlignment;
 
+  /// Content width in columns, without the border and margin. `null` = fit the
+  /// content. Negative values count as 0.
   final int? width;
+
+  /// Content height in rows, without the border and margin. `null` = fit the
+  /// content. Negative values count as 0.
   final int? height;
+
+  /// Widest content, used when [width] is null. Negative values count as 0.
   final int? maxWidth;
+
+  /// Tallest content, used when [height] is null. Negative values count as 0.
   final int? maxHeight;
   final Align align;
   final AlignVertical alignVertical;
@@ -272,36 +284,55 @@ final class Style {
       copyWith(marginBackground: value);
   Style withBorderTitle(String title, {Align alignment = Align.left}) =>
       copyWith(borderTitle: title, borderTitleAlignment: alignment);
-  Style withWidth(int? value) => copyWith(width: value);
-  Style withHeight(int? value) => copyWith(height: value);
-  Style withMaxWidth(int? value) => copyWith(maxWidth: value);
-  Style withMaxHeight(int? value) => copyWith(maxHeight: value);
+
+  /// Sets [width], or removes it when [value] is null.
+  Style withWidth(int? value) =>
+      value == null ? _copyWithNull('width') : copyWith(width: value);
+
+  /// Sets [height], or removes it when [value] is null.
+  Style withHeight(int? value) =>
+      value == null ? _copyWithNull('height') : copyWith(height: value);
+
+  /// Sets [maxWidth], or removes it when [value] is null.
+  Style withMaxWidth(int? value) =>
+      value == null ? _copyWithNull('maxWidth') : copyWith(maxWidth: value);
+
+  /// Sets [maxHeight], or removes it when [value] is null.
+  Style withMaxHeight(int? value) =>
+      value == null ? _copyWithNull('maxHeight') : copyWith(maxHeight: value);
   Style withAlign(Align value) => copyWith(align: value);
   Style withAlignVertical(AlignVertical value) =>
       copyWith(alignVertical: value);
   Style withInline(bool value) => copyWith(inline: value);
   Style withWordWrap(bool value) => copyWith(wordWrap: value);
   Style withTabWidth(int value) => copyWith(tabWidth: value);
-  Style withProfile(ColorProfile? value) => copyWith(profile: value);
+
+  /// Sets [profile], or removes it when [value] is null, so that
+  /// [defaultProfile] applies.
+  Style withProfile(ColorProfile? value) =>
+      value == null ? _copyWithNull('profile') : copyWith(profile: value);
   Style withAdaptiveForeground(AdaptiveColor value) =>
       copyWith(adaptiveForeground: value);
   Style withAdaptiveBackground(AdaptiveColor value) =>
       copyWith(adaptiveBackground: value);
-  Style withTransform(String Function(String)? fn) => copyWith(transform: fn);
+
+  /// Sets [transform], or removes it when [fn] is null.
+  Style withTransform(String Function(String)? fn) =>
+      fn == null ? _copyWithNull('transform') : copyWith(transform: fn);
   Style withHyperlink(String url, {String params = ''}) =>
       copyWith(hyperlinkUrl: url, hyperlinkParams: params);
 
   // Unset helpers (set nullable booleans back to null for inheritance)
-  Style unsetBold() => _copyWithNullBool('isBold');
-  Style unsetDim() => _copyWithNullBool('isDim');
-  Style unsetItalic() => _copyWithNullBool('isItalic');
-  Style unsetUnderline() => _copyWithNullBool('isUnderline');
-  Style unsetStrikethrough() => _copyWithNullBool('isStrikethrough');
-  Style unsetReverse() => _copyWithNullBool('isReverse');
-  Style unsetBlink() => _copyWithNullBool('isBlink');
-  Style unsetOverline() => _copyWithNullBool('isOverline');
+  Style unsetBold() => _copyWithNull('isBold');
+  Style unsetDim() => _copyWithNull('isDim');
+  Style unsetItalic() => _copyWithNull('isItalic');
+  Style unsetUnderline() => _copyWithNull('isUnderline');
+  Style unsetStrikethrough() => _copyWithNull('isStrikethrough');
+  Style unsetReverse() => _copyWithNull('isReverse');
+  Style unsetBlink() => _copyWithNull('isBlink');
+  Style unsetOverline() => _copyWithNull('isOverline');
 
-  Style _copyWithNullBool(String field) {
+  Style _copyWithNull(String field) {
     return Style(
       foreground256: foreground256,
       background256: background256,
@@ -331,17 +362,17 @@ final class Style {
       marginBackground: marginBackground,
       borderTitle: borderTitle,
       borderTitleAlignment: borderTitleAlignment,
-      width: width,
-      height: height,
-      maxWidth: maxWidth,
-      maxHeight: maxHeight,
+      width: field == 'width' ? null : width,
+      height: field == 'height' ? null : height,
+      maxWidth: field == 'maxWidth' ? null : maxWidth,
+      maxHeight: field == 'maxHeight' ? null : maxHeight,
       align: align,
       alignVertical: alignVertical,
       inline: inline,
       wordWrap: wordWrap,
       tabWidth: tabWidth,
-      profile: profile,
-      transform: transform,
+      profile: field == 'profile' ? null : profile,
+      transform: field == 'transform' ? null : transform,
       hyperlinkUrl: hyperlinkUrl,
       hyperlinkParams: hyperlinkParams,
     );
@@ -503,29 +534,49 @@ final class Style {
     } else {
       final lines = expanded.split('\n');
       final wrapped = _applyWordWrap(lines);
+      // Word wrap closes every line it returns.
+      final isWrapped = !identical(wrapped, lines);
       final padded = _applyPadding(wrapped);
-      final constrained = _applyConstraints(padded);
-      final withBorder = _applyBorder(constrained);
+      final constrained = _applyConstraints(padded, isWrapped);
+      final closed = isWrapped ? constrained : _closeLinesInFrame(constrained);
+      final withBorder = _applyBorder(closed);
       final withMargin = _applyMargin(withBorder);
-      final content = balanceAnsiState(withMargin.join('\n'));
-      result = _wrapAnsi(content);
+      final joined = withMargin.join('\n');
+      // Closed lines stay closed, unless the title or a border character opens
+      // a style.
+      final isClosed = (isWrapped || !identical(closed, constrained)) &&
+          borderTitle.isEmpty &&
+          !border._hasEscape;
+      result = _wrapAnsi(isClosed ? joined : balanceAnsiState(joined));
     }
     return transform != null ? transform!(result) : result;
   }
 
   // ── Internal pipeline ─────────────────────────────────────────────────────
 
-  /// If [wordWrap] is true, expand lines that exceed the target width.
+  /// If [wordWrap] is true, expand lines that exceed the target width. A style
+  /// that spans lines is closed on each, so it does not run into the padding.
   List<String> _applyWordWrap(List<String> lines) {
     if (!wordWrap) return lines;
     final targetWidth = width ?? maxWidth;
     if (targetWidth == null) return lines;
+    final padding = _nonNegative(this.padding);
     final innerWidth = targetWidth - padding.left - padding.right;
     if (innerWidth <= 0) return lines;
-    return lines.expand((line) => _wordWrapLine(line, innerWidth)).toList();
+    return _closeLines(
+      lines.expand((line) => _wordWrapLine(line, innerWidth)).toList(),
+    );
   }
 
+  static EdgeInsets _nonNegative(EdgeInsets insets) => EdgeInsets.only(
+        top: insets.top < 0 ? 0 : insets.top,
+        right: insets.right < 0 ? 0 : insets.right,
+        bottom: insets.bottom < 0 ? 0 : insets.bottom,
+        left: insets.left < 0 ? 0 : insets.left,
+      );
+
   List<String> _applyPadding(List<String> lines) {
+    final padding = _nonNegative(this.padding);
     final maxW = lines.fold<int>(
       0,
       (m, line) {
@@ -551,20 +602,16 @@ final class Style {
     return out;
   }
 
-  List<String> _applyConstraints(List<String> lines) {
+  List<String> _applyConstraints(List<String> lines, bool isWrapped) {
     var result = lines;
 
     // Width constraint
     final targetWidth = width ?? maxWidth;
     if (targetWidth != null) {
-      result = result.expand((line) {
-        final vis = _visibleWidth(line);
-        if (vis > targetWidth) {
-          // wordWrap was already applied before padding; here just truncate
-          return [_truncateVisible(line, targetWidth)];
-        }
-        return [line];
-      }).toList();
+      // wordWrap was already applied before padding; here just truncate
+      result = isWrapped
+          ? _cutClosedLines(result, targetWidth)
+          : _cutLines(result, targetWidth);
     }
 
     // Alignment (horizontal) applied to target width
@@ -592,8 +639,9 @@ final class Style {
     }
 
     // Height constraint
-    final targetHeight = height ?? maxHeight;
+    var targetHeight = height ?? maxHeight;
     if (targetHeight != null) {
+      if (targetHeight < 0) targetHeight = 0;
       if (result.length > targetHeight) {
         result = result.sublist(0, targetHeight);
       } else if (height != null && result.length < height!) {
@@ -603,6 +651,110 @@ final class Style {
     }
 
     return result;
+  }
+
+  /// Cuts lines from [_closeLines] that are wider than [width], and keeps the
+  /// outer colours that it opened again at their end, before any padding.
+  List<String> _cutClosedLines(List<String> lines, int width) {
+    final outerOpen = _outerOpen;
+    return [
+      for (final line in lines)
+        if (_visibleWidth(line) <= width)
+          line
+        else if (outerOpen.isNotEmpty && line.trimRight().endsWith(outerOpen))
+          '${_truncateVisible(line, width)}$outerOpen'
+        else
+          _truncateVisible(line, width),
+    ];
+  }
+
+  /// Cuts the lines wider than [width]. A style that a cut closes, and the
+  /// codes it drops, still count for the lines below.
+  List<String> _cutLines(List<String> lines, int width) {
+    if (width <= 0) return List.filled(lines.length, '');
+    final tooWide = [for (final line in lines) _visibleWidth(line) > width];
+    if (!tooWide.contains(true)) return lines;
+    final outerOpen = _outerOpen;
+    var state = AnsiStateTracker();
+    final out = <String>[];
+    var reopen = '';
+    for (final (i, line) in lines.indexed) {
+      if (tooWide[i]) {
+        out.add('$reopen${_truncateVisible(line, width, state, outerOpen)}');
+        state = _compactState(state);
+        reopen = state.openSequence;
+      } else {
+        out.add('$reopen$line');
+        reopen = '';
+        _acceptLine(state, line);
+        state = _compactState(state);
+      }
+    }
+    return out;
+  }
+
+  /// Gives every line its own complete styling when a border or margin will go
+  /// around it: their resets would end a style that spans lines, and that
+  /// style would colour them.
+  List<String> _closeLinesInFrame(List<String> lines) {
+    final hasFrame = border.enabled ||
+        marginBackground != null ||
+        margin.top > 0 ||
+        margin.right > 0 ||
+        margin.bottom > 0 ||
+        margin.left > 0;
+    if (!hasFrame || !lines.any((line) => line.contains('\x1b'))) return lines;
+    final widths = [for (final line in lines) _visibleWidth(line)];
+    final maxW = widths.fold<int>(0, (m, w) => w > m ? w : m);
+    // Without a border, a margin background fills short lines itself.
+    final padsLines = border.enabled || marginBackground == null;
+    return _closeLines([
+      for (final (i, line) in lines.indexed)
+        padsLines ? '$line${' ' * (maxW - widths[i])}' : line,
+    ]);
+  }
+
+  /// The codes that open the colours and attributes of this [Style].
+  String get _outerOpen =>
+      copyWith(hyperlinkUrl: '')._wrapAnsi('\x00').split('\x00').first;
+
+  /// Closes the styles still open at the end of each line and opens them again
+  /// on the next. The colours of this [Style] are opened again after each
+  /// closed line, for the cells on its right.
+  List<String> _closeLines(List<String> lines) {
+    if (!lines.any((line) => line.contains('\x1b'))) return lines;
+    final outerOpen = _outerOpen;
+    var state = AnsiStateTracker();
+    final out = <String>[];
+    for (final line in lines) {
+      final reopen = state.openSequence;
+      _acceptLine(state, line);
+      final close = state.closeSequence;
+      out.add('$reopen$line$close${close.isEmpty ? '' : outerOpen}');
+      state = _compactState(state);
+    }
+    return out;
+  }
+
+  static void _acceptLine(AnsiStateTracker state, String line) {
+    if (!line.contains('\x1b')) return;
+    for (final token in tokenizeAnsi(line)) {
+      if (token.isControl) state.accept(token.value);
+    }
+  }
+
+  /// Drops codes that a later identical code repeats. Without this, text that
+  /// ends its colours with `ESC[39m` and never resets would reopen every
+  /// earlier colour on each line.
+  static AnsiStateTracker _compactState(AnsiStateTracker state) {
+    if (state.sgrOpenSequence.length < 256) return state;
+    final codes = {
+      for (final token in tokenizeAnsi(state.openSequence).reversed)
+        token.value,
+    };
+    final compact = AnsiStateTracker();
+    codes.toList().reversed.forEach(compact.accept);
+    return compact;
   }
 
   static List<String> _distributeVerticalPadding(
@@ -700,6 +852,7 @@ final class Style {
   }
 
   List<String> _applyMargin(List<String> lines) {
+    final margin = _nonNegative(this.margin);
     final maxW = lines.fold<int>(
       0,
       (m, line) {
@@ -957,7 +1110,13 @@ List<String> _wordWrapLine(String line, int maxWidth) {
     recalculate();
   }
 
-  if (current.isNotEmpty) emit(current);
+  if (result.isNotEmpty && current.every((token) => token.isControl)) {
+    // Codes after the last break style nothing; a line of their own would show
+    // as an extra blank row.
+    result.last += current.map((token) => token.value).join();
+  } else if (current.isNotEmpty) {
+    emit(current);
+  }
   return result.isEmpty ? [''] : result;
 }
 
@@ -1199,23 +1358,44 @@ int _visibleWidth(String s) {
 }
 
 /// Truncate [s] to at most [maxWidth] visible columns, preserving ANSI codes.
-String _truncateVisible(String s, int maxWidth) {
+///
+/// [state] holds the styles open before [s], and then those open after all of
+/// it, including the part cut off. [outerOpen] follows the cut when that closes
+/// only styles from before [s], so that they do not end the outer style too.
+String _truncateVisible(
+  String s,
+  int maxWidth, [
+  AnsiStateTracker? state,
+  String outerOpen = '',
+]) {
   if (_visibleWidth(s) <= maxWidth) return s;
   if (maxWidth <= 0) return '';
   var currentWidth = 0;
   final b = StringBuffer();
-  final state = AnsiStateTracker();
+  final open = state ?? AnsiStateTracker();
+  final before = open.sgrOpenSequence;
+  var isCut = false;
   for (final token in tokenizeAnsi(s)) {
     if (token.isControl) {
-      b.write(token.value);
-      state.accept(token.value);
+      if (!isCut) b.write(token.value);
+      open.accept(token.value);
       continue;
     }
-    if (currentWidth + token.width > maxWidth) break;
+    if (isCut) continue;
+    if (currentWidth + token.width > maxWidth) {
+      b.write(open.closeSequence);
+      if (before.isNotEmpty && open.sgrOpenSequence == before) {
+        b.write(outerOpen);
+      }
+      isCut = true;
+      if (state == null) break;
+      continue;
+    }
     b.write(token.value);
     currentWidth += token.width;
   }
-  b.write(state.closeSequence);
+  // A code inside a grapheme can make the parts narrower than the whole.
+  if (!isCut) b.write(open.closeSequence);
   return b.toString();
 }
 
@@ -1400,6 +1580,10 @@ final class Border {
     this.showBottom = true,
     this.showLeft = true,
   });
+
+  bool get _hasEscape =>
+      '$topLeft$topRight$bottomLeft$bottomRight$horizontal$vertical'
+          .contains('\x1b');
 
   static const none = Border(
     enabled: false,
@@ -1603,7 +1787,8 @@ String gradientText(String text, List<RgbColor> colors) {
 /// Render [text] with a per-character horizontal background color gradient.
 ///
 /// Like [gradientText] but applies colors to the background (`\x1b[48;2;...`).
-/// An optional [foreground] [Style] is applied to the whole string.
+/// The text colour and attributes (bold, underline and so on) of an optional
+/// [foreground] [Style] are applied to the whole string.
 String gradientBackground(
   String text,
   List<RgbColor> colors, {
@@ -1614,6 +1799,10 @@ String gradientBackground(
   if (chars.isEmpty) return '';
   final profile = Style.defaultProfile;
   final fgCode = foreground != null ? _extractFgCode(foreground, profile) : '';
+  // As in [Style.render], the spaces of such a style get no text styling.
+  final plainSpaces = foreground != null &&
+      (!foreground.underlineSpaces && fgCode.contains('\x1b[4') ||
+          !foreground.strikethroughSpaces && fgCode.contains('\x1b[9m'));
   final b = StringBuffer();
   final n = colors.length - 1;
   for (var i = 0; i < chars.length; i++) {
@@ -1621,28 +1810,34 @@ String gradientBackground(
     final seg = (t * n).floor().clamp(0, n - 1);
     final localT = (t * n) - seg;
     final c = blend(colors[seg], colors[seg + 1], localT);
-    b.write('${_rgbSgr(c, 48, profile)}$fgCode${chars[i]}');
+    final bgCode = _rgbSgr(c, 48, profile);
+    b.write(plainSpaces && chars[i] == ' '
+        ? '\x1b[0m$bgCode '
+        : '$bgCode$fgCode${chars[i]}');
   }
   if (profile != ColorProfile.noColor || fgCode.isNotEmpty) b.write('\x1b[0m');
   return b.toString();
 }
 
-/// Extract the foreground ANSI code string from a [Style] (no layout applied).
-String _extractFgCode(Style s, ColorProfile profile) {
-  final p = s.profile ?? profile;
-  if (s.foregroundRgb case final c?) {
-    final code = _rgbSgr(c, 38, p);
-    if (code.isNotEmpty || !(s.isBold ?? false)) return code;
-  } else if (s.foreground256 case final index?) {
-    if (p != ColorProfile.noColor) {
-      return p == ColorProfile.ansi
-          ? _rgbSgr(_ansi256ToRgb(index), 38, p)
-          : '\x1b[38;5;${index}m';
-    }
-  }
-  if (s.isBold ?? false) return '\x1b[1m';
-  return '';
-}
+/// The ANSI codes that open the text styling of [s]: its foreground and its
+/// attributes, without its background, hyperlink or layout.
+String _extractFgCode(Style s, ColorProfile profile) => Style(
+      foreground256: s.foreground256,
+      foregroundRgb: s.foregroundRgb,
+      foregroundComplete: s.foregroundComplete,
+      adaptiveForeground: s.adaptiveForeground,
+      isBold: s.isBold,
+      isDim: s.isDim,
+      isItalic: s.isItalic,
+      isUnderline: s.isUnderline,
+      underlineStyle: s.underlineStyle,
+      underlineColor: s.underlineColor,
+      isStrikethrough: s.isStrikethrough,
+      isReverse: s.isReverse,
+      isBlink: s.isBlink,
+      isOverline: s.isOverline,
+      profile: s.profile ?? profile,
+    )._wrapAnsi('\x00').split('\x00').first;
 
 // ── Background detection helper ────────────────────────────────────────────────
 

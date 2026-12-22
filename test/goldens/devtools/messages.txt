@@ -1,0 +1,12 @@
+dart_tui devtools  ● connected  LoginModel
+ 1 Messages │ 2 Commands │ 3 Frames │ 4 Model
+  Time            Update  Message
+  03:04:05.000            ── program started: LoginModel ──
+  03:04:05.001     12 µs  WindowSizeMsg 80x24
+  03:04:05.002     12 µs  KeyPressMsg [hidden]
+  03:04:05.003    1.8 ms  KeyPressMsg enter
+  03:04:05.004            PrintLineMsg [hidden]
+  03:04:05.005            FocusMsg (filter: dropped)
+
+
+tab next · ↑↓ select · enter details · / filter · p pause · c clear · q quit

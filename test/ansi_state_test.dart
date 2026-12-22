@@ -62,6 +62,75 @@ void main() {
     }
   });
 
+  group('private sequences ending in m are not SGR', () {
+    for (final sequence in [
+      '\x1b[>4;2m', // xterm modifyOtherKeys
+      '\x1b[>4;0m',
+      '\x1b[>4m',
+      '\x1b[?4m',
+      '\x1b[<0m',
+      '\x1b[=0m',
+    ]) {
+      test(sequence.substring(1), () {
+        expect((AnsiStateTracker()..accept(sequence)).openSequence, isEmpty);
+        final state = AnsiStateTracker()
+          ..accept('\x1b[1m')
+          ..accept(sequence);
+        expect(state.openSequence, '\x1b[1m');
+      });
+    }
+
+    test('balancing does not repeat them on the next line', () {
+      expect(balanceAnsiState('\x1b[>4;2ma\nb'), '\x1b[>4;2ma\nb');
+    });
+  });
+
+  group('broken escapes', () {
+    List<(String, int, bool)> tokens(String input) => [
+          for (final token in tokenizeAnsi(input))
+            (token.value, token.width, token.isControl),
+        ];
+
+    test('ESC O at the end takes no cells and is not a complete control', () {
+      expect(tokens('a\x1bO'), [('a', 1, false), ('\x1bO', 0, false)]);
+      expect(tokens('a\x1bOPb'),
+          [('a', 1, false), ('\x1bOP', 0, true), ('b', 1, false)]);
+      expect(stripAnsi('a\x1bO'), 'a');
+      expect(getWidth('a\x1bO'), 1);
+    });
+
+    test('an escape before an emoji keeps the emoji whole', () {
+      expect(tokens('\x1b🙂b'),
+          [('\x1b', 0, false), ('🙂', 2, false), ('b', 1, false)]);
+      expect(tokens('\x1bO🙂b'),
+          [('\x1bO', 0, false), ('🙂', 2, false), ('b', 1, false)]);
+      expect(stripAnsi('\x1b🙂b'), '🙂b');
+      expect(stripAnsi('\x1bO🙂b'), '🙂b');
+      expect(stripAnsi('\x1b界b'), '界b');
+    });
+
+    for (final (name, broken, left) in [
+      ('ESC', '\x1b', ''),
+      ('ESC O', '\x1bO', ''),
+      ('CSI', '\x1b[3', '[3'),
+    ]) {
+      test('a broken $name does not swallow what follows', () {
+        expect(stripAnsi('a$broken\x1b[31mb'), 'a${left}b');
+        expect(stripAnsi('a$broken\nbc'), 'a$left\nbc');
+        expect(stripAnsi('a$broken🙂bc'), 'a$left🙂bc');
+        expect(
+          balanceAnsiState('\x1b[31ma$broken\nb'),
+          '\x1b[31ma$broken\x1b[0m\n\x1b[31mb\x1b[0m',
+        );
+      });
+    }
+
+    test('stripping never joins a broken escape to later text', () {
+      // Keeping the first ESC here would leave ESC c, a full terminal reset.
+      expect(stripAnsi('\x1b\x1b[31mc'), 'c');
+    });
+  });
+
   for (final color in ['38;2;255;128;0', '48;5;0', '58;2;0;255;0']) {
     final open = '\x1b[1m\x1b[${color}m';
 

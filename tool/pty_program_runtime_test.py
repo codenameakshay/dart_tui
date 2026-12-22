@@ -691,6 +691,9 @@ class _Tmux:
         )
         self._tmux("set-option", "-t", "t", "history-limit", "5000")
 
+    def cursor_visible(self) -> bool:
+        return self._tmux("display-message", "-p", "-t", "t", "#{cursor_flag}") == "1\n"
+
     def _tmux(self, *args: str) -> str:
         return subprocess.run(
             ["tmux", "-L", self.socket, *args],
@@ -748,12 +751,12 @@ class LoggerTmuxTest(unittest.TestCase):
 class InlineRenderingTmuxTest(unittest.TestCase):
     """Inline frames keep the shell history above them (#18)."""
 
-    def _run(self, scenario: str) -> _Tmux:
+    def _run(self, scenario: str, rows: int = 24, after: str = "") -> _Tmux:
         command = (
             "printf 'MARK_1\\nMARK_2\\nMARK_3\\n'; "
-            f"dart run {shlex.quote(str(PROBE))} {scenario}; echo AFTER_MARK"
+            f"dart run {shlex.quote(str(PROBE))} {scenario}; {after}echo AFTER_MARK"
         )
-        pane = _Tmux(command)
+        pane = _Tmux(command, rows=rows)
         self.addCleanup(pane.close)
         return pane
 
@@ -867,6 +870,23 @@ class InlineRenderingTmuxTest(unittest.TestCase):
                 )
                 for n in (1, 2, 3):
                     self._index(lines, f"MARK_{n}")
+
+    def test_first_frame_taller_than_alt_screen_keeps_the_last_row(self) -> None:
+        for scenario in ("alt-tall", "alt-tall-cell"):
+            with self.subTest(scenario=scenario):
+                pane = self._run(scenario, rows=10, after="stty -a; ")
+                pane.wait_for("ALT_ROW_1 of 10")
+                time.sleep(0.3)
+                # The first frame has 24 rows, the next one the real 10.
+                self.assertEqual(
+                    pane.history()[-10:],
+                    [f"ALT_ROW_{row} of 10" for row in range(1, 11)],
+                )
+                pane.keys("q")
+                text = " ".join(pane.wait_for("AFTER_MARK")).replace(";", " ")
+                self.assertIn(" icanon ", text)
+                self.assertIn(" echo ", text)
+                self.assertTrue(pane.cursor_visible())
 
     def test_sequential_programs_start_below_each_other(self) -> None:
         for scenario in ("inline-chain", "inline-chain-cell"):

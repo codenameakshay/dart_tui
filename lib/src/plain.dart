@@ -67,6 +67,8 @@ final class PlainSession {
     if (_shared) _sharedStdin.unread(_bytes);
     _bytes.clear();
     await sub.cancel();
+    // A line read before the reader stopped may still be on its way.
+    if (_shared) await _sharedStdin.settle();
   }
 
   /// Reads one answer, or null at the end of input. Escape sequences and

@@ -12,6 +12,9 @@ import 'package:path/path.dart' as p;
 import '../cli.dart';
 import '../posix_terminal.dart'
     show posixTerminalSettings, restorePosixTerminalSettings;
+import '../windows_terminal.dart'
+    show restoreWindowsConsoleModes, windowsConsoleModes;
+import 'service_file.dart';
 import 'vm_service_client.dart';
 
 /// `dart_tui dev [file] [-- app arguments]`.
@@ -23,7 +26,9 @@ class DevCommand extends CliCommand<int> {
       'The app keeps its model: view() and update() changes show on the next '
       'frame, and init() does not run again. When the VM cannot apply a '
       'change (a class that changes shape, for example), the app restarts. '
-      'A compile error shows a banner; the app keeps running.';
+      'A compile error shows a banner; the app keeps running.\n\n'
+      'To watch its messages, commands and frames, run dart_tui devtools '
+      'here in a second terminal.';
   @override
   String get invocation => 'dart_tui dev [file] [-- app arguments]';
   @override
@@ -125,7 +130,9 @@ String firstErrorLine(String message) {
 }
 
 /// The exit code a shell would report for a child's [code] (`-N` = signal N).
-int shellExitCode(int code) => code < 0 ? 128 - code : code;
+/// On Windows a negative code is an NTSTATUS, not a signal: it stays as it is.
+int shellExitCode(int code) =>
+    code < 0 && !Platform.isWindows ? 128 - code : code;
 
 /// Turns off what a dart_tui app may leave on when it dies without
 /// restoring the terminal: a hidden cursor, mouse and focus reports,
@@ -172,6 +179,9 @@ final class DevSession {
   final Map<String, StreamSubscription<FileSystemEvent>> _dirWatchSubs = {};
   late final Debouncer _changes = Debouncer(debounce, _reloadAll);
 
+  /// Tells `dart_tui devtools` where the app is.
+  late final ServiceFileWriter _serviceFile = ServiceFileWriter(root);
+
   Process? _child;
   int _generation = 0;
   Future<Uri?>? _serviceUri;
@@ -198,6 +208,7 @@ final class DevSession {
       }
     }
     final terminal = posixTerminalSettings();
+    final console = windowsConsoleModes();
     try {
       _watchSources();
       String? banner;
@@ -207,8 +218,10 @@ final class DevSession {
         if (banner != null) unawaited(_showBanner(banner, _generation));
         final code = await child.exitCode;
         // An app that calls exit() itself, or is killed, skips its own
-        // restore. Put the terminal back only if it changed.
-        if (terminal != null && restorePosixTerminalSettings(terminal)) {
+        // restore. Windows has no SIGTERM, so a restart always kills it. Put
+        // the terminal back only if it changed.
+        if ((terminal != null && restorePosixTerminalSettings(terminal)) ||
+            (console != null && restoreWindowsConsoleModes(console))) {
           stdout.write(terminalResetSequence);
         }
         final reason = _restartReason;
@@ -221,6 +234,7 @@ final class DevSession {
       _generation++;
       final child = _child;
       if (child != null) await child.exitCode;
+      await _serviceFile.close();
       _changes.cancel();
       for (final sub in _subs) {
         await sub.cancel();
@@ -262,6 +276,12 @@ final class DevSession {
     _connecting = null;
     final serviceUri = Completer<Uri?>();
     _serviceUri = serviceUri.future;
+    unawaited(_serviceFile.write(null));
+    unawaited(serviceUri.future.then((uri) {
+      if (uri != null && generation == _generation && !_stopping) {
+        return _serviceFile.write(uri);
+      }
+    }));
     try {
       await oldClient?.close();
       final child = _child = await _processStarter(
@@ -634,6 +654,7 @@ final class DevSession {
 
   void _restart(String reason) {
     _restartReason = reason;
+    unawaited(_serviceFile.write(null));
     _kill();
   }
 
