@@ -594,7 +594,7 @@ printImage(File('cover.png').readAsBytesSync(), alt: 'Album cover');`,
         type: "table",
         headers: ["Topic", "How it works"],
         rows: [
-          ["Files", "PNG. `printImage` also sends JPEG and GIF to iTerm2 and WezTerm. A file over 10 MiB, over 10,000 pixels wide or high, or cut off gives the alt text. Half blocks also skip interlaced PNGs and files over 16 million pixels."],
+          ["Files", "PNG. `printImage` also sends JPEG and GIF to iTerm2 and WezTerm. A file over 10 MiB, over 10,000 pixels wide or high, or cut off gives the alt text. With half blocks, so does an interlaced PNG or one over 16 million pixels."],
           ["Override", "`DART_TUI_IMAGES` set to `kitty`, `iterm2`, `blocks` or `none`. A pipe never gets a picture."],
           ["Cleaning up", "Run the command from `dispose()` to remove one picture. A full-screen program removes the rest when it ends, also after Ctrl+C and SIGTERM."],
           ["`NO_COLOR`", "Turns off half blocks, which are coloured text, but not real pictures."],

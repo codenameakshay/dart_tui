@@ -2088,7 +2088,7 @@ truncateLeft('hello world', 5)  // → 'world'   (drop left)`,
       },
       {
         type: "prose",
-        md: "Widths follow Unicode 16. In scripts such as Hindi or Thai, spacing marks and joined consonants that most terminals draw in a cell take a cell of its own. Symbols that terminals draw as text, such as ✓ ✗ ★ ⚠, are one cell. With U+FE0F after them they are two. Before 3.4.0 they counted as two: if you added spaces to make up for that, remove them.",
+        md: "Widths follow Unicode 16. In scripts such as Hindi or Thai, spacing marks and joined consonants take a cell of their own where most terminals give them one. Symbols that terminals draw as text, such as ✓ ✗ ★ ⚠, are one cell. With U+FE0F after them they are two. Before 3.4.0 they counted as two: if you added spaces to make up for that, remove them.",
       },
       { type: "heading", text: "Tab width & margin background" },
       {
