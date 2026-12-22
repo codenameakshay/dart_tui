@@ -1,0 +1,24 @@
+ main  ↑1    1 Changes   2 History   3 Branches
+╭ changes ─────────────────────────────╮ ╭ diff ─────────────────────────────────────────╮
+│ › ✓ M lib/main.dart                  │ │ lib/main.dart                                 │
+│     A lib/src/café.dart              │ │                                               │
+│     M lib/s╭──────────────────────────────────────────────────────────────╮            │
+│     A test/│ > What do you want to do?                                    │            │
+│     M READM│ ────────────────────────────────────────────────────── 11/11 │            │
+│            │ Git                                                          │            │
+│            │ › Commit staged files…                                     c │            │
+│            │   Stage or unstage file                                space │            │
+│            │   Stage all files                                            │            │
+│            │   Push                                                     p │            │
+│            │   Create branch…                                             │            │
+│            │   Discard all changes…                                       │            │
+│            │ View                                                         │            │
+│            │   Show changes                                             1 │            │
+│            │   Show commit history                                      2 │            │
+│            │                                                              │            │
+│            │   1 of 5 files are staged                                    │            │
+│            ╰──────────────────────────────────────────────────────────────╯            │
+│                                      │ │                                               │
+│                                      │ │                                               │
+╰──────────────────────────────────────╯ ╰───────────────────────────────────────────────╯
+ ctrl+k commands  space stage  c commit  p push  d diff  q quit
