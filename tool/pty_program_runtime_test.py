@@ -1074,11 +1074,11 @@ class PlainPipeTest(unittest.TestCase):
             self.assertIn(b"GOT%d=[%s]" % (n, answer), result.stdout)
 
     def test_prompts_chain_answers_from_a_pipe(self) -> None:
-        out = self._run("example/prompts_chain.dart", b"2\ny\nAkshay\n")
+        out = self._run("example/prompts_chain.dart", b"2\ny\nAda\n")
         self.assertIn("1. Vanilla\n2. Chocolate\n3. Strawberry\n", out)
         self.assertIn("Enter a number: 2\nSelected: Chocolate", out)
         self.assertIn("Confirmed: true", out)
-        self.assertIn("Notes: Akshay", out)
+        self.assertIn("Notes: Ada", out)
 
     def test_end_of_input_cancels_without_hanging(self) -> None:
         out = self._run("example/prompts_chain.dart", b"")
