@@ -106,7 +106,7 @@ void main() {
 
     test('that are cut off include double-ESC and incomplete ESC nF sequences',
         () {
-      for (final junk in ['\x1b\x1b', '\x1b(', '\x1b)', '\x1b#']) {
+      for (final junk in ['\x1b\x1b', '\x1b(', '\x1b)', '\x1b#', '\x1b((']) {
         for (final softWrap in [false, true]) {
           final out =
               _rows(_view('${_red}ab$junk', 9, softWrap: softWrap)).single;

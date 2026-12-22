@@ -607,15 +607,8 @@ final class ViewportModel extends Model {
   }
 
   /// An escape sequence without its end, which would swallow what comes next.
-  static bool _isCutEscape(AnsiToken token) {
-    final value = token.value;
-    if (value == '\x1b') return true;
-    if (value.length != 2 || value.codeUnitAt(0) != 0x1b) return false;
-    final second = value.codeUnitAt(1);
-    return second == 0x4f ||
-        second == 0x1b ||
-        (second >= 0x20 && second <= 0x2f);
-  }
+  static bool _isCutEscape(AnsiToken token) =>
+      !token.isControl && token.value.startsWith('\x1b');
 
   static int _lineCellWidth(String line) {
     if (!line.contains('\x1b')) return textWidth(line);
