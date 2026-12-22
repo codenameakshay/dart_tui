@@ -193,7 +193,7 @@ The piped results are from small test programs run on macOS on 22 December 2026.
   versions with breaking changes since then.
 - **It has few users.** It has the fewest downloads and likes on this page.
 - **One person maintains it.** On 22 December 2026, GitHub credited one account
-  with 490 of the 494 commits it linked to an account.
+  with all but 4 of the commits it linked to an account.
 - **Layout is newer.** Flexible rows and columns arrived in 3.4.0. nocterm has had
   them for longer and has more layout components.
 - **Windows is proven only in part.** Windows 10, a real keyboard and mouse, and

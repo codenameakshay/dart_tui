@@ -1997,7 +1997,7 @@ Iterable<String> completeValue(String option, String partial) => [
       { type: "heading", text: "Where dart_tui is weaker" },
       { type: "prose", md: "**It is young.** The first release was in March 2026. It has had two major versions with breaking changes since then." },
       { type: "prose", md: "**It has few users.** It has the fewest downloads and likes on this page." },
-      { type: "prose", md: "**One person maintains it.** On 22 December 2026, GitHub credited one account with 490 of the 494 commits it linked to an account." },
+      { type: "prose", md: "**One person maintains it.** On 22 December 2026, GitHub credited one account with all but 4 of the commits it linked to an account." },
       { type: "prose", md: "**Layout is newer.** Flexible rows and columns arrived in 3.4.0. nocterm has had them for longer and has more layout components." },
       { type: "prose", md: "**Windows is proven only in part.** Windows 10, a real keyboard and mouse, and the terminal in VS Code were not tested." },
       { type: "prose", md: "**Browser support was not found.** nocterm has it." },
