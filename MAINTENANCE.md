@@ -35,7 +35,7 @@ TODO (maintainer): say which kind of release can raise the lowest Dart version.
 | Platform | What is checked |
 |---|---|
 | Linux | Unit tests, and tests in a pseudo-terminal, in CI |
-| macOS | Unit tests, and tests in a pseudo-terminal, in CI. Version 3.0.0 also had a [real-PTY validation pass](docs/quality/2026-10-17-macos-3.0.0-validation.md) |
+| macOS | Unit tests, and tests in a pseudo-terminal, in CI. Version 3.0.0 also had a [longer check in pseudo-terminals](docs/quality/2026-10-17-macos-3.0.0-validation.md) |
 | Windows | Unit tests in CI. The project has not proven raw key input in a real console |
 
 pub.dev also lists Android and iOS, because the package does not limit its

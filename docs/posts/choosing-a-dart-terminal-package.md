@@ -14,7 +14,7 @@ results, but they do different jobs.
 
 I work on one of them, dart_tui, so read this with that in mind. Every fact here
 comes from a [comparison page](https://github.com/codenameakshay/dart_tui/blob/main/docs/choosing-a-dart-terminal-package.md)
-that links each claim to its source.
+that links to its sources.
 
 ## The short answer
 
