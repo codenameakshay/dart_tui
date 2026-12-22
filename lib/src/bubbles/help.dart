@@ -45,7 +45,7 @@ final class HelpStyles {
     ),
     description: Style(
       foregroundRgb: RgbColor(166, 173, 200), // Subtext0
-      isDim: true,
+      foregroundComplete: CompleteColor(ansi: 8),
     ),
     separator: Style(
       foregroundRgb: RgbColor(88, 91, 112), // Surface2
@@ -55,7 +55,9 @@ final class HelpStyles {
   static const HelpStyles light = HelpStyles(
     title: Style(foregroundRgb: RgbColor(136, 57, 239), isBold: true),
     key: Style(foregroundRgb: RgbColor(136, 57, 239), isBold: true),
-    description: Style(foregroundRgb: RgbColor(76, 79, 105)),
+    description: Style(
+        foregroundRgb: RgbColor(76, 79, 105),
+        foregroundComplete: CompleteColor(ansi: 0)),
     separator: Style(foregroundRgb: RgbColor(108, 111, 133)),
   );
 

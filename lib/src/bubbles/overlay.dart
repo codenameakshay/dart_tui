@@ -501,6 +501,7 @@ final class DialogStyles {
     ),
     button: Style(
       foregroundRgb: RgbColor(166, 173, 200), // Subtext0
+      foregroundComplete: CompleteColor(ansi: 8),
     ),
     focusedButton: Style(
       foregroundRgb: RgbColor(30, 30, 46), // Base (dark text on accent bg)

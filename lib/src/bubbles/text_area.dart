@@ -5,6 +5,7 @@ import '../grapheme_width.dart';
 import '../model.dart';
 import '../msg.dart';
 import '../view.dart';
+import 'nested_style.dart';
 import 'style.dart';
 
 /// Style configuration for [TextAreaModel].
@@ -21,19 +22,23 @@ final class TextAreaStyles {
       TextAreaStyles.forDarkBackground(isDarkRgb(rgb));
 
   final Style text;
+
+  /// Applied to the placeholder when value is empty and unfocused. Where its
+  /// colour is not written, such as with `NO_COLOR`, it is faint.
   final Style placeholder;
 
   static const TextAreaStyles dark = TextAreaStyles(
     text: Style(foregroundRgb: RgbColor(205, 214, 244)),
     placeholder: Style(
       foregroundRgb: RgbColor(108, 112, 134),
-      isDim: true,
       isItalic: true,
     ),
   );
 
   static const TextAreaStyles light = TextAreaStyles(
-    text: Style(foregroundRgb: RgbColor(76, 79, 105)),
+    text: Style(
+        foregroundRgb: RgbColor(76, 79, 105),
+        foregroundComplete: CompleteColor(ansi: 0)),
     placeholder: Style(
       foregroundRgb: RgbColor(108, 111, 133),
       isItalic: true,
@@ -501,7 +506,8 @@ final class TextAreaModel extends Model {
   @override
   View view() {
     if (value.isEmpty && !focused) {
-      return newView(styles.placeholder.render(placeholder));
+      return newView(
+          faintWithoutColour(styles.placeholder).render(placeholder));
     }
     final rows = _visualRows;
     final start = visibleScrollOffset;

@@ -5,6 +5,7 @@ import '../fuzzy.dart';
 import '../model.dart';
 import '../msg.dart';
 import '../view.dart';
+import 'nested_style.dart';
 import 'style.dart';
 
 /// A single item in a [ListModel].
@@ -56,7 +57,8 @@ final class FullListStyles {
   /// Applied to unselected items' titles.
   final Style normalTitle;
 
-  /// Applied to item description lines.
+  /// Applied to item description lines. Where their colour is not written, such
+  /// as with `NO_COLOR`, they are faint.
   final Style description;
 
   /// Applied to the cursor character (`›`).
@@ -89,7 +91,7 @@ final class FullListStyles {
     ),
     description: Style(
       foregroundRgb: RgbColor(166, 173, 200), // Subtext0
-      isDim: true,
+      foregroundComplete: CompleteColor(ansi: 8),
     ),
     cursor: Style(
       foregroundRgb: RgbColor(203, 166, 247), // Mauve
@@ -104,26 +106,32 @@ final class FullListStyles {
     ),
     statusBar: Style(
       foregroundRgb: RgbColor(88, 91, 112), // Surface2
-      isDim: true,
     ),
     noResults: Style(
       foregroundRgb: RgbColor(166, 173, 200),
-      isDim: true,
+      foregroundComplete: CompleteColor(ansi: 8),
     ),
   );
 
   static const FullListStyles light = FullListStyles(
-    title: Style(foregroundRgb: RgbColor(76, 79, 105), isBold: true),
+    title: Style(
+        foregroundRgb: RgbColor(76, 79, 105),
+        foregroundComplete: CompleteColor(ansi: 0),
+        isBold: true),
     selectedTitle: Style(
       foregroundRgb: RgbColor(239, 241, 245),
       backgroundRgb: RgbColor(136, 57, 239),
       isBold: true,
     ),
-    normalTitle: Style(foregroundRgb: RgbColor(76, 79, 105)),
+    normalTitle: Style(
+        foregroundRgb: RgbColor(76, 79, 105),
+        foregroundComplete: CompleteColor(ansi: 0)),
     description: Style(foregroundRgb: RgbColor(108, 111, 133)),
     cursor: Style(foregroundRgb: RgbColor(136, 57, 239), isBold: true),
     filterPrompt: Style(foregroundRgb: RgbColor(30, 102, 245), isBold: true),
-    filterInput: Style(foregroundRgb: RgbColor(76, 79, 105)),
+    filterInput: Style(
+        foregroundRgb: RgbColor(76, 79, 105),
+        foregroundComplete: CompleteColor(ansi: 0)),
     statusBar: Style(foregroundRgb: RgbColor(108, 111, 133)),
     noResults: Style(foregroundRgb: RgbColor(108, 111, 133)),
   );
@@ -457,6 +465,7 @@ final class ListModel extends Model {
   @override
   View view() {
     final b = StringBuffer();
+    final description = faintWithoutColour(styles.description);
     final fi = filteredItems;
     final cur = _safeCursor;
 
@@ -489,13 +498,13 @@ final class ListModel extends Model {
           b.write('${styles.cursor.render('›')} ');
           b.writeln(styles.selectedTitle.render(item.title));
           if (showDescription && item.description.isNotEmpty) {
-            b.writeln('  ${styles.description.render(item.description)}');
+            b.writeln('  ${description.render(item.description)}');
           }
         } else {
           b.write('  ');
           b.writeln(styles.normalTitle.render(item.title));
           if (showDescription && item.description.isNotEmpty) {
-            b.writeln('  ${styles.description.render(item.description)}');
+            b.writeln('  ${description.render(item.description)}');
           }
         }
       }

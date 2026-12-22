@@ -50,24 +50,30 @@ final class FormStyles {
   static const FormStyles dark = FormStyles(
     title: Style(foregroundRgb: RgbColor(205, 214, 244)),
     activeTitle: Style(foregroundRgb: RgbColor(203, 166, 247), isBold: true),
-    description: Style(foregroundRgb: RgbColor(166, 173, 200), isDim: true),
+    description: Style(
+        foregroundRgb: RgbColor(166, 173, 200),
+        foregroundComplete: CompleteColor(ansi: 8)),
     error: Style(foregroundRgb: RgbColor(243, 139, 168)),
     cursor: Style(foregroundRgb: RgbColor(203, 166, 247), isBold: true),
     option: Style(foregroundRgb: RgbColor(205, 214, 244)),
     selectedOption: Style(foregroundRgb: RgbColor(166, 227, 161), isBold: true),
     checkedBox: Style(foregroundRgb: RgbColor(166, 227, 161)),
     uncheckedBox: Style(foregroundRgb: RgbColor(108, 112, 134)),
-    help: Style(foregroundRgb: RgbColor(108, 112, 134), isDim: true),
+    help: Style(foregroundRgb: RgbColor(108, 112, 134)),
     pageIndicator: Style(foregroundRgb: RgbColor(137, 180, 250), isBold: true),
   );
 
   static const FormStyles light = FormStyles(
-    title: Style(foregroundRgb: RgbColor(76, 79, 105)),
+    title: Style(
+        foregroundRgb: RgbColor(76, 79, 105),
+        foregroundComplete: CompleteColor(ansi: 0)),
     activeTitle: Style(foregroundRgb: RgbColor(136, 57, 239), isBold: true),
     description: Style(foregroundRgb: RgbColor(108, 111, 133)),
     error: Style(foregroundRgb: RgbColor(210, 15, 57)),
     cursor: Style(foregroundRgb: RgbColor(136, 57, 239), isBold: true),
-    option: Style(foregroundRgb: RgbColor(76, 79, 105)),
+    option: Style(
+        foregroundRgb: RgbColor(76, 79, 105),
+        foregroundComplete: CompleteColor(ansi: 0)),
     selectedOption: Style(foregroundRgb: RgbColor(64, 160, 43), isBold: true),
     checkedBox: Style(foregroundRgb: RgbColor(64, 160, 43)),
     uncheckedBox: Style(foregroundRgb: RgbColor(108, 111, 133)),

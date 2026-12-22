@@ -66,7 +66,6 @@ final class _MultiSelectDemoModel extends Model {
     } else {
       b.write(const Style(
         foregroundRgb: RgbColor(88, 91, 112), // Surface2
-        isDim: true,
       ).render('  Space/x toggle · a toggle all · Enter confirm · q quit'));
     }
     return newView(b.toString());

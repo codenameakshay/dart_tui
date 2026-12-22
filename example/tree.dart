@@ -93,7 +93,6 @@ final class _TreeShowcaseModel extends Model {
         ).render('  Tree Component') +
         const Style(
           foregroundRgb: RgbColor(88, 91, 112),
-          isDim: true,
         ).render(
             '  ↑↓/jk navigate · Enter/Space toggle · →l expand · ←h collapse · q quit');
 

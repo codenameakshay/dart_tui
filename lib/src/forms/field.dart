@@ -5,6 +5,7 @@ import 'package:characters/characters.dart';
 import 'package:path/path.dart' as p;
 
 import '../bubbles/file_picker.dart';
+import '../bubbles/nested_style.dart';
 import '../bubbles/style.dart';
 import '../bubbles/text_area.dart';
 import '../bubbles/text_input.dart';
@@ -871,7 +872,10 @@ final class _InputField extends FormField with _FieldCommon {
     final look = styles.input ?? InputStyles.defaults;
     if (input.value.isEmpty) {
       return _Body(
-        [_inline(look.placeholder).render(input.placeholder)],
+        [
+          _inline(faintWithoutColour(look.placeholder))
+              .render(input.placeholder)
+        ],
         cursor:
             Cursor(x: _leftOf(look.placeholder), y: 0, shape: CursorShape.bar),
       );

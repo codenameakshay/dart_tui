@@ -89,7 +89,6 @@ final class MultiSelectStyles {
     ),
     statusBar: Style(
       foregroundRgb: RgbColor(88, 91, 112), // Surface2
-      isDim: true,
     ),
   );
 }
