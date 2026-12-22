@@ -1,6 +1,7 @@
 import 'dart:math' show min;
 
 import 'package:dart_tui/dart_tui.dart';
+import 'package:dart_tui/src/ansi_state.dart' show tokenizeAnsi;
 import 'package:dart_tui/src/renderer.dart';
 import 'package:test/test.dart';
 import 'package:dart_tui/testing.dart' show CaptureSink;
@@ -124,6 +125,48 @@ void main() {
 }
 
 void rendererTests() {
+  group('strings that never end', () {
+    for (final (name, start) in [
+      ('OSC', '\x1b]'),
+      ('DCS', '\x1bP'),
+      ('OSC and DCS', '\x1b]\x1bP'),
+      ('OSC after a DCS', '\x1bP\x1b]0;t\x07'),
+    ]) {
+      for (final (reader, read) in <(String, void Function(String))>[
+        ('stripAnsi', stripAnsi),
+        ('getWidth', getWidth),
+        ('tokenizeAnsi', tokenizeAnsi),
+      ]) {
+        test('$reader reads many $name starts in linear time', () {
+          int time(String text, int times) {
+            final stopwatch = Stopwatch()..start();
+            for (var i = 0; i < times; i++) {
+              read(text);
+            }
+            return stopwatch.elapsedMicroseconds;
+          }
+
+          // The same amount of text, in many short pieces and in one. In turns,
+          // and only the fastest runs count, so a busy machine slows both.
+          const pieces = 60;
+          final short = start * 300;
+          final long = short * pieces;
+          time(short, pieces); // Warm up.
+          final times = [
+            for (var i = 0; i < 3; i++) (time(short, pieces), time(long, 1)),
+          ];
+          expect(
+            times.map((time) => time.$2).reduce(min) /
+                times.map((time) => time.$1).reduce(min),
+            lessThan(12),
+            reason: 'about 1 is expected, and about 60 if every start scans '
+                'to the end',
+          );
+        });
+      }
+    }
+  });
+
   group('CellRenderer identical-frame guard (Task 3)', () {
     test('one long row takes about as long as the same text in short rows', () {
       int render(String row, int times) {

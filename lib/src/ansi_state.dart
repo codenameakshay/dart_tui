@@ -20,6 +20,7 @@ final class AnsiToken {
 /// Splits terminal text without breaking graphemes or escape sequences.
 List<AnsiToken> tokenizeAnsi(String input) {
   final tokens = <AnsiToken>[];
+  final unended = _UnendedStrings();
   var index = 0;
   while (index < input.length) {
     final nextEscape = input.indexOf(_escape, index);
@@ -35,7 +36,7 @@ List<AnsiToken> tokenizeAnsi(String input) {
       continue;
     }
 
-    final end = _escapeSequenceEnd(input, index);
+    final end = _escapeSequenceEnd(input, index, unended);
     if (end != null && end > index) {
       final value = input.substring(index, end);
       tokens.add(AnsiToken(value, 0, isControl: !_isUnfinished(value)));
@@ -55,6 +56,7 @@ List<AnsiToken> tokenizeAnsi(String input) {
 String stripAnsiSequences(String input) {
   if (!input.contains(_escape)) return input;
   final output = StringBuffer();
+  final unended = _UnendedStrings();
   var index = 0;
   while (index < input.length) {
     final escape = input.indexOf(_escape, index);
@@ -63,7 +65,7 @@ String stripAnsiSequences(String input) {
       break;
     }
     if (escape > index) output.write(input.substring(index, escape));
-    final end = _escapeSequenceEnd(input, escape);
+    final end = _escapeSequenceEnd(input, escape, unended);
     if (end == null) {
       // Preserve incomplete escapes exactly as the tokenized implementation
       // did, while allowing the following text to be measured normally.
@@ -273,13 +275,22 @@ int undrawnEscapeEnd(String input, int start) {
   return index;
 }
 
+/// What one pass over a text knows about its OSC and DCS strings: once a scan
+/// found no end for one, a later one has none either. Without this, each start
+/// would scan to the end of the text again.
+final class _UnendedStrings {
+  bool osc = false;
+  bool dcs = false;
+}
+
 /// The end of the escape sequence at [start], null when [input] ends before
 /// the sequence does, or [start] when a character that cannot be part of it
 /// (a control character, another ESC, or non-ASCII text) breaks it off.
 ///
 /// ESC O and character set sequences such as ESC ( B end before a missing last
-/// character.
-int? _escapeSequenceEnd(String input, int start) {
+/// character. Pass the same [unended] to every call of a pass from left to
+/// right.
+int? _escapeSequenceEnd(String input, int start, [_UnendedStrings? unended]) {
   if (start + 1 >= input.length) return null;
   final introducer = input.codeUnitAt(start + 1);
   if (introducer == 0x5b) {
@@ -291,9 +302,11 @@ int? _escapeSequenceEnd(String input, int start) {
     return null;
   }
   if (introducer == 0x5d || introducer == 0x50) {
+    final isOsc = introducer == 0x5d;
+    if (unended != null && (isOsc ? unended.osc : unended.dcs)) return null;
     for (var index = start + 2; index < input.length; index++) {
       // BEL ends an OSC string. Only ST ends a DCS string.
-      if (introducer == 0x5d && input.codeUnitAt(index) == 0x07) {
+      if (isOsc && input.codeUnitAt(index) == 0x07) {
         return index + 1;
       }
       if (input.codeUnitAt(index) == 0x1b &&
@@ -302,6 +315,9 @@ int? _escapeSequenceEnd(String input, int start) {
         return index + 2;
       }
     }
+    // Without BEL and ST, no DCS string ends either.
+    unended?.dcs = true;
+    if (isOsc) unended?.osc = true;
     return null;
   }
   if (introducer < 0x20 || introducer > 0x7e) return start;
