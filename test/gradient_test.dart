@@ -104,6 +104,44 @@ void main() {
       expect(out, contains('\x1b[38;2;203;166;247m'));
     });
 
+    test('keeps the attributes of a style that also has a colour', () {
+      const colors = [RgbColor(0, 0, 0), RgbColor(9, 9, 9)];
+      String open(Style style) => gradientBackground(
+            'a',
+            colors,
+            foreground: style.withProfile(ColorProfile.trueColor),
+          ).split('a').first;
+      expect(
+        open(const Style(isBold: true, foregroundRgb: RgbColor(1, 2, 3))),
+        endsWith('\x1b[1m\x1b[38;2;1;2;3m'),
+      );
+      expect(
+        open(const Style(isItalic: true, isUnderline: true, foreground256: 4)),
+        endsWith('\x1b[3m\x1b[4m\x1b[38;5;4m'),
+      );
+      expect(
+        open(const Style(
+          foregroundComplete: CompleteColor(trueColor: RgbColor(1, 2, 3)),
+        )),
+        endsWith('\x1b[38;2;1;2;3m'),
+      );
+    });
+
+    test('leaves spaces plain when the style asks for it', () {
+      const colors = [RgbColor(0, 0, 0), RgbColor(9, 9, 9)];
+      for (final (style, code) in const [
+        (Style(isUnderline: true, underlineSpaces: false), '\x1b[4m'),
+        (Style(isStrikethrough: true, strikethroughSpaces: false), '\x1b[9m'),
+      ]) {
+        final cells = gradientBackground('a b', colors, foreground: style);
+        expect(cells, matches(RegExp(r'\x1b\[0m(\x1b\[48[;\d]*m)? ')));
+        expect(code.allMatches(cells), hasLength(2));
+      }
+      final spaced = gradientBackground('a b', colors,
+          foreground: const Style(isUnderline: true));
+      expect('\x1b[4m'.allMatches(spaced), hasLength(3));
+    });
+
     test('text content preserved', () {
       final out = gradientBackground(
           'Test', [const RgbColor(0, 0, 0), const RgbColor(255, 255, 255)]);
