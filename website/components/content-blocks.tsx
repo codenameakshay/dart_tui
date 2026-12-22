@@ -34,17 +34,29 @@ async function renderBlock(block: ContentBlock, key: number) {
 
     case "prose":
       if (block.md.startsWith("- ")) {
-        return (
+        const [list, ...rest] = block.md.split("\n\n");
+        const ul = (
           <ul
             key={key}
             className="list-disc space-y-1.5 pl-5 leading-relaxed text-muted-foreground"
           >
-            {block.md.slice(2).split("\n- ").map((item, i) => (
+            {list.slice(2).split("\n- ").map((item, i) => (
               <li key={i}>
                 <InlineMarkdown text={item} />
               </li>
             ))}
           </ul>
+        );
+        if (rest.length === 0) return ul;
+        return (
+          <div key={key} className="flex flex-col gap-6">
+            {ul}
+            {rest.map((para, i) => (
+              <p key={i} className="leading-relaxed text-muted-foreground">
+                <InlineMarkdown text={para} />
+              </p>
+            ))}
+          </div>
         );
       }
       return (
