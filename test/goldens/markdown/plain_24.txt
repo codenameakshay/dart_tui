@@ -1,0 +1,43 @@
+# Release notes
+
+Some bold, italic,
+~~old~~ and `code`, with
+a link
+(https://dart.dev) and
+an architecture diagram.
+
+## Setext heading
+
+• first item, long
+  enough that it has to
+  wrap at sixty cells
+  wide
+• second
+  ◦ nested
+    1. deep
+    2. deeper
+         void main() {
+          print('hi');
+         }
+[ ] open task
+[x] finished task
+
+ 9. nine
+10. ten
+
+│ A quote with bold text
+│ over two lines.
+│
+│ │ Nested.
+
+Name  │  Qty │ State
+──────┼──────┼──────
+Apple │    3 │  ok
+寿司  │ 1200 │ none
+
+────────────────────────
+
+  indented code
+
+Last
+line © 2026
