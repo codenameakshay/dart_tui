@@ -107,6 +107,46 @@ void main() {
       );
     });
 
+    test('keeps the outer background right of a line that was cut', () {
+      const bg = '\x1b[48;5;4m';
+      const style = Style(background256: 4, border: Border.normal, width: 3);
+      for (final (open, close) in [
+        ('\x1b[1m', '\x1b[22m'),
+        ('\x1b[31m', '\x1b[39m'),
+      ]) {
+        expect(
+          style.render('${open}ab$close\nabcdef').split('\n')[2],
+          '$bg|$open${close}abc$_reset$bg$_reset$bg|$_reset',
+        );
+      }
+      // A style that ends in a full reset ends the outer one too, as always.
+      expect(
+        style.render('\x1b[1mab$_reset\nabcdef').split('\n')[2],
+        '$bg|abc|$_reset',
+      );
+      expect(
+        style.render('\x1b[1mabc${_reset}def').split('\n')[1],
+        '$bg|\x1b[1mabc$_reset|$_reset',
+      );
+    });
+
+    test('keeps the outer background where a wide character did not fit', () {
+      const style = Style(background256: 4, width: 3);
+      expect(
+        style.render('\x1b[1mab\x1b[22m\n界界').split('\n')[1],
+        contains('界$_reset\x1b[48;5;4m '),
+      );
+      expect(
+        const Style(
+          background256: 4,
+          border: Border.normal,
+          width: 1,
+          wordWrap: true,
+        ).render('\x1b[1m界').split('\n')[1],
+        endsWith('$_reset\x1b[48;5;4m |$_reset'),
+      );
+    });
+
     test('closes lines that end in CRLF', () {
       expect(
         const Style(border: Border.normal).render('\x1b[31mab\r\ncd'),

@@ -591,7 +591,7 @@ final class Style {
     if (targetWidth != null) {
       // wordWrap was already applied before padding; here just truncate
       result = isWrapped
-          ? [for (final line in result) _truncateVisible(line, targetWidth)]
+          ? _cutClosedLines(result, targetWidth)
           : _cutLines(result, targetWidth);
     }
 
@@ -634,18 +634,34 @@ final class Style {
     return result;
   }
 
+  /// Cuts lines from [_closeLines] that are wider than [width], and keeps the
+  /// outer colours that it opened again at their end, before any padding.
+  List<String> _cutClosedLines(List<String> lines, int width) {
+    final outerOpen = _outerOpen;
+    return [
+      for (final line in lines)
+        if (_visibleWidth(line) <= width)
+          line
+        else if (outerOpen.isNotEmpty && line.trimRight().endsWith(outerOpen))
+          '${_truncateVisible(line, width)}$outerOpen'
+        else
+          _truncateVisible(line, width),
+    ];
+  }
+
   /// Cuts the lines wider than [width]. A style that a cut closes, and the
   /// codes it drops, still count for the lines below.
-  static List<String> _cutLines(List<String> lines, int width) {
+  List<String> _cutLines(List<String> lines, int width) {
     if (width <= 0) return List.filled(lines.length, '');
     final tooWide = [for (final line in lines) _visibleWidth(line) > width];
     if (!tooWide.contains(true)) return lines;
+    final outerOpen = _outerOpen;
     var state = AnsiStateTracker();
     final out = <String>[];
     var reopen = '';
     for (final (i, line) in lines.indexed) {
       if (tooWide[i]) {
-        out.add('$reopen${_truncateVisible(line, width, state)}');
+        out.add('$reopen${_truncateVisible(line, width, state, outerOpen)}');
         state = _compactState(state);
         reopen = state.openSequence;
       } else {
@@ -679,13 +695,16 @@ final class Style {
     ]);
   }
 
+  /// The codes that open the colours and attributes of this [Style].
+  String get _outerOpen =>
+      copyWith(hyperlinkUrl: '')._wrapAnsi('\x00').split('\x00').first;
+
   /// Closes the styles still open at the end of each line and opens them again
   /// on the next. The colours of this [Style] are opened again after each
   /// closed line, for the cells on its right.
   List<String> _closeLines(List<String> lines) {
     if (!lines.any((line) => line.contains('\x1b'))) return lines;
-    final outerOpen =
-        copyWith(hyperlinkUrl: '')._wrapAnsi('\x00').split('\x00').first;
+    final outerOpen = _outerOpen;
     var state = AnsiStateTracker();
     final out = <String>[];
     for (final line in lines) {
@@ -1322,13 +1341,20 @@ int _visibleWidth(String s) {
 /// Truncate [s] to at most [maxWidth] visible columns, preserving ANSI codes.
 ///
 /// [state] holds the styles open before [s], and then those open after all of
-/// it, including the part cut off.
-String _truncateVisible(String s, int maxWidth, [AnsiStateTracker? state]) {
+/// it, including the part cut off. [outerOpen] follows the cut when that closes
+/// only styles from before [s], so that they do not end the outer style too.
+String _truncateVisible(
+  String s,
+  int maxWidth, [
+  AnsiStateTracker? state,
+  String outerOpen = '',
+]) {
   if (_visibleWidth(s) <= maxWidth) return s;
   if (maxWidth <= 0) return '';
   var currentWidth = 0;
   final b = StringBuffer();
   final open = state ?? AnsiStateTracker();
+  final before = open.sgrOpenSequence;
   var isCut = false;
   for (final token in tokenizeAnsi(s)) {
     if (token.isControl) {
@@ -1339,6 +1365,9 @@ String _truncateVisible(String s, int maxWidth, [AnsiStateTracker? state]) {
     if (isCut) continue;
     if (currentWidth + token.width > maxWidth) {
       b.write(open.closeSequence);
+      if (before.isNotEmpty && open.sgrOpenSequence == before) {
+        b.write(outerOpen);
+      }
       isCut = true;
       if (state == null) break;
       continue;
