@@ -159,6 +159,23 @@ final class Logger {
         if (_profile case final profile?) withColorProfile(profile),
       ];
 
+  /// Whether this logger's prompts ask plain line questions instead of
+  /// drawing a TUI. An app can use it to choose between asking line by line
+  /// and opening a full-screen [Program].
+  ///
+  /// True when one of these holds:
+  ///
+  /// - the command runs under [CliRunner] with `--plain`;
+  /// - `DART_TUI_ACCESSIBLE` or `ACCESSIBLE` is set in the [Logger]'s
+  ///   environment to anything but an empty string, `0` or `false`;
+  /// - the logger uses the process stdin and stdout, and either one is not a
+  ///   terminal (a pipe, a file, CI) or `TERM` is `dumb`.
+  ///
+  /// So a logger with its own `stdin` or `stdout` is plain only by the first
+  /// two. `NO_COLOR`, `CI` and [level] do not matter. It is worked out on
+  /// each read and never throws, and it says nothing about stderr.
+  bool get isPlain => _plain;
+
   /// The prompt helpers' plain-mode rule, for the same input and output.
   bool get _plain => PlainSession.open(Program(options: _options)) != null;
 
@@ -644,4 +661,4 @@ final class Progress implements _Live {
 
 /// Whether [logger]'s prompts ask plain line questions (pipes, CI,
 /// `ACCESSIBLE`, `--plain`). Internal, for `dart_tui create`; not exported.
-bool loggerIsPlain(Logger logger) => logger._plain;
+bool loggerIsPlain(Logger logger) => logger.isPlain;
