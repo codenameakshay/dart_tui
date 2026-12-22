@@ -190,7 +190,7 @@ final class UpgraderModel extends Model {
   );
   bool _filtering = false;
 
-  late final _fvmNotice = fvmNotice(project);
+  String? _fvmNotice;
 
   Plan? _plan;
   Upgrade? _upgrade;
@@ -280,6 +280,7 @@ final class UpgraderModel extends Model {
       ..reset()
       ..start();
     _lastLine = '';
+    _fvmNotice = fvmNotice(project);
     _buildRows();
     final cancel = _loadCancel;
     _outside.run(() {
@@ -327,6 +328,10 @@ final class UpgraderModel extends Model {
         _width = msg.width;
         _height = msg.height;
         _resizeText();
+      case BackgroundColorMsg()
+          when _stage == _Stage.changelog &&
+              (_changelog?.sections.isNotEmpty ?? false):
+        _layoutChangelog();
       case TickMsg() when _isBusy:
         final (next, cmd) = _spinner.update(msg);
         _spinner = next as SpinnerModel;
@@ -1010,7 +1015,7 @@ final class UpgraderModel extends Model {
           '',
           'Nothing was changed.',
         ]),
-        '',
+        _fvmNotice == null ? '' : _warn.render(_fvmNotice!),
         const [('r', 'try again'), ('q', 'quit')],
       );
 

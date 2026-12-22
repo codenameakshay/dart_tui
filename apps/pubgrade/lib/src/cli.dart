@@ -262,6 +262,9 @@ final class _ChangelogCommand extends _Command {
     try {
       final code = await guarded(() async {
         final project = Project.load(directory);
+        if (fvmNotice(project) case final notice? when !json) {
+          logger.warn(notice);
+        }
         final report = await readReport(project, _run, cancel: cancel);
         final Map<Candidate, Target> picked;
         try {
@@ -280,6 +283,9 @@ final class _ChangelogCommand extends _Command {
             'from': '${candidate.current}',
             'to': '$target',
             'notice': changelog.notice,
+            'notices': [
+              if (fvmNotice(project) case final notice?) notice,
+            ],
             'link': link,
             'sections': [
               for (final section in changelog.sections)
@@ -534,6 +540,7 @@ final class _UpgradeCommand extends _Command {
     if (ending.upgrade case final upgrade?) {
       _printSuccess(upgrade.plan, tested: upgrade.runTests);
     } else if (ending.exitCode == ExitCode.success) {
+      if (fvmNotice(project) case final notice?) logger.warn(notice);
       logger.info(ending.message);
     } else {
       logger.err(ending.message);
@@ -548,11 +555,11 @@ final class _UpgradeCommand extends _Command {
     required bool asks,
   }) async {
     final args = argResults!;
-    final report = await _working('Looking for newer versions',
-        () => readReport(project, _run, cancel: cancel));
     if (fvmNotice(project) case final notice? when !_json) {
       logger.warn(notice);
     }
+    final report = await _working('Looking for newer versions',
+        () => readReport(project, _run, cancel: cancel));
     if (!selects && !asks) {
       _json
           ? _printJson('report', _reportJson(project, report))
@@ -783,18 +790,34 @@ final class _UpgradeCommand extends _Command {
             '$target: another package or the SDK holds it back.');
       }
     }
+    if (tested || moved.isEmpty) return;
     final withTests = [
       for (final pubspec in plan.project.pubspecs)
         if (io.Directory(p.join(pubspec.directory, 'test')).existsSync())
           pubspec,
     ];
-    if (tested || moved.isEmpty || withTests.isEmpty) return;
-    final flutter = withTests.any((pubspec) => pubspec.usesFlutter);
-    final places = [
-      for (final pubspec in withTests) plan.project.shown(pubspec.directory),
+    if (withTests.isEmpty) return;
+    String command(String tool, List<PubspecFile> pubspecs) {
+      final places = [
+        for (final pubspec in pubspecs) plan.project.shown(pubspec.directory),
+      ];
+      final onlyRoot = withTests.length == 1 && places.first == '.';
+      return '$tool test${onlyRoot ? '' : ' in ${places.join(', ')}'}';
+    }
+
+    final dart = [
+      for (final pubspec in withTests)
+        if (!pubspec.usesFlutter) pubspec,
     ];
-    logger.info('Tests were not run. Next: ${flutter ? 'flutter' : 'dart'} test'
-        '${places.join() == '.' ? '' : ' in ${places.join(', ')}'}');
+    final flutter = [
+      for (final pubspec in withTests)
+        if (pubspec.usesFlutter) pubspec,
+    ];
+    final next = [
+      if (dart.isNotEmpty) command('dart', dart),
+      if (flutter.isNotEmpty) command('flutter', flutter),
+    ];
+    logger.info('Tests were not run. Next: ${next.join('; ')}');
   }
 
   void _printReport(Report report, {required bool hint}) {

@@ -277,14 +277,29 @@ String sdkTool(String root, {required bool flutter}) {
   return p.basenameWithoutExtension(exe) == 'dart' ? exe : 'dart';
 }
 
-/// What to say when [project] asks fvm for a Flutter version that
-/// is not set up, so [sdkTool] takes the one on PATH; null when all is well.
+const _maxFvmrcBytes = 64 * 1024;
+
+/// What to say when [project] asks fvm for a Flutter version and
+/// `.fvm/flutter_sdk` is missing, so [sdkTool] takes the one on PATH; null
+/// when all is well.
 String? fvmNotice(Project project) {
   final root = project.root;
   if (sdkTool(root, flutter: project.usesFlutter) != 'flutter') return null;
+  final path = p.join(root, '.fvmrc');
   try {
-    final json =
-        jsonDecode(File(p.join(root, '.fvmrc')).readAsStringSync()) as Object?;
+    final stat = FileStat.statSync(path);
+    if (stat.type != FileSystemEntityType.file || stat.size > _maxFvmrcBytes) {
+      return null;
+    }
+    final file = File(path).openSync();
+    final List<int> bytes;
+    try {
+      bytes = file.readSync(_maxFvmrcBytes + 1);
+    } finally {
+      file.closeSync();
+    }
+    if (bytes.length > _maxFvmrcBytes) return null;
+    final json = jsonDecode(utf8.decode(bytes)) as Object?;
     if (json case {'flutter': final String version}
         when RegExp(r'^[\w.+@/-]{1,40}$').hasMatch(version)) {
       return 'fvm asks for Flutter $version; this is the one on PATH. '

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dart_tui/cli.dart';
+import 'package:dart_tui/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:pubgrade/src/backup.dart';
 import 'package:pubgrade/src/cli.dart';
@@ -137,6 +139,8 @@ void main() {
     expect(await out(test), endsWith('Tests were not run. Next: dart test\n'));
     expect(await out(test, '--test'), isNot(contains('were not run')));
     expect(await out({}), isNot(contains('were not run')));
+    expect(await out({'test': 'not a directory'}),
+        isNot(contains('were not run')));
     expect(
         await out({
           'pubspec.yaml': 'workspace: [app]\ndependencies:\n  a: ^1.0.0\n',
@@ -145,6 +149,56 @@ void main() {
           'app/test/a_test.dart': '',
         }),
         endsWith('Next: flutter test in app\n'));
+    expect(
+        await out({
+          'pubspec.yaml': 'workspace: [pkg, app]\ndependencies:\n  a: ^1.0.0\n',
+          'pkg/pubspec.yaml': 'name: pkg\nresolution: workspace\n',
+          'pkg/test/a_test.dart': '',
+          'app/pubspec.yaml': 'name: app\nresolution: workspace\n'
+              'dependencies: {flutter: {sdk: flutter}}\n',
+          'app/test/a_test.dart': '',
+        }),
+        endsWith('Next: dart test in pkg; flutter test in app\n'));
+    expect(
+        await out({
+          'pubspec.yaml': 'workspace: [pkg]\ndependencies:\n'
+              '  flutter: {sdk: flutter}\n  a: ^1.0.0\n',
+          'test/root_test.dart': '',
+          'pkg/pubspec.yaml': 'name: pkg\nresolution: workspace\n',
+          'pkg/test/a_test.dart': '',
+        }),
+        endsWith('Next: dart test in pkg; flutter test in .\n'));
+  });
+
+  test('full-screen success respects toggled test run in next-step hint',
+      () async {
+    Future<String> runFullScreen({required bool toggleTests}) async {
+      final root = makeProject({
+        'pubspec.yaml': 'dependencies:\n  a: ^1.0.0\n',
+        'test/a_test.dart': '',
+      });
+      final out = CaptureSink();
+      final err = CaptureSink();
+      final logger = Logger(stdout: out, stderr: err, environment: const {});
+      final tools = FakeTools([pub('a', '1.0.0', resolvable: '2.0.0')]);
+      final t = TuiTester.run(
+        () => createRunner(logger: logger, run: tools.run, isTerminal: true)
+            .run(['upgrade', '-C', root]),
+      );
+      addTearDown(t.dispose);
+      await t.waitFor((s) => s.contains('selected'));
+      await t.press('a');
+      await t.press('enter');
+      if (toggleTests) await t.press('t');
+      await t.press('enter');
+      expect((await t.done(timeout: const Duration(seconds: 10))).value, 0);
+      return plainScreen(out.text);
+    }
+
+    expect(await runFullScreen(toggleTests: false),
+        endsWith('Tests were not run. Next: dart test\n'));
+    expect(await runFullScreen(toggleTests: true),
+        isNot(contains('were not run')));
   });
 
   test('--package picks by name, also pinned and held back ones', () async {
@@ -491,20 +545,113 @@ dev_dependencies:
           'Run `fvm install`.';
       expect((await runCli(['-C', root], tools.run)).err, contains(notice));
       final json = await runCli(['--json', '-C', root], tools.run);
+      expect(json.err, isEmpty);
       expect(jsonOf(json)['notices'], [notice]);
+
+      // Warns even when `pub outdated` fails (e.g. no flutter on PATH).
+      Future<ToolResult> failing(String exe, List<String> args,
+              {required String workingDirectory,
+              Map<String, String>? environment,
+              void Function(String line)? onLine,
+              Cancel? cancel}) async =>
+          ToolResult(69, '', ['Cannot run "$exe".']);
+      final failedPlain = await runCli(['-C', root], failing);
+      expect(failedPlain.code, ExitCode.unavailable);
+      expect(failedPlain.err, contains(notice));
+      final failedJson = await runCli(['--json', '-C', root], failing);
+      expect(failedJson.err, isEmpty);
+      expect(jsonOf(failedJson)['status'], 'error');
+
+      // Full-screen mode warns even when nothing is upgradable and it quits.
+      final out = CaptureSink();
+      final err = CaptureSink();
+      final logger = Logger(stdout: out, stderr: err, environment: const {});
+      final t = TuiTester.run(
+        () => createRunner(
+                logger: logger, run: FakeTools([]).run, isTerminal: true)
+            .run(['upgrade', '-C', root]),
+      );
+      addTearDown(t.dispose);
+      expect((await t.done(timeout: const Duration(seconds: 10))).value, 0);
+      expect(plainScreen(err.text), contains(notice));
+      expect(plainScreen(out.text), contains('Everything is up to date.'));
+
+      // Workspace with `.fvmrc` at root and Flutter only in a member.
+      final ws = makeProject({
+        'pubspec.yaml': 'workspace: [app]\n',
+        '.fvmrc': '{"flutter": "3.24.0"}',
+        'app/pubspec.yaml': 'name: app\nresolution: workspace\n'
+            'dependencies:\n  flutter:\n    sdk: flutter\n  a: ^1.0.0\n',
+      });
+      final wsJson =
+          await runCli(['--json', '-C', p.join(ws, 'app')], tools.run);
+      expect(wsJson.err, isEmpty);
+      expect(jsonOf(wsJson)['notices'], [notice]);
+
+      // `changelog` command emits the fvm notice in plain and --json modes.
+      final cachedRoot = at('{"flutter": "3.24.0"}', {
+        'cache/a-2.0.0/pubspec.yaml': '',
+        'cache/a-2.0.0/CHANGELOG.md': '## 2.0.0\n- change\n',
+      });
+      Directory(p.join(cachedRoot, '.dart_tool')).createSync();
+      File(p.join(cachedRoot, '.dart_tool', 'package_config.json'))
+          .writeAsStringSync(jsonEncode({
+        'packages': [
+          {
+            'name': 'a',
+            'rootUri': '${p.toUri(p.join(cachedRoot, 'cache/a-1.0.0'))}',
+          },
+        ],
+      }));
+      final clPlain =
+          await runCli(['changelog', 'a', '-C', cachedRoot], tools.run);
+      expect(clPlain.code, 0);
+      expect(clPlain.err, contains(notice));
+      final clJson = await runCli(
+          ['changelog', 'a', '--json', '-C', cachedRoot], tools.run);
+      expect(clJson.code, 0);
+      expect(clJson.err, isEmpty);
+      expect(jsonOf(clJson)['notices'], [notice]);
+      final clFailed = await runCli(['changelog', 'a', '-C', root], failing);
+      expect(clFailed.code, ExitCode.unavailable);
+      expect(clFailed.err, contains(notice));
+      final clFailedJson =
+          await runCli(['changelog', 'a', '--json', '-C', root], failing);
+      expect(clFailedJson.err, isEmpty);
+      expect(jsonOf(clFailedJson)['status'], 'error');
+
+      final dirFvmrc = makeProject({'pubspec.yaml': pubspec});
+      Directory(p.join(dirFvmrc, '.fvmrc')).createSync();
+      final badUtf8 = makeProject({'pubspec.yaml': pubspec});
+      File(p.join(badUtf8, '.fvmrc')).writeAsBytesSync([0xFF, 0xFE]);
 
       final name = Platform.isWindows ? 'flutter.bat' : 'flutter';
       for (final fine in [
         at('{"flutter": "3.24.0"}', {'.fvm/flutter_sdk/bin/$name': ''}),
+        at('{"flutter": "3.24.0", "pad": "${'x' * 70000}"}'),
         at('{"flutter": "\\u001b[2J"}'),
         at('[]'),
         at('no json'),
+        dirFvmrc,
+        badUtf8,
         makeProject({'pubspec.yaml': pubspec}),
         makeProject({'pubspec.yaml': '{}', '.fvmrc': '{"flutter": "3.24.0"}'}),
       ]) {
         expect(fvmNotice(Project.load(fine)), isNull);
       }
     });
+
+    test('fvmNotice ignores a named pipe or device symlink .fvmrc', () {
+      const pubspec = 'dependencies:\n  flutter:\n    sdk: flutter\n';
+      final pipeRoot = makeProject({'pubspec.yaml': pubspec});
+      expect(
+          Process.runSync('mkfifo', [p.join(pipeRoot, '.fvmrc')]).exitCode, 0);
+      expect(fvmNotice(Project.load(pipeRoot)), isNull);
+
+      final devRoot = makeProject({'pubspec.yaml': pubspec});
+      Link(p.join(devRoot, '.fvmrc')).createSync('/dev/zero');
+      expect(fvmNotice(Project.load(devRoot)), isNull);
+    }, testOn: '!windows');
 
     test('a project that does not resolve today can still be fixed', () async {
       final root =

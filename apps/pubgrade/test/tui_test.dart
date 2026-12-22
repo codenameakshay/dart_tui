@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dart_tui/dart_tui.dart' show getWidth;
+import 'package:dart_tui/dart_tui.dart'
+    show BackgroundColorMsg, ColorProfile, getWidth;
 import 'package:dart_tui/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:pubgrade/src/backup.dart';
@@ -24,10 +25,15 @@ void main() {
     Map<String, String> files = const {'pubspec.yaml': samplePubspec},
     int width = 100,
     int height = 24,
+    ColorProfile profile = ColorProfile.noColor,
+    bool darkBackground = true,
   }) {
     root = makeProject(files);
     t = TuiTester.run(() => runUpgrader(Project.load(root), run),
-        width: width, height: height);
+        width: width,
+        height: height,
+        profile: profile,
+        darkBackground: darkBackground);
     addTearDown(t.dispose);
   }
 
@@ -289,6 +295,59 @@ void main() {
     await t.press('a');
     await t.press('enter');
     expect(t.screen, contains('fvm asks for Flutter 3.24.0;'));
+  });
+
+  test('load failure shows the fvm notice and r refreshes it after fvm install',
+      () async {
+    var tries = 0;
+    final fake = FakeTools(sampleOutdated());
+    start(
+      (exe, args,
+          {required workingDirectory, environment, onLine, cancel}) async {
+        if (exe != 'git' && tries++ == 0) {
+          return ToolResult(69, '', ['Cannot run "flutter".']);
+        }
+        return fake.run(exe, args, workingDirectory: workingDirectory);
+      },
+      files: {
+        'pubspec.yaml': samplePubspec.replaceFirst(
+            'sdk: ^3.5.0', 'sdk: ^3.5.0\n  flutter: any'),
+        '.fvmrc': '{"flutter": "3.24.0"}',
+      },
+    );
+    await t.waitFor((s) => s.contains('Cannot run "flutter".'));
+    expect(t.screen, contains('fvm asks for Flutter 3.24.0;'));
+
+    final name = Platform.isWindows ? 'flutter.bat' : 'flutter';
+    File(p.join(root, '.fvm', 'flutter_sdk', 'bin', name))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('');
+    await t.press('r');
+    await loaded();
+    expect(t.screen, isNot(contains('fvm asks for Flutter 3.24.0;')));
+    await t.press('a');
+    await t.press('enter');
+    expect(t.screen, isNot(contains('fvm asks for Flutter 3.24.0;')));
+  });
+
+  test('dim text adapts across profiles and NO_COLOR', () async {
+    start(FakeTools(sampleOutdated()).run, profile: ColorProfile.noColor);
+    await loaded();
+    expect(t.styledScreen, isNot(contains('\x1b[3')));
+    expect(t.styledScreen, isNot(contains('\x1b[9')));
+    await t.press('q');
+    await end();
+    await t.dispose();
+
+    start(FakeTools(sampleOutdated()).run,
+        profile: ColorProfile.ansi, darkBackground: true);
+    await loaded();
+    expect(t.styledScreen, contains('\x1b[37m'));
+    expect(t.styledScreen, isNot(contains('\x1b[30m')));
+    await t.send(BackgroundColorMsg(0xFFFFFF));
+    expect(t.styledScreen, contains('\x1b[30m'));
+    await t.press('q');
+    await end();
   });
 
   test('the details never cover the versions in the list', () async {
@@ -564,6 +623,24 @@ void main() {
       await t.resize(100, 10);
       await t.press('n');
       expect(t.screen.split('\n')[2], contains('middle change'));
+    });
+
+    test('changelog updates adaptive grey when background colour changes',
+        () async {
+      start(
+        tools((_, __, write) async {
+          write(http);
+          return (0, '');
+        }),
+        profile: ColorProfile.trueColor,
+        darkBackground: true,
+      );
+      await toHttp();
+      await t.waitFor((s) => s.contains('RetryClient'));
+      expect(t.styledScreen, contains('\x1b[38;2;160;160;160m'));
+      await t.send(BackgroundColorMsg(0xFFFFFF));
+      expect(t.styledScreen, contains('\x1b[38;2;95;95;95m'));
+      expect(t.styledScreen, isNot(contains('\x1b[38;2;160;160;160m')));
     });
 
     test('close waits for every overlapping download to finish', () async {
