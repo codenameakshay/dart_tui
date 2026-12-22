@@ -105,7 +105,10 @@ final class _EndingModel extends Model {
   (Model, Cmd?) update(Msg msg) {
     if (msg is! KeyMsg) return (this, null);
     if (msg.key == 't') throw StateError('model failed');
-    return (this, {'q', 'esc', 'ctrl+c'}.contains(msg.key) ? () => quit() : null);
+    return (
+      this,
+      {'q', 'esc', 'ctrl+c'}.contains(msg.key) ? () => quit() : null
+    );
   }
 
   @override
