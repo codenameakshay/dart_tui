@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
 import 'package:pubgrade/src/errors.dart';
+import 'package:pubgrade/src/outdated.dart';
 import 'package:pubgrade/src/plan.dart';
 import 'package:pubgrade/src/pubspec.dart';
 import 'package:test/test.dart';
@@ -124,6 +125,28 @@ void main() {
     );
   });
 
+  test('refuses overlapping edits from an aliased dependency map', () {
+    final pubspec = read('dependencies:\n'
+        '  a: &h\n    version: ^1.0.0\n'
+        '  b: *h\n');
+    expect(
+      () => pubspec.withConstraints({
+        pubspec.declarations[0]: '^2.0.0',
+        pubspec.declarations[1]: '^2.0.0',
+      }),
+      throwsA(isA<AppError>()
+          .having((e) => e.exitCode, 'exitCode', ExitCode.badPubspec)),
+    );
+  });
+
+  test('quotes a plain scalar when the new constraint starts with >', () {
+    final pubspec = read('dependencies:\n  a: <2.0.0\n');
+    final got = pubspec.withConstraints({
+      pubspec.declarations.first: '>=2.0.0 <3.0.0',
+    });
+    expect(got, 'dependencies:\n  a: ">=2.0.0 <3.0.0"\n');
+  });
+
   test('reads sources, pins and comments', () {
     final pubspec = read('dependencies:\n'
         '  flutter:\n    sdk: flutter\n'
@@ -185,6 +208,36 @@ void main() {
         }
       });
     }
+
+    test('members from an intermediate glob and member pubspec_overrides.yaml',
+        () {
+      final root = makeProject({
+        'pubspec.yaml': 'name: root\nworkspace:\n  - packages/*/app\n',
+        'packages/one/app/pubspec.yaml':
+            'name: one_app\nresolution: workspace\n',
+        'packages/one/app/pubspec_overrides.yaml':
+            'dependency_overrides:\n  member_override: 1.0.0\n',
+        'packages/two/notes.txt': '',
+      });
+      final project = Project.load(root);
+      expect(project.pubspecs.map((f) => project.shown(f.path)), [
+        'pubspec.yaml',
+        'packages/one/app/pubspec.yaml',
+      ]);
+      expect(project.overrides, {'member_override'});
+    });
+
+    test('rejects resolution: workspace when parent does not include it', () {
+      final root = makeProject({
+        'pubspec.yaml': 'name: unrelated_parent\n',
+        'child/pubspec.yaml': 'name: child\nresolution: workspace\n',
+      });
+      expect(
+        () => Project.load(p.join(root, 'child')),
+        throwsA(isA<AppError>()
+            .having((e) => e.exitCode, 'exitCode', ExitCode.badPubspec)),
+      );
+    });
   });
 
   group('bumpConstraint', () {
@@ -207,6 +260,15 @@ void main() {
       // Away from a retracted version, downwards.
       ('^1.2.3', '1.2.2', '^1.2.2'),
       ('>=1.2.3 <2.0.0', '1.2.2', '>=1.2.2 <2.0.0'),
+      ('>=1.2.3 <3.0.0', '1.2.2', '>=1.2.2 <3.0.0'),
+      ('>=1.0.0 <=2.0.0', '0.9.0', '>=0.9.0 <=2.0.0'),
+      ('>=1.0.0', '0.9.0', '>=0.9.0'),
+      ('>1.0.0', '1.0.0', '>=1.0.0'),
+      ('<2.0.0 >=1.0.0', '0.9.0', '<2.0.0 >=0.9.0'),
+      // Empty range does not crash.
+      ('>2.0.0 <1.0.0', '1.5.0', '>=1.5.0 <2.0.0'),
+      // Exact version equal to target needs no edit.
+      ('1.2.3', '1.2.3', null),
     ]) {
       test('$from to $target', () {
         final version = Version.parse(target);
@@ -229,6 +291,67 @@ void main() {
       '--- a/pubspec.yaml\n+++ b/pubspec.yaml\n'
       '@@ -1,5 +1,5 @@\n line 1\n-line 2\n-line 3\n+new 2\n+new 3\n line 4\n line 5\n'
       '@@ -14,5 +14,5 @@\n line 14\n line 15\n-line 16\n+new 16\n line 17\n line 18',
+    );
+  });
+
+  test(
+      'isBreaking treats major/0.x prereleases and major downgrades as breaking',
+      () {
+    Candidate cand(String current, String target, {bool retracted = false}) =>
+        Candidate(
+          name: 'a',
+          declarations: const [],
+          current: Version.parse(current),
+          compatible: Version.parse(target),
+          resolvable: Version.parse(target),
+          latest: Version.parse(target),
+          isRetracted: retracted,
+        );
+
+    final majorPre = cand('1.0.0', '2.0.0-beta.1');
+    expect(majorPre.isBreaking(Version.parse('2.0.0-beta.1')), isTrue);
+    expect(majorPre.change(Version.parse('2.0.0-beta.1')), 'breaking');
+    expect(majorPre.safeTarget, isNull);
+
+    final zeroMinorPre = cand('0.1.0', '0.2.0-beta.1');
+    expect(zeroMinorPre.isBreaking(Version.parse('0.2.0-beta.1')), isTrue);
+    expect(zeroMinorPre.safeTarget, isNull);
+
+    final majorDown = cand('2.0.0', '1.9.0', retracted: true);
+    expect(majorDown.isBreaking(Version.parse('1.9.0')), isTrue);
+    expect(majorDown.safeTarget, isNull);
+
+    final patchDown = cand('1.0.1', '1.0.0', retracted: true);
+    expect(patchDown.isBreaking(Version.parse('1.0.0')), isFalse);
+    expect(patchDown.change(Version.parse('1.0.0')), 'downgrade');
+  });
+
+  test('joinReport keeps upper-bound-only dependencies without a lockfile', () {
+    final root = makeProject({
+      'pubspec.yaml': 'name: x\ndependencies:\n  a: "<1.0.0"\n  b: any\n',
+    });
+    final project = Project.load(root);
+    final report = joinReport(project, [
+      pub('a', null, resolvable: '2.0.0'),
+      pub('b', null, resolvable: '1.0.0'),
+    ]);
+    expect(report.candidates.map((c) => c.name), ['a']);
+  });
+
+  test('pickByName does not suggest @latest when latest is not newer', () {
+    final root = makeProject({
+      'pubspec.yaml': 'name: x\ndependencies:\n  a: ^2.0.0-beta.1\n',
+    });
+    final report = joinReport(Project.load(root), [
+      pub('a', '2.0.0-beta.1',
+          upgradable: '2.0.0-beta.1',
+          resolvable: '2.0.0-beta.2',
+          latest: '1.5.0'),
+    ]);
+    expect(
+      () => pickByName(report, ['a@compatible']),
+      throwsA(isA<FormatException>()
+          .having((e) => e.message, 'message', isNot(contains('@latest')))),
     );
   });
 }

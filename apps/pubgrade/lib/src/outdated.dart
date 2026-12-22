@@ -92,8 +92,10 @@ final class Candidate {
   }
 
   /// Whether going to [version] can break code. In Dart, a new minor version
-  /// of a 0.x package can.
-  bool isBreaking(Version version) => version >= current.nextBreaking;
+  /// of a 0.x package can, and a prerelease of the next breaking version can.
+  bool isBreaking(Version version) => version >= current
+      ? !VersionConstraint.compatibleWith(current).allows(version)
+      : !VersionConstraint.compatibleWith(version).allows(current);
 
   /// `breaking`, `minor`, `patch` or `downgrade`.
   String change(Version version) => switch (version) {
@@ -136,7 +138,7 @@ Future<Report> readReport(
     onLine: onLine,
     cancel: cancel,
   );
-  if (result.exitCode == ExitCode.cancelled) {
+  if (result.exitCode == ExitCode.cancelled || (cancel?.requested ?? false)) {
     throw AppError(ExitCode.cancelled, 'Cancelled. Nothing was changed.');
   }
   Object? json;
@@ -209,9 +211,15 @@ Report joinReport(Project project, List<Object?> packages) {
     }
 
     // Without a lockfile, a project that does not resolve today has neither.
+    final resolvable = version('resolvable');
+    final latest = version('latest');
     final current = version('current') ??
         version('upgradable') ??
-        declarations.map((d) => _lowest(d.parsed)).nonNulls.firstOrNull;
+        declarations.map((d) => _lowest(d.parsed)).nonNulls.firstOrNull ??
+        ([resolvable, latest].nonNulls.any((target) => declarations
+                .any((d) => d.parsed != null && !d.parsed!.allows(target)))
+            ? Version.none
+            : null);
     final candidate = current == null
         ? null
         : Candidate(
@@ -219,8 +227,8 @@ Report joinReport(Project project, List<Object?> packages) {
             declarations: declarations,
             current: current,
             compatible: version('upgradable'),
-            resolvable: version('resolvable'),
-            latest: version('latest'),
+            resolvable: resolvable,
+            latest: latest,
             isDiscontinued: discontinued,
             replacedBy: replacedBy is String ? replacedBy : null,
             isRetracted: info?['isCurrentRetracted'] == true,

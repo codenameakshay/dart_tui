@@ -14,17 +14,19 @@ import 'pubspec.dart';
 String? bumpConstraint(String constraint, Version target) {
   final parsed = VersionConstraint.parse(constraint);
   if (parsed.isAny) return null;
-  if (parsed is Version) return '$target';
+  if (parsed is Version) return parsed == target ? null : '$target';
   if (constraint.trimLeft().startsWith('^')) {
     final bumped = '^$target';
     return bumped == constraint ? null : bumped;
   }
   if (parsed.allows(target)) return null;
-  final range = parsed as VersionRange;
-  final below = range.min != null && target < range.min!;
+  if (parsed is! VersionRange) return '>=$target <${target.nextBreaking}';
+  final range = parsed;
+  final below = range.min != null &&
+      (target < range.min! || (!range.includeMin && target == range.min!));
   final upper = range.includeMax ? '<=$target' : '<${target.nextBreaking}';
   final bumped = below
-      ? '>=$target $upper'
+      ? constraint.replaceFirst(RegExp(r'>=?\s*[^\s<>]+'), '>=$target')
       : constraint.replaceFirst(RegExp(r'<=?\s*[^\s<>]+'), upper);
   return VersionConstraint.parse(bumped).allows(target)
       ? bumped
@@ -155,10 +157,12 @@ Map<Candidate, Target> pickByName(
                 ? Target.resolvable
                 : candidate.bestTarget);
     if (candidate.versionFor(target) == null) {
-      throw FormatException(target == Target.latest
-          ? '"$name" has no newer version.'
+      final latestVersion = candidate.versionFor(Target.latest);
+      throw FormatException(target == Target.latest || latestVersion == null
+          ? '"$name" has no newer '
+              '${target == Target.latest ? '' : '${target.name} '}version.'
           : '"$name" has no newer ${target.name} version. '
-              'Use $name@latest to try ${candidate.latest}.');
+              'Use $name@latest to try $latestVersion.');
     }
     picked[candidate] = target;
   }

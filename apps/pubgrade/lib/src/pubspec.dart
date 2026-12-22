@@ -161,11 +161,28 @@ final class PubspecFile {
   /// but those constraints would change.
   String withConstraints(Map<Declaration, String> changes) {
     var out = text;
-    final edits = changes.entries.toList()
-      ..sort((a, b) => b.key.editable!.start - a.key.editable!.start);
+    final edits = changes.entries.toList();
+    for (final entry in edits) {
+      if (entry.key.editable == null) {
+        throw AppError(ExitCode.badPubspec,
+            'Cannot change only the constraints in $path. Nothing was written.');
+      }
+    }
+    edits.sort((a, b) => b.key.editable!.start - a.key.editable!.start);
+    for (var i = 1; i < edits.length; i++) {
+      if (edits[i].key.editable!.end > edits[i - 1].key.editable!.start) {
+        throw AppError(ExitCode.badPubspec,
+            'Cannot change only the constraints in $path. Nothing was written.');
+      }
+    }
     for (final MapEntry(key: declaration, value: constraint) in edits) {
       final (:start, :end) = declaration.editable!;
-      out = out.replaceRange(start, end, constraint);
+      final node = declaration._node;
+      final needsQuotes = node is YamlScalar &&
+          node.style == ScalarStyle.PLAIN &&
+          constraint.startsWith('>');
+      out = out.replaceRange(
+          start, end, needsQuotes ? '"$constraint"' : constraint);
     }
 
     final wanted = _plain(root) as Map<Object?, Object?>;
@@ -223,7 +240,8 @@ final class Project {
   /// whole workspace, because pub resolves it as one.
   factory Project.load(String directory) {
     var dir = p.normalize(p.absolute(directory));
-    var root = PubspecFile.read(p.join(dir, 'pubspec.yaml'));
+    final start = PubspecFile.read(p.join(dir, 'pubspec.yaml'));
+    var root = start;
     while (root.inWorkspace) {
       final parent = p.dirname(dir);
       if (parent == dir) {
@@ -239,15 +257,27 @@ final class Project {
       if (pubspecs.any((other) => p.equals(other.path, pubspec.path))) return;
       pubspecs.add(pubspec);
       for (final member in _members(pubspec)) {
+        if (!p.isWithin(dir, member) && !p.equals(dir, member)) {
+          throw AppError(ExitCode.badPubspec,
+              'The workspace entry "$member" in ${pubspec.path} is outside $dir.');
+        }
         add(PubspecFile.read(p.join(member, 'pubspec.yaml')));
       }
     }
 
     add(root);
-    final local = File(p.join(dir, 'pubspec_overrides.yaml'));
+    if (start.inWorkspace &&
+        !pubspecs.any((other) => p.equals(other.path, start.path))) {
+      throw AppError(ExitCode.badPubspec,
+          '${start.path} has "resolution: workspace", but ${root.path} does not include it in its workspace.');
+    }
     return Project._(dir, pubspecs, {
-      for (final pubspec in pubspecs) ...pubspec.overrides,
-      if (local.existsSync()) ..._overridesIn(local),
+      for (final pubspec in pubspecs) ...[
+        ...pubspec.overrides,
+        if (File(p.join(pubspec.directory, 'pubspec_overrides.yaml'))
+            case final file when file.existsSync())
+          ..._overridesIn(file),
+      ],
     });
   }
 
@@ -264,8 +294,12 @@ final class Project {
     final members = pubspec.root['workspace'];
     if (members is! YamlList) return;
     for (final member in members) {
+      final parts = p.posix.split('$member');
+      final hasGlob = parts.any((part) => part.contains('*'));
       var found = [pubspec.directory];
-      for (final part in p.posix.split('$member')) {
+      for (var i = 0; i < parts.length; i++) {
+        final part = parts[i];
+        final isLast = i == parts.length - 1;
         if (!part.contains('*')) {
           found = [for (final dir in found) p.normalize(p.join(dir, part))];
           continue;
@@ -284,11 +318,16 @@ final class Project {
               for (final entry in Directory(dir).listSync())
                 if (entry is Directory &&
                     name.hasMatch(p.basename(entry.path)) &&
-                    File(p.join(entry.path, 'pubspec.yaml')).existsSync())
+                    (!isLast ||
+                        File(p.join(entry.path, 'pubspec.yaml')).existsSync()))
                   entry.path,
         ]..sort();
       }
-      yield* found;
+      for (final dir in found) {
+        if (!hasGlob || File(p.join(dir, 'pubspec.yaml')).existsSync()) {
+          yield dir;
+        }
+      }
     }
   }
 
