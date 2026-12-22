@@ -47,7 +47,7 @@ class DevtoolsCommand extends CliCommand<int> {
   @override
   List<String> get examples => [
         'dart_tui devtools',
-        'dart_tui --plain devtools > events.log',
+        'dart_tui devtools --plain > events.log',
         'dart_tui devtools http://127.0.0.1:8181/token=/',
       ];
 
@@ -180,7 +180,7 @@ class DevtoolsCommand extends CliCommand<int> {
           dropped = log.dropped;
         }
       };
-      // `dart_tui --plain devtools | head` closes the pipe: stop quietly.
+      // `dart_tui devtools --plain | head` closes the pipe: stop quietly.
       unawaited(stdout.done.then((_) => end(0), onError: (Object _) => end(0)));
       link.start();
       return await ended.future;

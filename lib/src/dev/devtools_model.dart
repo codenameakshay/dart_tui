@@ -337,10 +337,11 @@ final class DevtoolsModel extends Model {
         .render('● ${log.state.text}');
     return [
       _accent.render('dart_tui devtools'),
+      // Before the state, which can be long, so that they are never cut off.
+      if (raw) _bad.render('RAW: shows typed text'),
+      if (_paused != null) _warn.render('PAUSED'),
       state,
       if (log.app case final app? when app.isNotEmpty) app,
-      if (_paused != null) _warn.render('PAUSED'),
-      if (raw) _bad.render('RAW: shows typed text'),
       if (log.dropped > 0) _warn.render('${log.dropped} dropped'),
     ].join('  ');
   }

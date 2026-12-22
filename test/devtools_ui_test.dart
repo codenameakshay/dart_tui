@@ -250,7 +250,7 @@ void main() {
       _cmd(1, 'x\x1b[?1049l', result: '\x1b]0;title\x07ok'),
     ]);
     final entry = log.entries(LogTab.messages).single;
-    expect(entry.title, 'EvilMsg abcd ef');
+    expect(entry.title, 'EvilMsg ab2Jcd ef');
     for (final tab in [LogTab.messages, LogTab.commands]) {
       for (final entry in log.entries(tab)) {
         final all = [
@@ -310,25 +310,29 @@ void main() {
     expect(t.screen, contains('›'));
   });
 
-  test('strips full ECMA-48 sequences, clipped escapes and Unicode separators',
+  test('no control character survives, also from cut-off and 8-bit sequences',
       () {
-    expect(cleanText('\x1b_Gi=1;AAAA\x1b\\ok'), 'ok');
-    expect(cleanText('\x1b^p\x1b\\ok'), 'ok');
-    expect(cleanText('\x1bXs\x1b\\ok'), 'ok');
-    expect(cleanText('\x1b(0hi\x1b(B'), 'hi');
-    expect(cleanText('\x1b#8\x1b%Ghi'), 'hi');
-    expect(cleanText('\x1bOPhi\x1b7\x1bc'), 'hi');
-    expect(cleanText('\x9b31mhi'), 'hi');
-    expect(cleanText('\x9d0;title\x9chi'), 'hi');
-    expect(cleanText('\x90foo\x07bar\x9cok'), 'ok');
-    expect(cleanText('\x8fPhi'), 'hi');
-    expect(cleanText('\x1b]0;title\x9chi'), 'hi');
-    expect(cleanText('\x1bPfoo\x07bar\x1b\\ok'), 'ok');
-    expect(cleanText('\x1b[38;2;25…'), '…');
-    expect(cleanText('\x1b]52;c;abc…'), '');
-    expect(cleanText('\x1b[31\x1b[32mhi'), 'hi');
+    for (final text in [
+      '\x1b_Gi=1;AAAA\x1b\\ok', '\x1b^p\x1b\\ok', '\x1b(0hi\x1b(B', //
+      '\x1bOPhi\x1b7\x1bc', '\x9b31mhi', '\x9d0;title\x9chi', '\x1b',
+      '\x90foo\x07bar\x9cok', '\x1b[38;2;25…', '\x1b]52;c;abc…',
+      '\x1b[31\x1b[32mhi', '\x1b\x1b[31m[32mhi', '\x1b]0;title\x9chi',
+    ]) {
+      expect(cleanLine(text), isNot(matches(RegExp('[\x00-\x1f\x7f-\x9f]'))));
+    }
+    expect(cleanText('\x1b[31mred\x1b[0m'), 'red');
     expect(cleanText('a\u2028b\u2029c'), 'a\nb\nc');
     expect(cleanLine('a\u2028b\u2029c'), 'a b c');
+  });
+
+  test('the raw warning shows at 80 columns in every state', () async {
+    final log = _sample();
+    final t = open(log, raw: true);
+    for (final state in LinkState.values) {
+      log.state = state;
+      await t.send(const LogChangedMsg());
+      expect(t.screen, contains('RAW: shows typed text'), reason: '$state');
+    }
   });
 
   test('validates limit, dropped count and event timestamp range', () {

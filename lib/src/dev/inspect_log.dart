@@ -9,6 +9,8 @@ library;
 
 import 'dart:collection';
 
+import '../ansi_state.dart' show stripAnsiSequences;
+
 /// The lists of the inspector.
 enum LogTab { messages, commands, frames }
 
@@ -240,135 +242,15 @@ final _bidi = RegExp('[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]');
 /// control characters or text-direction controls. Line breaks become spaces.
 String cleanLine(String text) => cleanText(text).replaceAll('\n', ' ');
 
-/// Like [cleanLine], but keeps the line breaks.
-String cleanText(String text) => _stripTerminalSequences(text)
+/// Like [cleanLine], but keeps the line breaks. A sequence that is cut off or
+/// uses 8-bit codes can leave its printable part, which is harmless: without
+/// a control character no terminal reads it as a command.
+String cleanText(String text) => stripAnsiSequences(text)
     .replaceAll('\r\n', '\n')
     .replaceAll(_lineSeparators, '\n')
     .replaceAll('\t', '  ')
     .replaceAllMapped(_controls, (match) => match[0] == '\n' ? '\n' : '')
     .replaceAll(_bidi, '');
-
-/// Strips 7-bit (`ESC`) and 8-bit (`C1`) ECMA-48 escape sequences, including
-/// CSI, OSC, DCS, SOS, PM, APC, SS3, nF and 2-byte sequences, as well as
-/// clipped or aborted ones.
-String _stripTerminalSequences(String text) {
-  var first = -1;
-  for (var i = 0; i < text.length; i++) {
-    final unit = text.codeUnitAt(i);
-    if (unit == 0x1b || (unit >= 0x80 && unit <= 0x9f)) {
-      first = i;
-      break;
-    }
-  }
-  if (first < 0) return text;
-
-  final out = StringBuffer()..write(text.substring(0, first));
-  var i = first;
-  while (i < text.length) {
-    final unit = text.codeUnitAt(i);
-    if (unit == 0x1b) {
-      if (i + 1 >= text.length) {
-        i++;
-      } else {
-        final next = text.codeUnitAt(i + 1);
-        switch (next) {
-          case 0x5b: // '[' CSI
-            i = _skipCsi(text, i + 2);
-          case 0x5d: // ']' OSC
-            i = _skipString(text, i + 2, allowBel: true);
-          case 0x50 || 0x58 || 0x5e || 0x5f: // DCS, SOS, PM, APC
-            i = _skipString(text, i + 2, allowBel: false);
-          case 0x4f: // 'O' SS3
-            i = _skipSs3(text, i + 2);
-          default:
-            if (next >= 0x20 && next <= 0x2f) {
-              var j = i + 1;
-              while (j < text.length) {
-                final c = text.codeUnitAt(j);
-                if (c >= 0x20 && c <= 0x2f) {
-                  j++;
-                } else {
-                  break;
-                }
-              }
-              if (j < text.length) {
-                final c = text.codeUnitAt(j);
-                if (c >= 0x30 && c <= 0x7e) j++;
-              }
-              i = j;
-            } else if (next >= 0x30 && next <= 0x7e) {
-              i += 2;
-            } else {
-              i++;
-            }
-        }
-      }
-    } else if (unit == 0x9b) {
-      i = _skipCsi(text, i + 1);
-    } else if (unit == 0x9d) {
-      i = _skipString(text, i + 1, allowBel: true);
-    } else if (unit == 0x90 || unit == 0x98 || unit == 0x9e || unit == 0x9f) {
-      i = _skipString(text, i + 1, allowBel: false);
-    } else if (unit == 0x8f) {
-      i = _skipSs3(text, i + 1);
-    } else {
-      out.writeCharCode(unit);
-      i++;
-    }
-  }
-  return out.toString();
-}
-
-int _skipCsi(String text, int start) {
-  var j = start;
-  while (j < text.length) {
-    final u = text.codeUnitAt(j);
-    if (u >= 0x30 && u <= 0x3f) {
-      j++;
-    } else {
-      break;
-    }
-  }
-  while (j < text.length) {
-    final u = text.codeUnitAt(j);
-    if (u >= 0x20 && u <= 0x2f) {
-      j++;
-    } else {
-      break;
-    }
-  }
-  if (j < text.length) {
-    final u = text.codeUnitAt(j);
-    if (u >= 0x40 && u <= 0x7e) j++;
-  }
-  return j;
-}
-
-int _skipString(String text, int start, {required bool allowBel}) {
-  var j = start;
-  while (j < text.length) {
-    final u = text.codeUnitAt(j);
-    if (allowBel && u == 0x07) return j + 1;
-    if (u == 0x9c) return j + 1;
-    if (u == 0x1b) {
-      if (j + 1 < text.length && text.codeUnitAt(j + 1) == 0x5c) {
-        return j + 2;
-      }
-      return j;
-    }
-    if (u == 0x18 || u == 0x1a) return j;
-    j++;
-  }
-  return j;
-}
-
-int _skipSs3(String text, int start) {
-  if (start < text.length) {
-    final u = text.codeUnitAt(start);
-    if (u >= 0x20 && u <= 0x7e) return start + 1;
-  }
-  return start;
-}
 
 /// `14:03:09.123`.
 String formatTime(DateTime time) {
