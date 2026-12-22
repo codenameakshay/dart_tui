@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:io' as io show pid;
 
@@ -89,15 +90,21 @@ Future<ToolResult> runTool(
         'Cannot run "$executable". '
         'Check that it is installed and in your PATH.');
   }
-  if (cancel?.requested ?? false) {
+  final job = _WindowsJob.of(process.pid);
+  Future<void> stop() async {
     await killTree(process.pid);
+    job?.kill();
+  }
+
+  if (cancel?.requested ?? false) {
+    await stop();
     await process.exitCode;
     return ToolResult(ExitCode.cancelled, '', const []);
   }
   try {
     cancel?.onStart?.call(process.pid);
   } catch (_) {
-    await killTree(process.pid);
+    await stop();
     await process.exitCode;
     rethrow;
   }
@@ -140,11 +147,11 @@ Future<ToolResult> runTool(
   var exited = false;
   Future<void>? killed;
   unawaited(cancel?.future.then((_) {
-    if (!exited) killed ??= killTree(process.pid);
+    if (!exited) killed ??= stop();
   }));
   var code = await process.exitCode;
   if (cancel?.requested ?? false) {
-    killed ??= killTree(process.pid);
+    killed ??= stop();
     await killed;
     code = ExitCode.cancelled;
   } else {
@@ -157,6 +164,39 @@ Future<ToolResult> runTool(
     unawaited(sub.cancel());
   }
   return ToolResult(code, '$stdout', lines);
+}
+
+/// Everything a program starts on Windows, in a job object. `taskkill /T` lists
+/// the processes once, and misses a child that starts while it stops them:
+/// `flutter.bat` starts Dart, which starts pub.
+///
+/// ponytail: the handle stays open until the app ends, one for each tool.
+final class _WindowsJob {
+  _WindowsJob._(this._handle);
+  final int _handle;
+
+  static final _k32 = DynamicLibrary.open('kernel32.dll');
+
+  /// Puts process [pid] and what it starts from now on in a job. Null when
+  /// that fails, and off Windows.
+  static _WindowsJob? of(int pid) {
+    if (!Platform.isWindows) return null;
+    final process = _k32.lookupFunction<IntPtr Function(Uint32, Int32, Uint32),
+        int Function(int, int, int)>('OpenProcess')(0x0101, 0, pid);
+    if (process == 0) return null;
+    final job = _k32.lookupFunction<
+            IntPtr Function(Pointer<Void>, Pointer<Void>),
+            int Function(Pointer<Void>, Pointer<Void>)>('CreateJobObjectW')(
+        nullptr, nullptr);
+    final assigned = _k32.lookupFunction<Int32 Function(IntPtr, IntPtr),
+        int Function(int, int)>('AssignProcessToJobObject')(job, process);
+    _k32.lookupFunction<Int32 Function(IntPtr), int Function(int)>(
+        'CloseHandle')(process);
+    return assigned == 0 ? null : _WindowsJob._(job);
+  }
+
+  void kill() => _k32.lookupFunction<Int32 Function(IntPtr, Uint32),
+      int Function(int, int)>('TerminateJobObject')(_handle, 1);
 }
 
 /// Whether [commandLine] matches a tool run with [arguments] (and optional
