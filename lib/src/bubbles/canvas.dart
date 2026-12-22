@@ -325,9 +325,14 @@ final class _Grid {
   final List<String> _links;
 
   void put(int cell, String char, _Pen pen, {int cells = 1}) {
-    for (var i = cell; i < cell + cells; i++) {
+    _split(cell);
+    _chars[cell] = char;
+    _sgr[cell] = pen.sgr;
+    _links[cell] = pen.link;
+    if (cells == 1) return;
+    for (var i = cell + 1; i < cell + cells; i++) {
       _split(i);
-      _chars[i] = i == cell ? char : '';
+      _chars[i] = '';
       _sgr[i] = pen.sgr;
       _links[i] = pen.link;
     }
@@ -335,6 +340,15 @@ final class _Grid {
 
   /// Turns a grapheme of several cells that covers [cell] into blanks.
   void _split(int cell) {
+    if (_chars[cell].isNotEmpty &&
+        ((cell + 1) % width == 0 || _chars[cell + 1].isNotEmpty)) {
+      return;
+    }
+    _blank(cell);
+  }
+
+  // Apart from [_split], which runs for every cell, so that can be inlined.
+  void _blank(int cell) {
     var start = cell, end = cell + 1;
     while (_chars[start].isEmpty) {
       start--;
@@ -342,7 +356,7 @@ final class _Grid {
     while (end % width != 0 && _chars[end].isEmpty) {
       end++;
     }
-    if (end > start + 1) _chars.fillRange(start, end, ' ');
+    _chars.fillRange(start, end, ' ');
   }
 
   /// Adds the zero-width [mark] to the grapheme at [cell]. Control characters,
