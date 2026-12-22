@@ -413,6 +413,31 @@ dependency_overrides:
           'dart pub upgrade any_thing range retracted --no-example');
     });
 
+    test('rolls back when only some pubspecs could be written', () async {
+      final root = makeProject({
+        'pubspec.yaml': 'name: root\nworkspace: [a, b]\n',
+        'a/pubspec.yaml': 'name: a\nresolution: workspace\n'
+            'dependencies:\n  http: ^0.13.0\n',
+        'b/pubspec.yaml': 'name: b\nresolution: workspace\n'
+            'dependencies:\n  http: ^0.13.0\n',
+      });
+      final before = snapshot(root);
+      final locked = p.join(root, 'b', 'pubspec.yaml');
+      void readOnly(bool on) => Platform.isWindows
+          ? Process.runSync('attrib', [on ? '+R' : '-R', locked])
+          : Process.runSync('chmod', [on ? '444' : '644', locked]);
+      readOnly(true);
+      addTearDown(() => readOnly(false));
+      final tools = FakeTools([pub('http', '0.13.6', resolvable: '1.7.0')]);
+      final result = await runCli(['--all', '--json', '-C', root], tools.run);
+      expect(jsonOf(result)['status'], 'rolled-back');
+      expect(result.code, ExitCode.rolledBack);
+      expect(snapshot(root), before);
+      expect(Backup.find(root), isNull);
+      expect(
+          tools.calls.where((call) => call.startsWith('dart pub up')), isEmpty);
+    });
+
     test('a workspace changes every member that declares the package',
         () async {
       final root = makeProject({
