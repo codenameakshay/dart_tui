@@ -20,6 +20,7 @@ final class AnsiToken {
 /// Splits terminal text without breaking graphemes or escape sequences.
 List<AnsiToken> tokenizeAnsi(String input) {
   final tokens = <AnsiToken>[];
+  final unended = _UnendedStrings();
   var index = 0;
   while (index < input.length) {
     final nextEscape = input.indexOf(_escape, index);
@@ -35,7 +36,7 @@ List<AnsiToken> tokenizeAnsi(String input) {
       continue;
     }
 
-    final end = _escapeSequenceEnd(input, index);
+    final end = _escapeSequenceEnd(input, index, unended);
     if (end != null && end > index) {
       final value = input.substring(index, end);
       tokens.add(AnsiToken(value, 0, isControl: !_isUnfinished(value)));
@@ -55,6 +56,7 @@ List<AnsiToken> tokenizeAnsi(String input) {
 String stripAnsiSequences(String input) {
   if (!input.contains(_escape)) return input;
   final output = StringBuffer();
+  final unended = _UnendedStrings();
   var index = 0;
   while (index < input.length) {
     final escape = input.indexOf(_escape, index);
@@ -63,7 +65,7 @@ String stripAnsiSequences(String input) {
       break;
     }
     if (escape > index) output.write(input.substring(index, escape));
-    final end = _escapeSequenceEnd(input, escape);
+    final end = _escapeSequenceEnd(input, escape, unended);
     if (end == null) {
       // Preserve incomplete escapes exactly as the tokenized implementation
       // did, while allowing the following text to be measured normally.
@@ -82,16 +84,24 @@ String stripAnsiSequences(String input) {
 ///
 /// Active state is also closed at the end so callers cannot leak it into the
 /// rest of a terminal frame.
-String balanceAnsiState(String input) {
+///
+/// Text that never fully resets opens every earlier style again on each line.
+/// With [limitStyles], lines open only what is still on once that has reached
+/// 256 characters. This changes bytes but not the picture, so the renderers do
+/// not ask for it.
+String balanceAnsiState(String input, {bool limitStyles = false}) {
   if (!input.contains(_escape)) return input;
   final state = AnsiStateTracker();
   final output = StringBuffer();
+  var isLong = false;
   for (final token in tokenizeAnsi(input)) {
     if (token.isNewline) {
       output
         ..write(state.closeSequence)
-        ..write('\n')
-        ..write(state.openSequence);
+        ..write('\n');
+      isLong = isLong || limitStyles && state.sgrOpenSequence.length >= 256;
+      if (isLong) state.dropEndedStyles(keepEnds: true);
+      output.write(state.openSequence);
       continue;
     }
     output.write(token.value);
@@ -148,9 +158,18 @@ final class AnsiStateTracker {
   /// Otherwise only a full reset drops any, so in text that ends its colours
   /// with `ESC[39m` they pile up. Callers ask for this because it changes the
   /// bytes of [sgrOpenSequence], though not what they mean.
-  void dropEndedStyles() {
+  ///
+  /// With [keepEnds], codes that end a style stay, one for each: inside another
+  /// style, `ESC[39m` ends the colour of that one too. A reset before other
+  /// codes, as in `ESC[0;31m`, stays for the same reason.
+  void dropEndedStyles({bool keepEnds = false}) {
     if (_sgr.isEmpty) return;
     final active = <int, String>{}; // Values by what they set.
+    void setOff(int key, String value) {
+      active.remove(key);
+      if (keepEnds) active[key] = value;
+    }
+
     for (final match in _sgrPattern.allMatches(sgrOpenSequence)) {
       final parts = match[1]!.split(';');
       for (var i = 0; i < parts.length;) {
@@ -170,19 +189,24 @@ final class AnsiStateTracker {
         }
         final value = parts.sublist(i, end).join(';');
         i = end;
+        if (keepEnds && _isUnfinishedColor(value)) continue;
         switch (code) {
           case 0:
             active.clear();
+            if (keepEnds) active[0] = '0';
           case 22:
             active
               ..remove(1)
               ..remove(2);
+            setOff(22, value);
           case 23 || 24 || 25 || 27 || 28 || 29:
-            active.remove(code - 20);
+            // 23 ends the font of code 20 too.
+            if (keepEnds && code == 23) active.remove(20);
+            setOff(code - 20, value);
           case 39 || 49 || 59:
-            active.remove(code - 1);
+            setOff(code - 1, value);
           case 55:
-            active.remove(53);
+            setOff(53, value);
           case >= 30 && <= 37 || >= 90 && <= 97:
             active[38] = value;
           case >= 40 && <= 47 || >= 100 && <= 107:
@@ -206,7 +230,20 @@ final class AnsiStateTracker {
       }
     }
     _sgr.clear();
-    if (active.isNotEmpty) _sgr.write('\x1b[${active.values.join(';')}m');
+    final joined = active.values.join(';');
+    // tmux ignores a sequence with more than 63 characters or 23 numbers.
+    final isTooLong = joined.length > 63 || joined.split(';').length > 23;
+    if (keepEnds || isTooLong) {
+      // One sequence each. Alone, a reset would clear this state when it is
+      // read again.
+      final reset = active.length > 1 ? active.remove(0) : null;
+      final codes = active.values.join('m\x1b[');
+      if (active.isNotEmpty) {
+        _sgr.write('\x1b[${reset == null ? '' : '$reset;'}${codes}m');
+      }
+    } else if (active.isNotEmpty) {
+      _sgr.write('\x1b[${joined}m');
+    }
     _sgrOpenCache = null;
   }
 
@@ -227,6 +264,15 @@ bool _isFontOrFrame(int code) =>
     code >= 50 && code <= 52 ||
     code == 54 ||
     code >= 60 && code <= 89;
+
+/// Whether [value] is a colour with colons that lacks operands, as `38:5`. It
+/// sets nothing.
+bool _isUnfinishedColor(String value) {
+  final parts = value.split(':');
+  return const ['38', '48', '58'].contains(parts.first) &&
+      parts.length > 1 &&
+      parts.length < (int.tryParse(parts[1]) == 2 ? 5 : 3);
+}
 
 final _sgrPattern = RegExp('\x1b\\[([0-9;:]*)m');
 
@@ -273,13 +319,22 @@ int undrawnEscapeEnd(String input, int start) {
   return index;
 }
 
+/// What one pass over a text knows about its OSC and DCS strings: once a scan
+/// found no end for one, a later one has none either. Without this, each start
+/// would scan to the end of the text again.
+final class _UnendedStrings {
+  bool osc = false;
+  bool dcs = false;
+}
+
 /// The end of the escape sequence at [start], null when [input] ends before
 /// the sequence does, or [start] when a character that cannot be part of it
 /// (a control character, another ESC, or non-ASCII text) breaks it off.
 ///
 /// ESC O and character set sequences such as ESC ( B end before a missing last
-/// character.
-int? _escapeSequenceEnd(String input, int start) {
+/// character. Pass the same [unended] to every call of a pass from left to
+/// right.
+int? _escapeSequenceEnd(String input, int start, [_UnendedStrings? unended]) {
   if (start + 1 >= input.length) return null;
   final introducer = input.codeUnitAt(start + 1);
   if (introducer == 0x5b) {
@@ -291,9 +346,11 @@ int? _escapeSequenceEnd(String input, int start) {
     return null;
   }
   if (introducer == 0x5d || introducer == 0x50) {
+    final isOsc = introducer == 0x5d;
+    if (unended != null && (isOsc ? unended.osc : unended.dcs)) return null;
     for (var index = start + 2; index < input.length; index++) {
       // BEL ends an OSC string. Only ST ends a DCS string.
-      if (introducer == 0x5d && input.codeUnitAt(index) == 0x07) {
+      if (isOsc && input.codeUnitAt(index) == 0x07) {
         return index + 1;
       }
       if (input.codeUnitAt(index) == 0x1b &&
@@ -302,6 +359,9 @@ int? _escapeSequenceEnd(String input, int start) {
         return index + 2;
       }
     }
+    // Without BEL and ST, no DCS string ends either.
+    unended?.dcs = true;
+    if (isOsc) unended?.osc = true;
     return null;
   }
   if (introducer < 0x20 || introducer > 0x7e) return start;

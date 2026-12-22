@@ -575,7 +575,8 @@ final class Style {
       final isClosed = (isWrapped || !identical(closed, constrained)) &&
           borderTitle.isEmpty &&
           !border._hasEscape;
-      result = _wrapAnsi(isClosed ? joined : balanceAnsiState(joined));
+      result = _wrapAnsi(
+          isClosed ? joined : balanceAnsiState(joined, limitStyles: true));
     }
     return transform != null ? transform!(result) : result;
   }
@@ -783,7 +784,9 @@ final class Style {
   /// Keeps text that ends its colours with `ESC[39m` and never resets from
   /// opening every earlier colour on each line. Shorter ones stay as written.
   static void _limitState(AnsiStateTracker state) {
-    if (state.sgrOpenSequence.length >= 256) state.dropEndedStyles();
+    if (state.sgrOpenSequence.length >= 256) {
+      state.dropEndedStyles(keepEnds: true);
+    }
   }
 
   static List<String> _distributeVerticalPadding(
@@ -1445,7 +1448,7 @@ String truncateLeft(String s, int maxWidth) {
     }
     kept.write(token.value);
   }
-  return balanceAnsiState(kept.toString());
+  return balanceAnsiState(kept.toString(), limitStyles: true);
 }
 
 /// Visible display width of [s] (number of printable columns after stripping ANSI).

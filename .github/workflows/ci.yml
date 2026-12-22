@@ -43,6 +43,9 @@ jobs:
         run: python3 tool/pty_examples_smoke.py
       - if: runner.os != 'Windows'
         run: python3 tool/pty_program_runtime_test.py
+      # The split pane, scrollbar and status bar example, driven with mouse events.
+      - if: runner.os != 'Windows'
+        run: python3 tool/pty_app_chrome_test.py
       # `dart_tui dev` end to end in a PTY: reload, banner, restart, signals.
       - if: runner.os == 'Linux'
         run: python3 tool/pty_dev_test.py
