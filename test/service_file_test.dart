@@ -43,26 +43,37 @@ void main() {
     final stopPath = '${root.path}${Platform.pathSeparator}stop';
     final reader = Isolate.run(() {
       final stop = File(stopPath);
+      final file = File(serviceFilePath(rootPath));
       var nulls = 0;
+      // What a read without the retries runs into, by error code.
+      final errors = <int?, int>{};
       readServiceFile(rootPath);
       sendReady.send(null);
       while (!stop.existsSync()) {
         if (readServiceFile(rootPath) == null) nulls++;
+        try {
+          file.readAsStringSync();
+        } on FileSystemException catch (e) {
+          errors.update(e.osError?.errorCode, (n) => n + 1, ifAbsent: () => 1);
+        }
       }
-      return nulls;
+      return (nulls, errors);
     });
-    late final int nulls;
+    late final (int, Map<int?, int>) result;
     try {
       await ready.first;
-      for (var i = 1; i <= 15; i++) {
+      // Many on Windows, to hit the race. Elsewhere each write runs chmod.
+      final writes = Platform.isWindows ? 100 : 15;
+      for (var i = 1; i <= writes; i++) {
         await writer.write(Uri.parse('http://127.0.0.1:${8100 + i}/token=/'));
       }
     } finally {
       ready.close();
       File(stopPath).writeAsStringSync('');
-      nulls = await reader;
+      result = await reader;
       await writer.close();
     }
-    expect(nulls, 0);
+    final (nulls, errors) = result;
+    expect(nulls, 0, reason: 'errors of plain reads, by code: $errors');
   });
 }
