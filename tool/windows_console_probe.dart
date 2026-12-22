@@ -99,6 +99,43 @@ Future<void> main(List<String> args) async {
       if (rest.contains('then-sync')) {
         log('sync:${promptInputSync('NEXT:', options: [withPlainMode()])}');
       }
+    case 'slow-close':
+      // Keys typed while the renderer closes belong to the next prompt.
+      final program = Program(options: [
+        withOutput(_SlowCloseSink()),
+        if (rest.contains('alt')) withAltScreen(),
+      ]);
+      if (rest.contains('kill')) {
+        Timer(const Duration(seconds: 1), program.kill);
+      }
+      try {
+        await program.run(EventModel());
+      } on StateError {
+        log('caught');
+      }
+      log('sync:${promptConfirmSync('STEP')}');
+    case 'release':
+      final program = Program();
+      final done = program.run(EventModel());
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await program.releaseTerminal();
+      await program.releaseTerminal(); // twice: input must still come back
+      log('released');
+      // With nothing else pending, the process must wait, not end.
+      if (rest.contains('idle')) await Completer<void>().future;
+      await Future<void>.delayed(const Duration(seconds: 1));
+      log('restored');
+      await program.restoreTerminal();
+      await done;
+      log('done');
+    case 'plain-paste':
+      // A busy main isolate, so its pauses come late.
+      final busy = Timer.periodic(const Duration(milliseconds: 1),
+          (_) => sleep(const Duration(milliseconds: 20)));
+      final plain = [withPlainMode()];
+      log('async:${await promptInput('FIRST:', options: plain)}');
+      log('sync:${promptInputSync('SECOND:', options: plain)}');
+      busy.cancel();
     case 'overridden-stdin':
       final fake = _FakeStdin(['Ada\n']);
       IOOverrides.runZoned(
@@ -321,6 +358,26 @@ final class EventModel extends Model {
 
 String _hex(String text) =>
     text.runes.map((rune) => rune.toRadixString(16)).join(',');
+
+final class _SlowCloseSink implements IOSink {
+  @override
+  void write(Object? object) {
+    stdout.write(object);
+    if ('$object'.contains('\x1b[?2004l')) {
+      log('closing');
+      sleep(const Duration(milliseconds: 500));
+    }
+  }
+
+  @override
+  void writeln([Object? object = '']) => write('$object\n');
+
+  @override
+  Future<void> flush() => stdout.flush();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 final class _FakeStdin implements Stdin {
   _FakeStdin(this._lines);

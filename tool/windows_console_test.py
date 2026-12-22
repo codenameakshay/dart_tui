@@ -431,6 +431,47 @@ class _ProgramTests:
             "A command-line app",
             (cwd / "demo" / "pubspec.yaml").read_text(encoding="utf-8"))
 
+    def test_keys_typed_while_the_renderer_closes(self) -> None:
+        for args, key in [([], "q"), (["alt"], "q"), (["alt"], "x"),
+                          (["kill"], None)]:
+            with self.subTest(args=args, key=key):
+                app = self.start("slow-close", *args)
+                app.wait_screen("READY")
+                app.wait("a first size", app.lines)
+                if key:
+                    app.console.type(key)
+                app.wait_line("closing")
+                app.console.type("y")
+                app.finish()
+                self.assertEqual(app.lines()[-1], "sync:true")
+
+    def test_released_terminal_keeps_its_keys(self) -> None:
+        app = self.start("release")
+        app.wait_line("released")
+        app.console.type("ab")
+        app.wait_line("restored")
+        app.console.type("c")
+        app.wait_line("key:c:63")
+        app.console.type("q")
+        app.finish()
+        self.assertEqual(
+            [line for line in app.lines() if line.startswith("key:")],
+            ["key:a:61", "key:b:62", "key:c:63", "key:q:71"])
+
+    def test_released_program_with_nothing_pending_stays(self) -> None:
+        app = self.start("release", "idle")
+        app.wait_line("released")
+        time.sleep(1.5)
+        self.assertIsNone(app.console.poll())
+        app.console.kill_tree()
+
+    def test_two_pasted_lines_answer_two_plain_prompts(self) -> None:
+        app = self.start("plain-paste")
+        app.wait_screen("FIRST:")
+        app.console.type("one\rtwo\r")
+        app.finish()
+        self.assertEqual(app.lines(), ["async:one", "sync:two"])
+
     def test_overridden_stdin_is_not_bypassed_by_console(self) -> None:
         app = self.start("overridden-stdin")
         app.finish()
@@ -618,6 +659,9 @@ class _DevTests:
         return app
 
     def edit(self, old: str, new: str) -> None:
+        # On Dart 3.5 file times have whole seconds here, and the VM skips a
+        # file that is not newer than the last reload.
+        time.sleep(1.1)
         source = self.source.read_text(encoding="utf-8")
         self.assertIn(old, source)
         self.source.write_text(source.replace(old, new), encoding="utf-8")

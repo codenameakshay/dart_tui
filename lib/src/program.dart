@@ -141,8 +141,8 @@ final class _SharedStdin {
     final control = _control;
     if (control != null && wanted != _reading) {
       _reading = wanted;
-      control.send(wanted);
       holdWindowsConsoleInput(!wanted);
+      control.send(wanted);
       if (wanted) {
         _readingStarted?.complete();
         _readingStarted = null;
@@ -606,6 +606,10 @@ final class Program {
   Future<void> releaseTerminal({bool resetRenderer = false}) async {
     if (!_running) return;
     if (_disableRenderer) return;
+    // The console is in line mode while released, where the reader would take
+    // and echo whole lines. Not on macOS: a paused reader can close fd 0 there
+    // once an inherited child has used the terminal (see [_SharedStdin]).
+    if (Platform.isWindows && !_terminalReleased) _inputSub?.pause();
     _terminalReleased = true;
     // Cook the terminal before the release sequences reach it.
     _setRawMode(false);
@@ -621,6 +625,7 @@ final class Program {
       if (_unicodeCoreSupported) _renderer?.setUnicodeCore(true);
       _renderer?.restore(m.view());
     }
+    if (Platform.isWindows && _terminalReleased) _inputSub?.resume();
     _terminalReleased = false;
   }
 
@@ -1298,6 +1303,10 @@ final class Program {
     _loneEscTimer = null;
     _resizeTimer?.cancel();
     _resizeTimer = null;
+    // Stop reading before the terminal is cooked again.
+    final inputSub = _inputSub;
+    _inputSub = null;
+    if (inputSub != null) unawaited(inputSub.cancel());
     if (!_disableRenderer) {
       _setRawMode(false);
     }
@@ -1305,9 +1314,6 @@ final class Program {
     _endedInAltScreen = _renderer?.altScreenActive ?? false;
     _renderer?.close();
     _renderer = null;
-    final inputSub = _inputSub;
-    _inputSub = null;
-    if (inputSub != null) unawaited(inputSub.cancel());
     unawaited(_sigSub?.cancel());
     _sigSub = null;
     unawaited(_sigintSub?.cancel());

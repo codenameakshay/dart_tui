@@ -580,14 +580,11 @@ bool restoreWindowsConsoleModes(({int input, int output}) modes) {
 /// while entering raw mode; the previous mode is saved for [restoreWindowsVtInput].
 void enableWindowsVtInput() {
   if (!Platform.isWindows) return;
-  if (_isNativeStdout) {
-    final output = _mode(_stdOutputHandle);
-    if (output != null && output & _enableVirtualTerminalProcessing == 0) {
-      _setConsoleMode(_getStdHandle(_stdOutputHandle),
-          output | _enableVirtualTerminalProcessing);
-    }
+  final output = _mode(_stdOutputHandle);
+  if (output != null && output & _enableVirtualTerminalProcessing == 0) {
+    _setConsoleMode(_getStdHandle(_stdOutputHandle),
+        output | _enableVirtualTerminalProcessing);
   }
-  if (!_isNativeStdin) return;
   final mode = _mode(_stdInputHandle);
   if (mode == null) return; // not a console
   _savedMode ??= mode;
