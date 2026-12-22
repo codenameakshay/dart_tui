@@ -224,6 +224,18 @@ void main() {
       }
     });
 
+    test('a reset before other codes goes on ending the outer style', () {
+      final text = '\x1b[0;31m${'\x1b[4mab\x1b[24m\n' * 100}';
+      for (final border in [Border.none, Border.normal]) {
+        final lines =
+            Style(isBold: true, border: border).render(text).split('\n');
+        for (final line in lines.sublist(1, 100)) {
+          final state = _sgrState(line.split('a').first);
+          expect(state.keys, unorderedEquals(['fg', 'underline']));
+        }
+      }
+    });
+
     test('Style.render and truncateLeft do not grow with every line', () {
       final text = '\x1b[31ma\n' * 2000;
       for (final style in const [
@@ -237,12 +249,12 @@ void main() {
   });
 
   group('dropEndedStyles', () {
-    String reduced(String sequences) {
+    String reduced(String sequences, {bool keepEnds = false}) {
       final state = AnsiStateTracker();
       for (final token in tokenizeAnsi(sequences)) {
         state.accept(token.value);
       }
-      state.dropEndedStyles();
+      state.dropEndedStyles(keepEnds: keepEnds);
       return state.openSequence.replaceAll('\x1b', '');
     }
 
@@ -253,6 +265,32 @@ void main() {
       expect(reduced('\x1b[38;2;0;0;1m\x1b[1m\x1b[48;5;0m'),
           '[38;2;0;0;1;1;48;5;0m');
       expect(reduced('\x1b[21m\x1b[24m\x1b[53m\x1b[55m'), '');
+    });
+
+    test('keepEnds keeps the codes that end a style', () {
+      String kept(String sequences) => reduced(sequences, keepEnds: true);
+      expect(kept('\x1b[1;31m\x1b[22;39m'), '[22m[39m');
+      expect(kept('\x1b[22m\x1b[1m\x1b[2m'), '[22m[1m[2m');
+      expect(kept('\x1b[3m\x1b[0;31m\x1b[4m'), '[0;31m[4m');
+      // 23 also ends the font of code 20.
+      expect(kept('\x1b[20m\x1b[23m\x1b[3m'), '[3m');
+      expect(kept('\x1b[20m\x1b[23m\x1b[20m'), '[23m[20m');
+      // A colour without all its operands leaves the one before it.
+      expect(kept('\x1b[31m\x1b[38:5m\x1b[38:2:1m'), '[31m');
+      expect(
+          kept('\x1b[31m\x1b[38:5:7m\x1b[48:2:1:2:3m'), '[38:5:7m[48:2:1:2:3m');
+    });
+
+    test('keepEnds writes no sequence that is too long for tmux', () {
+      final sequence = reduced(
+        '\x1b[22;1;23;4:3;27m\x1b[38;2;200;100;100m'
+        '\x1b[48;2;100;100;200m\x1b[58;2;200;200;100m',
+        keepEnds: true,
+      );
+      for (final one in sequence.split('m')) {
+        expect(one.length, lessThan(64));
+        expect(one.split(';').length, lessThanOrEqualTo(24));
+      }
     });
 
     test('keeps the hyperlink', () {
