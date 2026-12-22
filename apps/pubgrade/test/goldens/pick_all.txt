@@ -1,0 +1,24 @@
+pubgrade  my_app  7 upgrades, 3 breaking  5 selected
+
+dependencies                                                │ http
+  [x] collection    1.17.0 → 1.19.1  minor                  │
+› [x] http          0.13.6 → 1.7.0   breaking               │ current     0.13.6
+  [x] old_thing     1.0.0  → 1.0.4   patch     discontinued │ compatible  0.13.6
+  [ ] pinned_thing  2.1.0  → 2.2.0   minor     pinned       │ resolvable  1.7.0  ← target
+  [x] yaml          3.1.1  → 3.1.4   patch     advisory     │ latest      1.7.0
+dev_dependencies                                            │
+  [x] lints         2.1.1  → 6.1.0   breaking               │ ^0.13.0 → ^1.7.0
+  [ ] stuck         1.0.0  → 3.0.0   breaking  held back    │ # 1.0 renames the client
+not upgraded here                                           │
+      local_kit comes from a path                           │ This can break your code. Read its
+                                                            │ changelog first.
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+                                                            │
+
+space select   enter review   a all   b non-breaking   t target   / filter   q quit

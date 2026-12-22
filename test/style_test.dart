@@ -105,4 +105,39 @@ void main() {
       expect(rendered, matches(RegExp(r'\x1b\[3[0-7]m')));
     });
   });
+
+  test('setters that take null remove the value and keep the rest', () {
+    String upper(String text) => text.toUpperCase();
+    final style = Style(
+      isBold: true,
+      width: 1,
+      height: 2,
+      maxWidth: 3,
+      maxHeight: 4,
+      profile: ColorProfile.ansi,
+      transform: upper,
+    );
+    List<Object?> values(Style style) => [
+          style.width,
+          style.height,
+          style.maxWidth,
+          style.maxHeight,
+          style.profile,
+          style.transform,
+        ];
+    final all = values(style);
+    final removed = [
+      style.withWidth(null),
+      style.withHeight(null),
+      style.withMaxWidth(null),
+      style.withMaxHeight(null),
+      style.withProfile(null),
+      style.withTransform(null),
+    ];
+    for (final (i, result) in removed.indexed) {
+      expect(values(result), [...all]..[i] = null);
+      expect(result.isBold, isTrue);
+    }
+    expect(const Style(height: 3).withHeight(null).render('a'), 'a');
+  });
 }

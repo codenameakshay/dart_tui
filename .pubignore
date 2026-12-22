@@ -47,3 +47,6 @@ example/tapes/output/
 # Starter sources; `dart_tui create` reads the copies embedded in
 # lib/src/create/templates.g.dart (tool/gen_templates.dart).
 templates/
+
+# Apps built with dart_tui; each is a package of its own.
+apps/
