@@ -997,8 +997,12 @@ final class Style {
         if (token.isControl) {
           inner.accept(token.value);
           out.write(token.value);
-        } else if (token.isSpace) {
-          out.write('$close $reOpen${inner.sgrOpenSequence}');
+        } else if (token.value.startsWith(' ')) {
+          _limitState(inner);
+          // The outer link replaced the inner one.
+          final link = linkOpen.isEmpty ? '' : inner.hyperlinkOpenSequence;
+          out.write('$close $reOpen$link${inner.sgrOpenSequence}'
+              '${token.value.substring(1)}');
         } else {
           out.write(token.value.replaceAll('\n', lineBreak));
         }

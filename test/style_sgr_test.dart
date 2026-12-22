@@ -282,6 +282,23 @@ void main() {
         final inner = style.render('${link}x\x1b]8;;\x1b\\');
         expect(inner, contains('${link}x'));
       });
+
+      test('$name keeps an inner hyperlink after a space', () {
+        const link = '\x1b]8;;in\x1b\\', linkEnd = '\x1b]8;;\x1b\\';
+        expect(style.withHyperlink('out').render('${link}a b$linkEnd'),
+            contains(' \x1b]8;;out\x1b\\$open${link}b'));
+      });
+
+      test('$name does not repeat every ended colour at each space', () {
+        final text = [
+          for (var i = 0; i < 500; i++) '\x1b[38;2;1;2;${i % 256}mw\x1b[39m',
+        ].join(' ');
+        expect(style.render(text).length, lessThan(text.length * 20));
+      });
+
+      test('$name leaves a mark on a space after it', () {
+        expect(style.render('a \u0301b'), '${open}a$close $open\u0301b$close');
+      });
     }
   });
 }
