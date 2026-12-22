@@ -318,6 +318,7 @@ void main() {
       for (final complete in const [
         CompleteColor(trueColor: grey, ansi: 8),
         CompleteColor(ansi256: 146, ansi: 8),
+        CompleteColor(),
       ]) {
         final style = Style(foregroundRgb: grey, foregroundComplete: complete)
             .foregroundColorRgb(255, 0, 0);
@@ -336,9 +337,12 @@ void main() {
           backgroundComplete: CompleteColor(ansi: 4));
       for (final next in [
         style.bold(),
+        style.unsetBold(),
         style.withWidth(3),
+        style.withWidth(null),
         style.withBorderForeground(red),
         style.copyWith(isItalic: true),
+        const Style(isItalic: true).inherit(style),
       ]) {
         expect(next.foregroundComplete, same(slot));
         expect(next.backgroundComplete, same(style.backgroundComplete));
@@ -346,6 +350,9 @@ void main() {
       final text = style.foregroundColorRgb(255, 0, 0);
       expect(text.foregroundComplete, isNull);
       expect(text.backgroundComplete, same(style.backgroundComplete));
+      final back = style.backgroundColorRgb(255, 0, 0);
+      expect(back.backgroundComplete, isNull);
+      expect(back.foregroundComplete, same(slot));
       final given =
           style.copyWith(foregroundRgb: red, foregroundComplete: slot);
       expect(given.foregroundComplete, same(slot));

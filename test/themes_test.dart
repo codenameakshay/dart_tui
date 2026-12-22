@@ -625,6 +625,7 @@ void main() {
   test('a default style with another colour shows it at 16 colours', () {
     Style.defaultProfile = ColorProfile.ansi;
     const red = RgbColor(255, 0, 0);
+    const blue = RgbColor(0, 0, 255);
     final description = HelpStyles.defaults.description;
     expect(description.foregroundComplete, isNotNull);
     expect(description.foregroundColorRgb(255, 0, 0).render('x'),
@@ -635,27 +636,54 @@ void main() {
         Style(foregroundRgb: description.foregroundRgb).render('x'));
 
     void check(String name, Style style) {
-      if (style.foregroundRgb != null) {
-        expect(
-            _cellsOf(style
-                    .copyWith(foregroundRgb: red)
-                    .withBorder(Border.none)
-                    .render('x'))
-                .single
-                .foreground,
-            red,
-            reason: name);
-      }
-      if (style.backgroundRgb != null) {
-        expect(
-            _cellsOf(style
-                    .copyWith(backgroundRgb: red)
-                    .withBorder(Border.none)
-                    .render('x'))
-                .single
-                .background,
-            red,
-            reason: name);
+      // Check two distinct 16-colour targets so styles already mapped to red
+      // (slot 9) cannot pass while keeping their old slot.
+      for (final color in const [red, blue]) {
+        final adaptive = AdaptiveColor(light: color, dark: color);
+        if (style.foregroundRgb != null) {
+          expect(
+              _cellsOf(style
+                      .copyWith(foregroundRgb: color)
+                      .withBorder(Border.none)
+                      .render('x'))
+                  .single
+                  .foreground,
+              color,
+              reason: '$name fg $color');
+        }
+        if (style.adaptiveForeground != null) {
+          expect(
+              _cellsOf(style
+                      .withAdaptiveForeground(adaptive)
+                      .withBorder(Border.none)
+                      .render('x'))
+                  .single
+                  .foreground,
+              color,
+              reason: '$name adaptive fg $color');
+        }
+        if (style.backgroundRgb != null) {
+          expect(
+              _cellsOf(style
+                      .copyWith(backgroundRgb: color)
+                      .withBorder(Border.none)
+                      .render('x'))
+                  .single
+                  .background,
+              color,
+              reason: '$name bg $color');
+        }
+        if (style.adaptiveBackground != null) {
+          expect(
+              _cellsOf(style
+                      .withAdaptiveBackground(adaptive)
+                      .withBorder(Border.none)
+                      .render('x'))
+                  .single
+                  .background,
+              color,
+              reason: '$name adaptive bg $color');
+        }
       }
     }
 
@@ -666,11 +694,15 @@ void main() {
         }
       });
     }
+    for (final style in ChartStyles.defaults.series) {
+      check('chart series', style);
+    }
     for (final theme in Theme.builtIn) {
       for (final style in [
         theme.base,
         theme.muted,
         theme.accent,
+        theme.highlight,
         theme.success,
         theme.warning,
         theme.error,
