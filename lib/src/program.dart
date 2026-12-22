@@ -10,6 +10,7 @@ import 'bubbles/style.dart';
 import 'cmd.dart';
 import 'color_detect.dart';
 import 'dev/describe.dart';
+import 'image.dart' show KittyImageMsg, kittyDelete;
 import 'input_splitter.dart';
 import 'model.dart';
 import 'msg.dart';
@@ -578,6 +579,9 @@ final class Program {
   StreamSubscription<ProcessSignal>? _sigtermSub;
   TeaRenderer? _renderer;
   bool _endedInAltScreen = false;
+
+  /// The pictures this run sent to the terminal and did not remove.
+  final Set<int> _imageIds = {};
   bool _terminalReleased = false;
   int _runs = 0;
   late final int _inspectId = ++_lastProgramId;
@@ -1024,6 +1028,15 @@ final class Program {
         case RawMsg():
           control('${msg.value}');
           return false;
+        case KittyImageMsg():
+          // A picture shows through the cells of the view, so without a
+          // renderer (as in tests) it is not sent. Nor is it while something
+          // else has the terminal: it would go to the wrong screen.
+          if (!_disableRenderer && !_terminalReleased) {
+            control(msg.sequence);
+            msg.keeps ? _imageIds.add(msg.id) : _imageIds.remove(msg.id);
+          }
+          return false;
         case ClearScreenMsg():
           _renderer?.clearScreen();
           return true;
@@ -1457,6 +1470,17 @@ final class Program {
     }
     _terminalReleased = true;
     _endedInAltScreen = _renderer?.altScreenActive ?? false;
+    // Each screen has its own pictures, so they go before the screen does. An
+    // inline program leaves its last view, with the pictures, on the screen.
+    try {
+      if (_endedInAltScreen) {
+        _imageIds.map(kittyDelete).forEach(_output.write);
+      }
+    } catch (_) {
+      // The terminal must still be restored below, which reports an output
+      // that is closed for good.
+    }
+    _imageIds.clear();
     _renderer?.close();
     _renderer = null;
     unawaited(_sigSub?.cancel());
