@@ -7,6 +7,8 @@ import 'package:dart_tui/src/ansi_state.dart';
 import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
 
+import '../example/overlays.dart' show FilesModel;
+
 KeyPressMsg key(String name) => keyPressFor(name);
 
 /// Records what it gets, and renders [text].
@@ -402,6 +404,152 @@ void main() {
       final seen = onMouse(MouseClickMsg(at(r.x + 1, r.y)))!() as MouseMsgSeen;
       expect(seen.msg.mouse.x, 1);
     });
+
+    test('open width constrains child WindowSizeMsg and DialogModel layout',
+        () {
+      final probe = Probe();
+      final (open, _) = sized(80, 24).open(probe, width: 20);
+      WindowSizeMsg last() => probe.got.whereType<WindowSizeMsg>().last;
+      expect((last().width, last().height), (20, 22));
+
+      final (smaller, _) = open.update(WindowSizeMsg(14, 10));
+      expect((last().width, last().height), (10, 8));
+
+      smaller.update(WindowSizeMsg(80, 24));
+      expect((last().width, last().height), (20, 22));
+
+      final (dialogOpen, _) = sized(80, 24).open(
+        DialogModel(
+          title: 'Confirm',
+          text: 'A longer message that must wrap cleanly',
+          buttons: const [('Accept', 1), ('Cancel', 2)],
+        ),
+        width: 20,
+      );
+      expect(dialogOpen.contentRect!.width, 20);
+      final screen = stripAnsi(dialogOpen.over(newView('')).content);
+      expect(screen, contains('[ Accept ]'));
+      expect(screen, contains('Cancel'));
+    });
+
+    test('over suppresses closing MouseReleaseMsg and drops onMouse unsized',
+        () {
+      final behindEvents = <MouseMsg>[];
+      final behind = View(
+        content: 'behind',
+        onMouse: (msg) {
+          behindEvents.add(msg);
+          return null;
+        },
+      );
+
+      final (unsized, _) = ModalModel().open(Probe(onMouse: (_) => quit));
+      expect(unsized.over(behind).onMouse, isNull);
+
+      final (open, _) = sized(80, 24).open(DialogModel.confirm('?'));
+      final rows = stripAnsi(open.over(newView('')).content).split('\n');
+      final y = rows.indexWhere((r) => r.contains('No'));
+      final x = rows[y].indexOf('No');
+      const button = MouseButton.left;
+      final click = MouseClickMsg(Mouse(x: x, y: y, button: button));
+      final release = MouseReleaseMsg(Mouse(x: x, y: y, button: button));
+      final motion =
+          MouseMotionMsg(Mouse(x: x, y: y, button: MouseButton.none));
+
+      final (closed, _) = open.update(click);
+      expect(closed.isOpen, isFalse);
+
+      final guarded = closed.over(behind);
+      expect(guarded, isNot(same(behind)));
+      expect(guarded.onMouse!(release), isNull);
+      expect(behindEvents, isEmpty);
+      guarded.onMouse!(motion);
+      expect(behindEvents, hasLength(1));
+
+      final (done, _) = closed.update(release);
+      expect(done.over(behind), same(behind));
+    });
+
+    test('unrelated release or cross-device input keeps release capture', () {
+      final enter = key('enter');
+      final (openByKey, _) = sized(40, 9).open(DialogModel.confirm('?'));
+      final (closedByKey, _) = openByKey.update(enter);
+      expect(closedByKey.captures(KeyReleaseMsg(enter.keyEvent)), isTrue);
+
+      final (afterOtherKey, _) =
+          closedByKey.update(KeyReleaseMsg(key('a').keyEvent));
+      expect(afterOtherKey.captures(KeyReleaseMsg(enter.keyEvent)), isTrue);
+
+      const mouse = Mouse(x: 0, y: 0, button: MouseButton.left);
+      final (afterMouse, _) = afterOtherKey.update(MouseReleaseMsg(mouse));
+      expect(afterMouse.captures(KeyReleaseMsg(enter.keyEvent)), isTrue);
+
+      final (keyDone, _) = afterMouse.update(KeyReleaseMsg(enter.keyEvent));
+      expect(keyDone.captures(KeyReleaseMsg(enter.keyEvent)), isFalse);
+
+      final (openByClick, _) = sized(80, 24).open(DialogModel.confirm('?'));
+      final rows = stripAnsi(openByClick.over(newView('')).content).split('\n');
+      final y = rows.indexWhere((r) => r.contains('No'));
+      final x = rows[y].indexOf('No');
+      final (closedByClick, _) = openByClick
+          .update(MouseClickMsg(Mouse(x: x, y: y, button: MouseButton.left)));
+      expect(closedByClick.captures(MouseReleaseMsg(mouse)), isTrue);
+
+      final (afterKey, _) = closedByClick.update(key('a'));
+      expect(afterKey.captures(MouseReleaseMsg(mouse)), isTrue);
+      final (afterKeyRel, _) =
+          afterKey.update(KeyReleaseMsg(key('a').keyEvent));
+      expect(afterKeyRel.captures(MouseReleaseMsg(mouse)), isTrue);
+
+      final (mouseDone, _) = afterKeyRel.update(MouseReleaseMsg(mouse));
+      expect(mouseDone.captures(MouseReleaseMsg(mouse)), isFalse);
+    });
+
+    test('title, tab, and box height normalization', () {
+      final (unboxed, _) =
+          sized(7, 5).open(Probe(text: 'hi'), title: 'Very long title');
+      expect(unboxed.rect!.width, 2);
+
+      final borderlessModal = ModalModel(
+        styles: ModalStyles(
+          box: Style(border: Border.rounded.copyWith(showTop: false)),
+        ),
+      ).update(WindowSizeMsg(40, 12)).$1;
+      final (noTop, _) =
+          borderlessModal.open(Probe(text: 'hi'), title: 'Very long title');
+      expect(noTop.contentRect!.width, 2);
+
+      final (badTitle, _) =
+          sized(40, 12).open(Probe(text: 'hi'), title: 'a\nb\tc');
+      expect(badTitle.rect!.height, 3);
+      expectSize(badTitle.over(newView('')).content, 40, 12);
+      final rows = stripAnsi(badTitle.over(newView('')).content).split('\n');
+      final r = badTitle.rect!;
+      expect(rows[r.y][r.x], '╭');
+      expect(rows[r.y + r.height - 1][r.x + r.width - 1], '╯');
+
+      final (tabbed, _) = sized(40, 12).open(Probe(text: 'a\tb'));
+      expect(tabbed.contentRect!.width, 9);
+      expect(
+          stripAnsi(tabbed.over(newView('')).content), contains('a       b'));
+
+      final fixedHeight = ModalModel(
+        styles: const ModalStyles(
+          box: Style(border: Border.rounded, height: 20, maxHeight: 20),
+        ),
+      ).update(WindowSizeMsg(30, 8)).$1;
+      final (tallBox, _) = fixedHeight.open(Probe(text: 'hi'));
+      expect(getHeight(tallBox.view().content), lessThanOrEqualTo(8));
+      expectSize(tallBox.over(newView('')).content, 30, 8);
+    });
+
+    test('passKeys set is copied and unmodifiable', () {
+      final keys = {'ctrl+c'};
+      final modal = ModalModel(passKeys: keys);
+      keys.add('a');
+      expect(modal.passKeys, {'ctrl+c'});
+      expect(() => modal.passKeys.add('b'), throwsUnsupportedError);
+    });
   });
 
   group('DialogModel', () {
@@ -494,7 +642,7 @@ void main() {
           final lines = d.view().content.split('\n');
           expect(lines.length, lessThanOrEqualTo(h));
           for (final line in lines) {
-            expect(getWidth(line), lessThanOrEqualTo(widest(w)));
+            expect(getWidth(line), lessThanOrEqualTo(w));
           }
         }
       }
@@ -549,6 +697,88 @@ void main() {
       expect(text, isNot(contains('\x1b')));
       expect((await ask('\n')).$1, 'cancel');
       expect((await ask('')).$1, isNull);
+    });
+
+    test('buttons list is copied and unmodifiable', () {
+      final buttons = [('Yes', 1), ('No', 2)];
+      final dialog = DialogModel(buttons: buttons);
+      buttons.add(('Maybe', 3));
+      expect(dialog.buttons, hasLength(2));
+      expect(() => dialog.buttons.add(('X', 4)), throwsUnsupportedError);
+    });
+
+    test('ignores keys and clicks after picked, but accepts WindowSizeMsg', () {
+      final picked = three().update(key('enter')).$1;
+      expect(picked.outcome, 'save');
+      expect(picked.update(key('right')).$1, same(picked));
+      expect(picked.update(key('tab')).$1, same(picked));
+      expect(picked.update(key('enter')).$1, same(picked));
+
+      final rows = stripAnsi(picked.view().content).split('\n');
+      final y = rows.indexWhere((r) => r.contains('Discard'));
+      final x = rows[y].indexOf('Discard');
+      final afterClick = picked
+          .update(MouseClickMsg(Mouse(x: x, y: y, button: MouseButton.left)));
+      expect(afterClick.$1, same(picked));
+      expect(afterClick.$1.outcome, 'save');
+
+      final (resized, _) = picked.update(WindowSizeMsg(16, 4));
+      expect(resized.outcome, 'save');
+      expect(resized.view().content.split('\n').length, lessThanOrEqualTo(4));
+    });
+
+    test('tabs and custom DialogStyles stay in bounds and keep click targets',
+        () {
+      const custom = DialogStyles(
+        title: Style(
+            padding: EdgeInsets.all(2), border: Border.rounded, height: 10),
+        text: Style(
+          padding: EdgeInsets.all(2),
+          border: Border.rounded,
+          margin: EdgeInsets.all(1),
+        ),
+        button: Style(padding: EdgeInsets.all(2), border: Border.rounded),
+        focusedButton:
+            Style(padding: EdgeInsets.all(2), border: Border.rounded),
+      );
+      final dialog = DialogModel(
+        title: 'T\t1',
+        text: 'body\ttext',
+        buttons: const [('A\t1', 1), ('B\t2', 2)],
+        styles: custom,
+      ).update(WindowSizeMsg(24, 6)).$1;
+
+      final rendered = dialog.view().content;
+      expect(rendered, isNot(contains('\t')));
+      final lines = rendered.split('\n');
+      expect(lines.length, lessThanOrEqualTo(6));
+      for (final line in lines) {
+        expect(getWidth(line), lessThanOrEqualTo(24));
+      }
+
+      final plainRows = stripAnsi(rendered).split('\n');
+      final y = plainRows.indexWhere((r) => r.contains('B 2'));
+      final x = plainRows[y].indexOf('B 2');
+      final (picked, _) = dialog
+          .update(MouseClickMsg(Mouse(x: x, y: y, button: MouseButton.left)));
+      expect(picked.outcome, 2);
+    });
+
+    test('wrapped ANSI background text has no padded trailing colored spaces',
+        () {
+      final bg = const Style(backgroundRgb: RgbColor(200, 0, 0))
+          .render('hello world foo');
+      final dialog = DialogModel(
+        text: bg,
+        buttons: const [('Ok', 1)],
+        maxWidth: 10,
+      );
+      final lines = dialog.view().content.split('\n');
+      final textLines = lines.sublist(0, lines.length - 2);
+      for (final line in textLines) {
+        expect(line, isNot(matches(RegExp(r' +\x1b\[0m'))));
+        expect(stripAnsi(line), equals(stripAnsi(line).trimRight()));
+      }
     });
   });
 
@@ -640,6 +870,46 @@ void main() {
       expect(view.cursor, same(cursor));
       expect(view.onMouse, onMouse);
     });
+
+    test('negative duration throws in constructor', () {
+      expect(() => ToastModel(duration: const Duration(seconds: -1)),
+          throwsArgumentError);
+    });
+
+    test('one-line fallback with tabs stays within width and rects', () {
+      final (toasts, _) = sizedToasts(20, 2).show('a\tb\tc\td\te');
+      expectSize(toasts.over(newView('')).content, 20, 2);
+      for (final r in toasts.rects) {
+        expect(r.x, greaterThanOrEqualTo(0));
+        expect(r.x + r.width, lessThanOrEqualTo(20));
+      }
+    });
+
+    test('borderless toast does not pad width for unshown title', () {
+      final (toasts, _) = ToastModel(styles: const ToastStyles(info: Style()))
+          .update(WindowSizeMsg(30, 5))
+          .$1
+          .show('x');
+      expect(toasts.rects.single.width, 1);
+    });
+
+    test('fillScreen: false shifts cursor y on top clip and hides off-screen',
+        () {
+      final (toasts, _) = sizedToasts(20, 4, fillScreen: false).show('hi');
+      final behind = [for (var i = 0; i < 10; i++) 'row $i'].join('\n');
+
+      final visible =
+          toasts.over(View(content: behind, cursor: const Cursor(x: 2, y: 8)));
+      expect((visible.cursor!.x, visible.cursor!.y), (2, 2));
+
+      final topClipped =
+          toasts.over(View(content: behind, cursor: const Cursor(x: 2, y: 1)));
+      expect(topClipped.cursor, isNull);
+
+      final rightClipped =
+          toasts.over(View(content: behind, cursor: const Cursor(x: 25, y: 8)));
+      expect(rightClipped.cursor, isNull);
+    });
   });
 
   group('in a program', () {
@@ -716,11 +986,29 @@ void main() {
       expect(out.text, contains('[ No ]'));
       expect(out.text, isNot(contains('\x1b')));
     });
+
+    test(
+        'FilesModel deletes named target even if cursor moves before close msg',
+        () async {
+      var model = FilesModel(files: const ['a.txt', 'b.txt', 'c.txt']);
+      model = model.update(key('d')).$1 as FilesModel;
+      model = model.update(key('left')).$1 as FilesModel;
+      final (confirmed, cmd) = model.update(key('enter'));
+      model = confirmed as FilesModel;
+      final closedMsg = (await run(cmd)).whereType<ModalClosedMsg>().single;
+
+      model = model.update(key('down')).$1 as FilesModel;
+      expect(model.cursor, 1);
+
+      model = model.update(closedMsg).$1 as FilesModel;
+      expect(model.files, ['b.txt', 'c.txt']);
+      expect(model.cursor, 0);
+
+      model = model.update(closedMsg).$1 as FilesModel;
+      expect(model.files, ['b.txt', 'c.txt']);
+    });
   });
 }
-
-/// The narrowest a row can be: a wide character needs two columns.
-int widest(int width) => width < 2 ? 2 : width;
 
 final class MouseMsgSeen extends Msg {
   MouseMsgSeen(this.msg);

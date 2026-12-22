@@ -64,17 +64,20 @@ final class FilesModel extends Model {
         return (copyWith(cursor: cursor - 1), null);
 
       case KeyPressMsg(key: 'd') when files.isNotEmpty:
+        final target = files[cursor];
         final (opened, cmd) = modal.open(
-          DialogModel.confirm('Delete ${files[cursor]}?', title: 'Delete file'),
-          id: 'delete',
+          DialogModel.confirm('Delete $target?', title: 'Delete file'),
+          id: ('delete', target),
         );
         return (copyWith(modal: opened), cmd);
-      case ModalClosedMsg(id: 'delete', value: true):
-        final name = files[cursor];
-        final left = [...files]..removeAt(cursor);
+      case ModalClosedMsg(id: ('delete', final String name), value: true):
+        final index = files.indexOf(name);
+        if (index < 0) return (this, null);
+        final left = [...files]..removeAt(index);
+        final nextCursor = index < cursor ? cursor - 1 : cursor;
         return copyWith(
           files: left,
-          cursor: cursor.clamp(0, left.isEmpty ? 0 : left.length - 1),
+          cursor: nextCursor.clamp(0, left.isEmpty ? 0 : left.length - 1),
         )._toast('Deleted $name', ToastLevel.success);
 
       // Any model fits in a modal. A Form closes it when it is submitted.

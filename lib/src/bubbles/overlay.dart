@@ -64,11 +64,11 @@ final class ModalClosedMsg extends Msg {
 ///   if (modal.captures(msg)) return (copyWith(modal: next), cmd);
 ///   switch (msg) {
 ///     case KeyPressMsg(key: 'd'):
-///       final (opened, cmd) =
-///           modal.open(DialogModel.confirm('Delete it?'), id: 'delete');
-///       return (copyWith(modal: opened), cmd);
+///       final (opened, openCmd) =
+///           next.open(DialogModel.confirm('Delete it?'), id: 'delete');
+///       return (copyWith(modal: opened), batch([cmd, openCmd]));
 ///     case ModalClosedMsg(id: 'delete', value: true):
-///       return (copyWith(modal: next, items: const []), null);
+///       return (copyWith(modal: next, items: const []), cmd);
 ///   }
 ///   return (copyWith(modal: next), cmd);
 /// }
@@ -99,9 +99,10 @@ final class ModalModel extends Model {
   ModalModel({
     this.dim = true,
     this.fillScreen = true,
-    this.passKeys = const {'ctrl+c'},
+    Set<String> passKeys = const {'ctrl+c'},
     this.styles = ModalStyles.defaults,
-  })  : _content = null,
+  })  : passKeys = Set<String>.unmodifiable(passKeys),
+        _content = null,
         _size = null,
         _closedBy = null;
 
@@ -127,6 +128,7 @@ final class ModalModel extends Model {
   /// content. Default `ctrl+c`, so the app can always be stopped.
   final Set<String> passKeys;
 
+  /// Box and backdrop styles. Default [ModalStyles.defaults].
   final ModalStyles styles;
 
   final _ModalContent? _content;
@@ -158,10 +160,11 @@ final class ModalModel extends Model {
 
   /// Shows [child]. Run the returned command: it holds [child]'s own `init`.
   ///
-  /// [id] comes back in the [ModalClosedMsg]. [title] goes in the top border.
-  /// [width] fixes the content width in columns; by default the box fits the
-  /// content. [align] and [alignVertical] place the box, by default in the
-  /// middle. With [closeOnEsc] false, Esc goes to [child].
+  /// [id] comes back in the [ModalClosedMsg]. [title] (default `''`) goes in
+  /// the top border. [width] fixes the content width in columns; by default
+  /// the box fits the content. [align] and [alignVertical] place the box, by
+  /// default in the middle. With [closeOnEsc] false (default true), Esc goes
+  /// to [child].
   ///
   /// When the modal is already open, [child] replaces the content, and a
   /// [ModalClosedMsg] without a value is sent for the old one.
@@ -220,8 +223,13 @@ final class ModalModel extends Model {
     }
     final content = _content;
     if (content == null) {
-      final done = _closedBy != null &&
-          (msg is KeyMsg || msg is MouseClickMsg || msg is MouseReleaseMsg);
+      final done = switch ((_closedBy, msg)) {
+        (final KeyMsg press, final KeyReleaseMsg release) =>
+          press.key == release.key,
+        (KeyMsg(), KeyPressMsg()) => true,
+        (MouseMsg(), MouseClickMsg() || MouseReleaseMsg()) => true,
+        _ => false,
+      };
       return (done ? _with(null) : this, null);
     }
     if (msg is KeyMsg && passKeys.contains(msg.key)) return (this, null);
@@ -257,9 +265,11 @@ final class ModalModel extends Model {
   /// Tells the content the largest size it can use, when that is known.
   (ModalModel, Cmd?) _sizeChild() {
     final size = _size;
-    if (size == null || !isOpen) return (this, null);
+    final content = _content;
+    if (size == null || content == null) return (this, null);
     final inner = _innerSize(size.$1, size.$2);
-    return _forward(WindowSizeMsg(inner.width, inner.height));
+    final width = content.width?.clamp(1, inner.width) ?? inner.width;
+    return _forward(WindowSizeMsg(width, inner.height));
   }
 
   /// The space inside the box on a [width] x [height] screen; [boxed] is
@@ -284,10 +294,13 @@ final class ModalModel extends Model {
     final text = view.content.endsWith('\n')
         ? view.content.substring(0, view.content.length - 1)
         : view.content;
-    final title = content.title.isEmpty ? '' : ' ${content.title} ';
+    final title =
+        content.title.isEmpty ? '' : ' ${_singleLine(content.title)} ';
     final padding = style.padding.left + style.padding.right;
-    final natural =
-        content.width ?? math.max(getWidth(title) - padding, _blockWidth(text));
+    final showsTitle =
+        limit.boxed && style.border.enabled && style.border.showTop;
+    final titleWidth = showsTitle ? getWidth(title) - padding : 0;
+    final natural = content.width ?? math.max(titleWidth, _blockWidth(text));
     final w = natural.clamp(1, limit.width);
     final h = getHeight(text).clamp(1, limit.height);
 
@@ -322,7 +335,19 @@ final class ModalModel extends Model {
   /// and the mouse handler come from the content.
   View over(View behind) {
     final content = _content;
-    if (content == null) return behind;
+    if (content == null) {
+      final onMouse = behind.onMouse;
+      if (_closedBy is MouseMsg && onMouse != null) {
+        return _copyView(
+          behind,
+          behind.content,
+          cursor: behind.cursor,
+          onMouse: (msg) => msg is MouseReleaseMsg ? null : onMouse(msg),
+          mouseMode: behind.mouseMode,
+        );
+      }
+      return behind;
+    }
     final screen = _Screen(behind.content, _size, fillScreen);
     if (screen.width == 0) return behind;
     final layout =
@@ -351,7 +376,7 @@ final class ModalModel extends Model {
               shape: cursor.shape,
               blink: cursor.blink,
             ),
-      onMouse: onMouse == null || !fillScreen
+      onMouse: onMouse == null || !fillScreen || _size == null
           ? null
           : (msg) {
               final local = _toLocal(msg, contentRect);
@@ -427,6 +452,9 @@ bool _contains(OverlayRect r, int x, int y) =>
 // ── Dialog ───────────────────────────────────────────────────────────────────
 
 /// Style configuration for [DialogModel].
+///
+/// Inline text styling applies (colours, bold, italic, underline, etc.); box
+/// padding, borders, margins and height are ignored.
 final class DialogStyles {
   const DialogStyles({
     this.title = const Style(),
@@ -487,18 +515,21 @@ final class DialogStyles {
 /// other go below each other. Blank rows go first, then the end of the text
 /// (marked with `…`), then the title; the focused button always shows.
 ///
-/// Use [run] to ask outside a full-screen app, and in plain mode.
+/// Use [run] to ask outside a full-screen app. In plain mode, a [Program]
+/// writes only its last frame, so an embedded dialog shows only there; use
+/// [run] for a numbered question instead.
 final class DialogModel<T extends Object> extends Model
     implements OutcomeModel<T> {
   /// Throws an [ArgumentError] when [buttons] is empty.
   DialogModel({
     this.title = '',
     this.text = '',
-    required this.buttons,
+    required List<(String label, T value)> buttons,
     int focused = 0,
     this.maxWidth = 56,
     this.styles = DialogStyles.defaults,
-  })  : focused = focused.clamp(0, math.max(0, buttons.length - 1)),
+  })  : buttons = List<(String, T)>.unmodifiable(buttons),
+        focused = focused.clamp(0, math.max(0, buttons.length - 1)),
         _size = null,
         _picked = false {
     if (buttons.isEmpty) {
@@ -513,9 +544,11 @@ final class DialogModel<T extends Object> extends Model
         maxWidth = from.maxWidth,
         styles = from.styles;
 
-  /// A dialog with two buttons: [yes] gives `true` and [no] gives `false`.
+  /// A dialog with two buttons: [yes] (default `'Yes'`) gives `true` and
+  /// [no] (default `'No'`) gives `false`.
   ///
-  /// Focus starts on [no], or on [yes] when [defaultValue] is true.
+  /// Focus starts on [no], or on [yes] when [defaultValue] is true (default
+  /// false). [styles] defaults to [DialogStyles.defaults].
   static DialogModel<bool> confirm(
     String text, {
     String title = '',
@@ -539,13 +572,14 @@ final class DialogModel<T extends Object> extends Model
 
   final List<(String label, T value)> buttons;
 
-  /// Index of the focused button.
+  /// Index of the focused button. Default 0, clamped to the valid range.
   final int focused;
 
   /// The widest the dialog gets, in columns, without the modal's box.
   /// Default 56.
   final int maxWidth;
 
+  /// Text and button styles. Default [DialogStyles.defaults].
   final DialogStyles styles;
 
   final (int, int)? _size;
@@ -588,12 +622,13 @@ final class DialogModel<T extends Object> extends Model
       case WindowSizeMsg(:final width, :final height):
         final size = width > 0 && height > 0 ? (width, height) : null;
         return (DialogModel._(this, focused, size, _picked), null);
-      case MouseClickMsg(:final mouse) when mouse.button == MouseButton.left:
+      case MouseClickMsg(:final mouse)
+          when !_picked && mouse.button == MouseButton.left:
         final hit = _layout()
             .buttons
             .indexWhere((r) => r != null && _contains(r, mouse.x, mouse.y));
         return (hit < 0 ? this : _pick(hit), null);
-      case KeyPressMsg():
+      case KeyPressMsg() when !_picked:
         return (
           switch (msg.key) {
             'left' || 'up' => _focus(math.max(0, focused - 1)),
@@ -647,9 +682,14 @@ final class DialogModel<T extends Object> extends Model
       shown.last = _fit('${shown.last}…', width);
     }
     final lines = [
-      if (titleRows > 0) styles.title.render(_fit(title, width)),
+      if (titleRows > 0)
+        styles.title
+            .withInline(true)
+            .withTabWidth(0)
+            .render(_fit(title, width)),
       if (blankBelowTitle > 0) '',
-      for (final line in shown) styles.text.render(line),
+      for (final line in shown)
+        styles.text.withInline(true).withTabWidth(0).render(line),
       if (blankAboveButtons > 0) '',
     ];
 
@@ -657,6 +697,8 @@ final class DialogModel<T extends Object> extends Model
     String button(int i, int x) {
       rects[i] = (x: x, y: lines.length, width: widths[i], height: 1);
       return (i == focused ? styles.focusedButton : styles.button)
+          .withInline(true)
+          .withTabWidth(0)
           .render(labels[i]);
     }
 
@@ -797,6 +839,7 @@ final class _ToastExpiredMsg extends Msg {
 /// only its last frame, so only toasts still on show at the end appear. Use
 /// [println] for a message that must be in the output.
 final class ToastModel extends Model {
+  /// Throws an [ArgumentError] when [duration] is negative.
   ToastModel({
     this.maxVisible = 3,
     this.duration = const Duration(seconds: 4),
@@ -807,7 +850,11 @@ final class ToastModel extends Model {
     this.styles = ToastStyles.defaults,
   })  : assert(maxVisible > 0, 'maxVisible must be positive'),
         toasts = const [],
-        _size = null;
+        _size = null {
+    if (duration.isNegative) {
+      throw ArgumentError.value(duration, 'duration', 'Must not be negative');
+    }
+  }
 
   ToastModel._(ToastModel from, List<Toast> toasts, this._size)
       : toasts = List.unmodifiable(toasts),
@@ -822,7 +869,8 @@ final class ToastModel extends Model {
   /// The toasts on show, oldest first.
   final List<Toast> toasts;
 
-  /// How many toasts show at once. One more removes the oldest. Default 3.
+  /// How many toasts show at once (must be positive, asserted). One more
+  /// removes the oldest. Default 3.
   final int maxVisible;
 
   /// How long a toast stays when [show] sets no time. Default 4 seconds.
@@ -838,12 +886,14 @@ final class ToastModel extends Model {
   /// See [ModalModel.fillScreen].
   final bool fillScreen;
 
+  /// Box styles per level. Default [ToastStyles.defaults].
   final ToastStyles styles;
 
   final (int, int)? _size;
 
-  /// Adds a toast. Run the returned command: it removes this toast, and only
-  /// this one, after [duration] (default [ToastModel.duration]).
+  /// Adds a toast with severity [level] (default [ToastLevel.info]). Run the
+  /// returned command: it removes this toast, and only this one, after
+  /// [duration] (default [ToastModel.duration]).
   ///
   /// Throws an [ArgumentError] when the time is negative.
   (ToastModel, Cmd?) show(
@@ -851,9 +901,12 @@ final class ToastModel extends Model {
     ToastLevel level = ToastLevel.info,
     Duration? duration,
   }) {
+    final effective = duration ?? this.duration;
+    if (effective.isNegative) {
+      throw ArgumentError.value(effective, 'duration', 'Must not be negative');
+    }
     final toast = Toast._(text, level);
-    final expire =
-        tick(duration ?? this.duration, (_) => _ToastExpiredMsg(toast));
+    final expire = tick(effective, (_) => _ToastExpiredMsg(toast));
     final all = [...toasts, toast];
     final int extra = math.max(0, all.length - math.max(1, maxVisible));
     return (ToastModel._(this, all.sublist(extra), _size), expire);
@@ -899,6 +952,8 @@ final class ToastModel extends Model {
       blocks = [
         for (final toast in toasts.skip(fitting))
           Style(foregroundRgb: styles._of(toast.level).borderForeground)
+              .withInline(true)
+              .withTabWidth(0)
               .render(_fit('${toast.level.label}: ${toast.text}', width)),
       ];
       rows = blocks.length;
@@ -924,7 +979,10 @@ final class ToastModel extends Model {
     final text = lines.join('\n');
     final title = ' ${toast.level.label} ';
     final padding = style.padding.left + style.padding.right;
-    final w = math.max(_blockWidth(text), getWidth(title) - padding);
+    final titleWidth = style.border.enabled && style.border.showTop
+        ? getWidth(title) - padding
+        : 0;
+    final w = math.max(_blockWidth(text), titleWidth);
     return _box(style, title, text, w);
   }
 
@@ -941,10 +999,30 @@ final class ToastModel extends Model {
     for (final (rect, block) in boxes) {
       canvas.paint(rect.x, rect.y, block, zIndex: 1);
     }
+    final yOffset = screen.fromTop ? 0 : math.min(0, height - screen.rows);
+    final behindCursor = behind.cursor;
+    Cursor? cursor;
+    if (behindCursor != null) {
+      final cy = behindCursor.y + yOffset;
+      if (behindCursor.x >= 0 &&
+          behindCursor.x < screen.width &&
+          cy >= 0 &&
+          cy < height) {
+        cursor = yOffset == 0
+            ? behindCursor
+            : Cursor(
+                x: behindCursor.x,
+                y: cy,
+                color: behindCursor.color,
+                shape: behindCursor.shape,
+                blink: behindCursor.blink,
+              );
+      }
+    }
     return _copyView(
       behind,
       canvas.render(),
-      cursor: behind.cursor,
+      cursor: cursor,
       onMouse: behind.onMouse,
       mouseMode: behind.mouseMode,
     );
@@ -997,7 +1075,17 @@ final class _Screen {
 }
 
 int _blockWidth(String block) =>
-    block.split('\n').fold<int>(0, (w, line) => math.max(w, getWidth(line)));
+    block.split('\n').fold<int>(0, (w, line) => math.max(w, _lineWidth(line)));
+
+int _lineWidth(String line) {
+  if (!line.contains('\t')) return getWidth(line);
+  final parts = line.split('\t');
+  var col = getWidth(parts.first);
+  for (var i = 1; i < parts.length; i++) {
+    col += 8 - col % 8 + getWidth(parts[i]);
+  }
+  return col;
+}
 
 /// The cells a box style adds on each side of its content.
 ({int left, int top, int right, int bottom}) _chrome(Style style) {
@@ -1015,21 +1103,33 @@ int _blockWidth(String block) =>
 /// top border.
 String _box(Style style, String title, String content, int width) {
   final inner = width + style.padding.left + style.padding.right;
-  return style
+  var box = style
+      .withInline(false)
+      .withWordWrap(false)
+      .withTabWidth(0)
       .withWidth(inner)
-      .withBorderTitle(_fit(title, inner))
-      .render(content);
+      .withBorderTitle(_fit(title, inner));
+  if (style.height != null || style.maxHeight != null) {
+    box = box.withHeight(
+        getHeight(content) + style.padding.top + style.padding.bottom);
+  }
+  return box.render(content);
 }
+
+final RegExp _paddedAnsiClose = RegExp(r' +((?:\x1b\[0m|\x1b\]8;;\x1b\\)+)$');
 
 List<String> _wrap(String text, int width) => [
       for (final line
           in Style(wordWrap: true, maxWidth: width).render(text).split('\n'))
-        line.trimRight(),
+        line.trimRight().replaceFirstMapped(_paddedAnsiClose, (m) => m[1]!),
     ];
+
+final RegExp _singleLineBreak = RegExp(r'\r\n|[\r\n\t]');
+String _singleLine(String value) => value.replaceAll(_singleLineBreak, ' ');
 
 /// [text] on one line, cut to [width] columns with `…` when it is wider.
 String _fit(String value, int width) {
-  final text = value.replaceAll('\n', ' ');
+  final text = _singleLine(value);
   if (getWidth(text) <= width) return text;
   return width <= 0 ? '' : '${truncate(text, width - 1)}…';
 }
