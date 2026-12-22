@@ -122,7 +122,8 @@ final _alignCell = RegExp(r'^:?-+:?$');
 final _comment = RegExp(r'^ {0,3}<!--');
 final _definition = RegExp(
   r'^ {0,3}\[(?!\^)((?:[^\[\]\\]|\\.){1,999})\]:[ \t]*'
-  r'''(<[^<>]*>|[^\s<]\S*)(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*$''',
+  r'(<(?:[^<>\\]|\\.)*>|[^\s<]\S*)'
+  r'''(?:[ \t]+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\)))?[ \t]*$''',
 );
 
 /// Whether [line] is a thematic break: three or more of one of `-`, `*`, `_`.
@@ -189,6 +190,290 @@ int _commentEnd(String text, int open) {
   }
   final end = text.indexOf('-->', open + 4);
   return end < 0 ? -1 : end + 3;
+}
+
+bool _opensFence(RegExpMatch match) =>
+    match[2]!.startsWith('~') || !match[3]!.contains('`');
+
+/// Whether [line] can end a paragraph without a blank line.
+bool _interrupts(String line, int depth) {
+  if (_heading.hasMatch(line) || _isRule(line) || _comment.hasMatch(line)) {
+    return true;
+  }
+  if (_fence.firstMatch(line) case final open? when _opensFence(open)) {
+    return true;
+  }
+  if (depth >= _maxDepth) return false;
+  if (_quote.hasMatch(line)) return true;
+  final item = _item.firstMatch(line);
+  if (item == null || _blank.hasMatch(line.substring(item.end))) return false;
+  // "in\n1998. It" is not a list, so only a list from 1 can interrupt.
+  final marker = item[2]!;
+  return marker.length == 1 ||
+      int.parse(marker.substring(0, marker.length - 1)) == 1;
+}
+
+String _stripQuote(String line, RegExpMatch match) {
+  final rest = _expandIndent(line.substring(match.end), match.end);
+  return rest.startsWith(' ') ? rest.substring(1) : rest;
+}
+
+(int, bool, String) _stripItem(String line, RegExpMatch match) {
+  final rest = _expandIndent(line.substring(match.end), match.end);
+  final spaces = _indentOf(rest);
+  final empty = spaces == rest.length;
+  // Five or more spaces: one after the marker, then indented code.
+  final gap = empty || spaces > 4 ? 1 : spaces;
+  return (match.end + gap, empty, empty ? '' : rest.substring(gap));
+}
+
+(String, String)? _parseDefinition(String line) {
+  final match = _definition.firstMatch(line);
+  if (match == null) return null;
+  final label = normalizeLabel(match[1]!);
+  if (label.isEmpty) return null;
+  final raw = match[2]!;
+  if (raw.length > _maxDestination + 2) return null;
+  final dest = _destination(raw);
+  return dest.length > _maxDestination ? null : (label, dest);
+}
+
+List<Align>? _delimiterRow(String line) {
+  var pipe = false;
+  var dash = false;
+  for (var i = 0; i < line.length; i++) {
+    switch (line.codeUnitAt(i)) {
+      case 0x7c:
+        pipe = true;
+      case 0x2d:
+        dash = true;
+      case 0x3a || 0x20 || 0x09:
+        break;
+      default:
+        return null;
+    }
+  }
+  if (!dash || !pipe) return null;
+  final aligns = <Align>[];
+  for (final cell in _cells(line)) {
+    if (!_alignCell.hasMatch(cell)) return null;
+    aligns.add(switch ((cell.startsWith(':'), cell.endsWith(':'))) {
+      (true, true) => Align.center,
+      (false, true) => Align.right,
+      _ => Align.left,
+    });
+  }
+  return aligns;
+}
+
+/// The trimmed cells of a table row. `\|` is a pipe inside a cell.
+List<String> _cells(String line) {
+  final row = line.trim();
+  final cells = <String>[];
+  final cell = StringBuffer();
+  var start = row.startsWith('|') ? 1 : 0;
+  for (var i = start; i < row.length; i++) {
+    final c = row.codeUnitAt(i);
+    if (c == 0x5c && i + 1 < row.length) {
+      if (row.codeUnitAt(i + 1) == 0x7c) {
+        cell.write(row.substring(start, i));
+        start = i + 1;
+      }
+      i++;
+    } else if (c == 0x7c) {
+      cell.write(row.substring(start, i));
+      cells.add(cell.toString().trim());
+      cell.clear();
+      start = i + 1;
+    }
+  }
+  cell.write(row.substring(start));
+  // A pipe at the end closes the last cell.
+  if (cell.isNotEmpty || cells.isEmpty) cells.add(cell.toString().trim());
+  return cells;
+}
+
+/// Tracks the open block at the tail of a blockquote or list item so lazy
+/// continuation only joins an active paragraph.
+final class _ContainerTail {
+  _ContainerTail(this.depth);
+
+  final int depth;
+  String? _fenceMark;
+  bool _inComment = false;
+  bool _inTable = false;
+  bool _inIndented = false;
+  String? _paragraphLine;
+  _ContainerTail? _child;
+  int _childIndent = -1;
+  bool _childBlanks = false;
+  bool _childEmpty = false;
+
+  void add(String rawLine) {
+    if (_fenceMark != null) {
+      final close = _fence.firstMatch(rawLine);
+      if (close != null &&
+          close[2]!.startsWith(_fenceMark!) &&
+          _blank.hasMatch(close[3]!)) {
+        _fenceMark = null;
+      }
+      return;
+    }
+    if (_inComment) {
+      final close = rawLine.indexOf('-->');
+      if (close < 0) return;
+      _inComment = false;
+      final rest = _skipComments(rawLine, close + 3);
+      if (rest == null) return;
+      rawLine = rest;
+    }
+
+    var line = _expandIndent(rawLine);
+    if (_child != null) {
+      if (_childIndent < 0) {
+        if (_quote.firstMatch(line) case final match?) {
+          _child!.add(_stripQuote(line, match));
+          return;
+        }
+        if (_child!.canContinue(line)) {
+          _child!.add(line);
+          return;
+        }
+        _child = null;
+      } else {
+        if (_blank.hasMatch(line)) {
+          if (_childEmpty) {
+            _child = null;
+            _childIndent = -1;
+            _childBlanks = false;
+            _childEmpty = false;
+          } else {
+            _childBlanks = true;
+            _child!.add('');
+            return;
+          }
+        } else if (_indentOf(line) >= _childIndent) {
+          _childBlanks = false;
+          _childEmpty = false;
+          _child!.add(line.substring(_childIndent));
+          return;
+        } else if (!_childBlanks && _child!.canContinue(line)) {
+          _child!.add(line);
+          return;
+        } else {
+          _child = null;
+          _childIndent = -1;
+          _childBlanks = false;
+          _childEmpty = false;
+        }
+      }
+    }
+
+    while (true) {
+      if (_blank.hasMatch(line)) {
+        _inTable = false;
+        _inIndented = false;
+        _paragraphLine = null;
+        return;
+      }
+      if (_inTable) {
+        if (!_interrupts(line, depth)) return;
+        _inTable = false;
+      }
+      if (_inIndented) {
+        if (_indentOf(line) >= 4) return;
+        _inIndented = false;
+      }
+      if (_paragraphLine != null) {
+        if (_setext.hasMatch(line)) {
+          _paragraphLine = null;
+          return;
+        }
+        if (_paragraphLine!.contains('|')) {
+          final aligns = _delimiterRow(line);
+          if (aligns != null &&
+              _cells(_paragraphLine!).length == aligns.length) {
+            _paragraphLine = null;
+            _inTable = true;
+            return;
+          }
+        }
+        if (!_interrupts(line, depth)) {
+          _paragraphLine = line;
+          return;
+        }
+        _paragraphLine = null;
+      }
+
+      if (_indentOf(line) >= 4) {
+        _inIndented = true;
+        return;
+      }
+      if (_fence.firstMatch(line) case final open? when _opensFence(open)) {
+        _fenceMark = open[2]!;
+        return;
+      }
+      if (_heading.hasMatch(line) || _isRule(line)) return;
+      if (depth < _maxDepth) {
+        if (_quote.firstMatch(line) case final match?) {
+          _child = _ContainerTail(depth + 1)..add(_stripQuote(line, match));
+          _childIndent = -1;
+          _childBlanks = false;
+          _childEmpty = false;
+          return;
+        }
+        if (_item.firstMatch(line) case final match?) {
+          final (indent, empty, first) = _stripItem(line, match);
+          final task = _task.firstMatch(first);
+          final body = task == null ? first : first.substring(task.end);
+          _child = _ContainerTail(depth + 1)..add(body);
+          _childIndent = indent;
+          _childBlanks = false;
+          _childEmpty = empty;
+          return;
+        }
+      }
+      if (_comment.hasMatch(line)) {
+        final rest = _skipComments(line, line.indexOf('<!--'));
+        if (rest == null) return;
+        line = _expandIndent(rest);
+        continue;
+      }
+      if (_parseDefinition(line) != null) return;
+      _paragraphLine = line;
+      return;
+    }
+  }
+
+  String? _skipComments(String text, int pos) {
+    var at = pos;
+    while (true) {
+      while (at < text.length &&
+          (text.codeUnitAt(at) == 0x20 || text.codeUnitAt(at) == 0x09)) {
+        at++;
+      }
+      if (!text.startsWith('<!--', at)) {
+        return at >= text.length ? null : text.substring(at);
+      }
+      final close = _commentEnd(text, at);
+      if (close < 0) {
+        _inComment = true;
+        return null;
+      }
+      at = close;
+    }
+  }
+
+  bool canContinue(String next) {
+    if (_blank.hasMatch(next) ||
+        _setext.hasMatch(next) ||
+        _item.hasMatch(next) ||
+        _interrupts(next, 0)) {
+      return false;
+    }
+    if (_child != null) return _child!.canContinue(next);
+    return _paragraphLine != null;
+  }
 }
 
 final class _BlockParser {
@@ -265,13 +550,16 @@ final class _BlockParser {
 
       if (depth < _maxDepth && _quote.hasMatch(line)) {
         final inner = <String>[];
+        final tail = _ContainerTail(depth + 1);
         for (; i < lines.length; i++) {
           final next = _expandIndent(lines[i]);
           if (_quote.firstMatch(next) case final match?) {
-            final rest = _expandIndent(next.substring(match.end), match.end);
-            inner.add(rest.startsWith(' ') ? rest.substring(1) : rest);
-          } else if (_continuesText(inner.last, next)) {
+            final stripped = _stripQuote(next, match);
+            inner.add(stripped);
+            tail.add(stripped);
+          } else if (!_isTable(lines, i) && tail.canContinue(next)) {
             inner.add(next);
+            tail.add(next);
           } else {
             break;
           }
@@ -334,16 +622,10 @@ final class _BlockParser {
         continue;
       }
 
-      if (_definition.firstMatch(line) case final match?) {
-        final raw = match[2]!;
-        if (raw.length <= _maxDestination + 2) {
-          final dest = _destination(raw);
-          if (dest.length <= _maxDestination) {
-            references.putIfAbsent(normalizeLabel(match[1]!), () => dest);
-            i++;
-            continue;
-          }
-        }
+      if (_parseDefinition(line) case (final label, final dest)) {
+        references.putIfAbsent(label, () => dest);
+        i++;
+        continue;
       }
 
       // A paragraph, or a heading underlined with = or -.
@@ -380,13 +662,15 @@ final class _BlockParser {
       final match = _item.firstMatch(line);
       if (match == null || !match[2]!.endsWith(kind) || _isRule(line)) break;
 
-      final rest = _expandIndent(line.substring(match.end), match.end);
-      final spaces = _indentOf(rest);
-      final empty = spaces == rest.length;
-      // Five or more spaces: one after the marker, then indented code.
-      final gap = empty || spaces > 4 ? 1 : spaces;
-      final indent = match.end + gap;
-      final inner = <String>[empty ? '' : rest.substring(gap)];
+      final (indent, empty, firstLine) = _stripItem(line, match);
+      var firstInner = firstLine;
+      bool? checked;
+      if (_task.firstMatch(firstInner) case final task?) {
+        checked = task[1] != ' ';
+        firstInner = firstInner.substring(task.end);
+      }
+      final inner = <String>[firstInner];
+      final tail = _ContainerTail(depth + 1)..add(firstInner);
       blanks = 0;
       for (i++; i < lines.length; i++) {
         final next = lines[i] = _expandIndent(lines[i]);
@@ -395,11 +679,17 @@ final class _BlockParser {
           if (empty && inner.length == 1) break;
           blanks++;
           inner.add('');
+          tail.add('');
         } else if (_indentOf(next) >= indent) {
           blanks = 0;
-          inner.add(next.substring(indent));
-        } else if (blanks == 0 && _continuesText(inner.last, next)) {
+          final stripped = next.substring(indent);
+          inner.add(stripped);
+          tail.add(stripped);
+        } else if (blanks == 0 &&
+            !_isTable(lines, i) &&
+            tail.canContinue(next)) {
           inner.add(next);
+          tail.add(next);
         } else {
           break;
         }
@@ -412,11 +702,6 @@ final class _BlockParser {
         }
       }
 
-      bool? checked;
-      if (_task.firstMatch(inner.first) case final task?) {
-        checked = task[1] != ' ';
-        inner.first = inner.first.substring(task.end);
-      }
       final (children, gaps) = parse(inner, depth + 1);
       if (gaps) loose = true;
       items.add(MdItem(children, checked));
@@ -428,40 +713,6 @@ final class _BlockParser {
     return (MdList(items, start: start, loose: loose), i - blanks);
   }
 
-  /// Whether [line] can end a paragraph without a blank line.
-  bool _interrupts(String line, int depth) {
-    if (_heading.hasMatch(line) || _isRule(line) || _comment.hasMatch(line)) {
-      return true;
-    }
-    if (_fence.firstMatch(line) case final open? when _opensFence(open)) {
-      return true;
-    }
-    if (depth >= _maxDepth) return false;
-    if (_quote.hasMatch(line)) return true;
-    final item = _item.firstMatch(line);
-    if (item == null || _blank.hasMatch(line.substring(item.end))) return false;
-    // "in\n1998. It" is not a list, so only a list from 1 can interrupt.
-    final marker = item[2]!;
-    return marker.length == 1 ||
-        int.parse(marker.substring(0, marker.length - 1)) == 1;
-  }
-
-  /// Whether [line], which lacks the prefix of its quote or list item, still
-  /// belongs to the paragraph that [previous] is part of.
-  bool _continuesText(String previous, String line) =>
-      !_blank.hasMatch(previous) &&
-      !_blank.hasMatch(line) &&
-      _indentOf(previous) < 4 &&
-      !_heading.hasMatch(previous) &&
-      !_fence.hasMatch(previous) &&
-      !_isRule(previous) &&
-      !_setext.hasMatch(line) &&
-      !_item.hasMatch(line) &&
-      !_interrupts(line, 0);
-
-  static bool _opensFence(RegExpMatch match) =>
-      match[2]!.startsWith('~') || !match[3]!.contains('`');
-
   static String _language(String info) {
     final trimmed = info.trim();
     final end = trimmed.indexOf(RegExp(r'[\s{,]'));
@@ -469,34 +720,6 @@ final class _BlockParser {
   }
 
   // ── Tables ─────────────────────────────────────────────────────────────────
-
-  static List<Align>? _delimiterRow(String line) {
-    var pipe = false;
-    var dash = false;
-    for (var i = 0; i < line.length; i++) {
-      switch (line.codeUnitAt(i)) {
-        case 0x7c:
-          pipe = true;
-        case 0x2d:
-          dash = true;
-        case 0x3a || 0x20 || 0x09:
-          break;
-        default:
-          return null;
-      }
-    }
-    if (!dash || !pipe) return null;
-    final aligns = <Align>[];
-    for (final cell in _cells(line)) {
-      if (!_alignCell.hasMatch(cell)) return null;
-      aligns.add(switch ((cell.startsWith(':'), cell.endsWith(':'))) {
-        (true, true) => Align.center,
-        (false, true) => Align.right,
-        _ => Align.left,
-      });
-    }
-    return aligns;
-  }
 
   static bool _isTable(List<String> lines, int at) {
     if (at + 1 >= lines.length || !lines[at].contains('|')) return false;
@@ -518,33 +741,6 @@ final class _BlockParser {
           : cells);
     }
     return (MdTable(aligns, _cells(lines[from]), rows), i);
-  }
-
-  /// The trimmed cells of a table row. `\|` is a pipe inside a cell.
-  static List<String> _cells(String line) {
-    final row = line.trim();
-    final cells = <String>[];
-    final cell = StringBuffer();
-    var start = row.startsWith('|') ? 1 : 0;
-    for (var i = start; i < row.length; i++) {
-      final c = row.codeUnitAt(i);
-      if (c == 0x5c && i + 1 < row.length) {
-        if (row.codeUnitAt(i + 1) == 0x7c) {
-          cell.write(row.substring(start, i));
-          start = i + 1;
-        }
-        i++;
-      } else if (c == 0x7c) {
-        cell.write(row.substring(start, i));
-        cells.add(cell.toString().trim());
-        cell.clear();
-        start = i + 1;
-      }
-    }
-    cell.write(row.substring(start));
-    // A pipe at the end closes the last cell.
-    if (cell.isNotEmpty || cells.isEmpty) cells.add(cell.toString().trim());
-    return cells;
   }
 }
 
@@ -639,7 +835,10 @@ final _tag = RegExp(
 );
 final _entity = RegExp(
     r'&(?:#([0-9]{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-zA-Z][a-zA-Z0-9]{1,31}));');
-final _escaped = RegExp(r'\\([!-/:-@\[-`{-~])');
+final _destToken = RegExp(
+  r'\\([!-/:-@\[-`{-~])'
+  r'|&(?:#([0-9]{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-zA-Z][a-zA-Z0-9]{1,31}));',
+);
 final _unicodePunctuation = RegExp(r'[\p{P}\p{S}]', unicode: true);
 final _unicodeSpace = RegExp(r'\s');
 
@@ -743,7 +942,8 @@ final class _InlineParser {
     }
     final hard = _pos - end >= 2;
     _flush(end);
-    _replace(_pos + 1, hard ? '\n' : ' ');
+    _pieces.add(_Piece(hard ? '\n' : ' '));
+    _pos = _plain = _pos + 1;
   }
 
   void _codeSpan() {
@@ -844,6 +1044,8 @@ final class _InlineParser {
       _replace(match!.end, '').flags = _softBreak;
     } else if (name == 'br') {
       _replace(match!.end, '\n');
+    } else if (name == 'td' || name == 'th') {
+      _replace(match!.end, ' ');
     } else if (_inlineTags.contains(name)) {
       _replace(match!.end, '');
     } else {
@@ -910,13 +1112,16 @@ final class _InlineParser {
       final limit = after + 1001 < text.length ? after + 1001 : text.length;
       for (var i = after + 1; i < limit; i++) {
         final c = text.codeUnitAt(i);
+        if (c == 0x5c) {
+          i++;
+          continue;
+        }
         if (c == 0x5b) break;
         if (c != 0x5d) continue;
         final found = i == after + 1
             ? lookUp(open.textStart, _pos)
             : lookUp(after + 1, i);
-        if (found != null) return (found, i + 1);
-        break;
+        return found == null ? null : (found, i + 1);
       }
     }
     if (references.isEmpty) return null;
@@ -935,7 +1140,11 @@ final class _InlineParser {
         final c = text.codeUnitAt(i);
         if (c == 0x3e) break;
         if (c == 0x0a || c == 0x3c) return null;
-        if (c == 0x5c) i++;
+        if (c == 0x5c &&
+            i + 1 < limit &&
+            _isAsciiPunctuation(text.codeUnitAt(i + 1))) {
+          i++;
+        }
       }
       if (i >= limit) return null;
       i++;
@@ -948,7 +1157,11 @@ final class _InlineParser {
         if (c == 0x20 || c == 0x0a || c == 0x09) break;
         if (c == 0x28) depth++;
         if (c == 0x29 && depth-- == 0) break;
-        if (c == 0x5c) i++;
+        if (c == 0x5c &&
+            i + 1 < limit &&
+            _isAsciiPunctuation(text.codeUnitAt(i + 1))) {
+          i++;
+        }
       }
       if (depth > 0 || i >= limit) return null;
     }
@@ -1147,14 +1360,18 @@ final class _InlineParser {
 
   String _charAt(int i) {
     final unit = text.codeUnitAt(i);
-    return unit & 0xfc00 == 0xd800 && i + 1 < text.length
+    return unit & 0xfc00 == 0xd800 &&
+            i + 1 < text.length &&
+            text.codeUnitAt(i + 1) & 0xfc00 == 0xdc00
         ? text.substring(i, i + 2)
         : text[i];
   }
 
   String _charBefore(int i) {
     final unit = text.codeUnitAt(i - 1);
-    return unit & 0xfc00 == 0xdc00 && i > 1
+    return unit & 0xfc00 == 0xdc00 &&
+            i > 1 &&
+            text.codeUnitAt(i - 2) & 0xfc00 == 0xd800
         ? text.substring(i - 2, i)
         : text[i - 1];
   }
@@ -1185,19 +1402,21 @@ String _destination(String raw) {
   if (url.length > 1 && url.startsWith('<') && url.endsWith('>')) {
     url = url.substring(1, url.length - 1);
   }
-  return url
-      .replaceAllMapped(_escaped, (m) => m[1]!)
-      .replaceAllMapped(_entity, (m) => _decodeEntity(m) ?? m[0]!);
+  return url.replaceAllMapped(
+    _destToken,
+    (m) => m[1] ?? _decodeEntity(m, offset: 1) ?? m[0]!,
+  );
 }
 
 /// The text of an entity, or null when its name is unknown.
 ///
 /// A control character comes back as U+FFFD: `&#27;` must not be a way to
 /// put an escape code into the terminal.
-String? _decodeEntity(Match match) {
-  if (match[3] case final name?) return _entities[name];
-  final code =
-      match[1] != null ? int.parse(match[1]!) : int.parse(match[2]!, radix: 16);
+String? _decodeEntity(Match match, {int offset = 0}) {
+  if (match[3 + offset] case final name?) return _entities[name];
+  final code = match[1 + offset] != null
+      ? int.parse(match[1 + offset]!)
+      : int.parse(match[2 + offset]!, radix: 16);
   if (code == 0x09 || code == 0x0a || code == 0x0d) return ' ';
   if (code == 0 || code > 0x10ffff || code >= 0xd800 && code <= 0xdfff) {
     return '\ufffd';
@@ -1246,6 +1465,6 @@ const _blockTags = {
 const _inlineTags = {
   'a', 'abbr', 'b', 'cite', 'code', 'del', 'dfn', 'em', 'font', 'i', //
   'iframe', 'img', 'input', 'ins', 'kbd', 'mark', 'picture', 'q', 's', 'samp',
-  'small', 'source', 'span', 'strike', 'strong', 'sub', 'sup', 'svg', 'td',
-  'th', 'tt', 'u', 'var', 'video', 'wbr',
+  'small', 'source', 'span', 'strike', 'strong', 'sub', 'sup', 'svg', 'tt', 'u',
+  'var', 'video', 'wbr',
 };

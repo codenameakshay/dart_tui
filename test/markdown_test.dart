@@ -175,6 +175,13 @@ void main() {
         'Before Middle After',
       );
     });
+
+    test('HTML table cells are separated by a space', () {
+      expect(
+        plain('<table><tr><td>One</td><td>Two</td></tr></table>'),
+        'One Two',
+      );
+    });
   });
 
   group('blocks', () {
@@ -238,6 +245,42 @@ void main() {
     test('consecutive HTML comments with an unclosed tail', () {
       expect(plain('<!--> <!-- open'), '<!-- open');
       expect(plain('<!-- a --> <!-- open'), '<!-- open');
+    });
+
+    test('lazy continuation does not continue fenced code blocks', () {
+      expect(plain('> ```\n> code\noutside'), '│   code\n\noutside');
+      expect(plain('- ```\n  code\noutside'), '•   code\n\noutside');
+      expect(plain('> > ```\n> > code\noutside'), '│ │   code\n\noutside');
+    });
+
+    test('lazy continuation does not continue setext headings', () {
+      expect(plain('> Heading\n> ===\noutside'), '│ # Heading\n\noutside');
+      expect(plain('- Heading\n  ===\noutside'), '• # Heading\n\noutside');
+    });
+
+    test('lazy continuation does not continue tables', () {
+      expect(
+        plain('> | a | b |\n> |-|-|\n> | 1 | 2 |\noutside'),
+        '│ a │ b\n│ ──┼──\n│ 1 │ 2\n\noutside',
+      );
+      expect(
+        plain('- | a | b |\n  |-|-\n  | 1 | 2 |\noutside'),
+        '• a │ b\n  ──┼──\n  1 │ 2\n\noutside',
+      );
+    });
+
+    test('lazy continuation does not continue link definitions', () {
+      expect(plain('> [a]: https://x.y\noutside'), 'outside');
+    });
+
+    test('lazy continuation does not continue HTML comments', () {
+      expect(plain('> <!-- comment -->\noutside'), 'outside');
+    });
+
+    test('lazy continuation still joins nested quotes and post-comment text',
+        () {
+      expect(plain('> > nested\nlazy'), '│ │ nested lazy');
+      expect(plain('> <!-- a --> hi\nlazy'), '│ hi lazy');
     });
   });
 
@@ -338,6 +381,56 @@ void main() {
       expect(url.length, 2000);
       expect(styled('[ok]($url)'), contains('\x1b]8;;$url\x1b\\'));
       expect(stripAnsi(styled('[ok]($url)')), 'ok');
+    });
+
+    test('undefined full reference link does not fall back to shortcut', () {
+      expect(
+          plain('[foo]: https://x.y\n\n[foo][undefined]'), '[foo][undefined]');
+    });
+
+    test('whitespace-only label does not define a reference link', () {
+      expect(
+        plain('[   ]: https://x.y\n\n[a][   ]'),
+        '[ ]: https://x.y\n\n[a][ ]',
+      );
+    });
+
+    test('escaped bracket in reference link label', () {
+      expect(
+        plain('[a\\]b]: https://x.y\n\n[text][a\\]b]'),
+        'text (https://x.y)',
+      );
+    });
+
+    test('escaped quotes in reference definition title', () {
+      expect(
+        plain('[a]: https://x.y "say \\"hi\\""\n\n[a]'),
+        'a (https://x.y)',
+      );
+    });
+
+    test('escaped angle bracket in angle-bracket reference definition', () {
+      expect(
+        plain('[a]: <https://x.y/a\\>b>\n\n[a]'),
+        'a (https://x.y/a>b)',
+      );
+    });
+
+    test('inline destination decodes escapes and entities in a single pass',
+        () {
+      expect(
+        plain(r'[a](https://x.y/?a=\&amp;b=1)'),
+        'a (https://x.y/?a=&amp;b=1)',
+      );
+    });
+
+    test('backslash before newline in angle-bracket destination is not a link',
+        () {
+      expect(plain('[a](<x\\\ny>)'), '[a](<x\ny>)');
+    });
+
+    test('backslash before space in bare destination is not a link', () {
+      expect(plain(r'[a](x\ y)'), r'[a](x\ y)');
     });
   });
 
@@ -518,6 +611,12 @@ void main() {
         expect(getWidth(line), lessThanOrEqualTo(12));
       }
       expect(plain('${'>' * 40} x', 20), endsWith('x'));
+    });
+
+    test('hard breaks at exact line width do not add a blank line', () {
+      expect(plain('ab  \nc', 2), 'ab\nc');
+      expect(marked('**ab**  \nc', 2), '<b>ab</>\nc');
+      expect(marked('**ab  \nc**', 2), '<b>ab</>\n<b>c</>');
     });
   });
 
