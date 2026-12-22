@@ -58,6 +58,8 @@ class _Probe:
         columns: int = 80,
         helper: str = "",
         in_shell: bool = False,
+        ignore_sighup: bool = False,
+        termios_cc: dict[int, bytes] | None = None,
     ):
         command = ["dart", str(PROBES[helper]), scenario]
         if in_shell:
@@ -65,8 +67,15 @@ class _Probe:
         pid, master = pty.fork()
         if pid == 0:
             os.chdir(ROOT)
+            if termios_cc:
+                attrs = termios.tcgetattr(0)
+                for index, value in termios_cc.items():
+                    attrs[6][index] = value
+                termios.tcsetattr(0, termios.TCSANOW, attrs)
+            if ignore_sighup:
+                signal.signal(signal.SIGHUP, signal.SIG_IGN)
             env = os.environ.copy()
-            if scenario.startswith(("logger-", "sync-", "next-", "hidden-")):
+            if scenario.startswith(("logger-", "sync-", "next-", "hidden-", "exec-")):
                 env["TERM"] = "xterm-256color"
                 for name in ("CI", "ACCESSIBLE", "DART_TUI_ACCESSIBLE"):
                     env.pop(name, None)
@@ -226,6 +235,8 @@ if job == 0:
     os.tcsetpgrp(0, os.getpid())
     signal.signal(signal.SIGTTOU, signal.SIG_DFL)
     signal.signal(signal.SIGINT, signal.SIG_DFL)
+    signal.signal(signal.SIGHUP, signal.SIG_DFL)
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
     os.execvp(sys.argv[1], sys.argv[1:])
 say(f"<job {job}>")
 while True:
@@ -755,9 +766,9 @@ class ProgramRuntimePtyTest(unittest.TestCase):
         self.assertIn(b"NEXT_DONE", probe.finish())
         self.assert_cooked_mode(probe)
 
-    def _hidden(self, scenario: str) -> tuple[_Probe, int]:
+    def _hidden(self, scenario: str, **options) -> tuple[_Probe, int]:
         """A job of a small shell that asks for a secret in plain mode."""
-        probe = self._probe(scenario, in_shell=True)
+        probe = self._probe(scenario, in_shell=True, **options)
         probe.read_until(b"SECRET:")
         # The isolate that watches for signals needs a moment to start.
         time.sleep(0.3)
@@ -811,6 +822,135 @@ class ProgramRuntimePtyTest(unittest.TestCase):
         self.assertIn(b"uncaught while hidden", probe.data)
         probe.finish()
         self.assert_cooked_mode(probe)
+
+    def test_hidden_double_stop_does_not_clobber_reused_memory(self) -> None:
+        probe = self._probe("hidden-double-stop")
+        output = probe.finish()
+        self.assertIn(b"DOUBLE_STOP_OK", output)
+        self.assert_cooked_mode(probe)
+
+    def test_signal_between_two_hidden_prompts_leaves_echo_on(self) -> None:
+        for scenario in ("hidden-two-async", "hidden-two-sync"):
+            for delay in (0.0, 0.005, 0.02):
+                with self.subTest(scenario=scenario, delay=delay):
+                    probe = self._probe(scenario, in_shell=True)
+                    probe.read_until(b"SECRET1:")
+                    time.sleep(0.3)
+                    self.assertFalse(termios.tcgetattr(probe.master)[3] & termios.ECHO)
+                    job = int(bytes(probe.data).split(b"<job ", 1)[1].split(b">", 1)[0])
+                    probe.send(b"secret1\r")
+                    probe.read_until(b"SECRET2:")
+                    if delay:
+                        time.sleep(delay)
+                    os.kill(job, signal.SIGTERM)
+                    probe.read_until(b"<ended -15 echo=True isig=True>")
+                    before = bytes(probe.data).split(b"P1_DONE=", 1)[0]
+                    self.assertNotIn(b"secret1", before)
+                    probe.finish()
+                    self.assert_cooked_mode(probe)
+
+    def test_hidden_prompt_ignores_sighup_when_sig_ign(self) -> None:
+        probe = self._probe("hidden-async", ignore_sighup=True)
+        probe.read_until(b"SECRET:")
+        time.sleep(0.3)
+        self.assertFalse(termios.tcgetattr(probe.master)[3] & termios.ECHO)
+        os.kill(probe.pid, signal.SIGHUP)
+        time.sleep(0.2)
+        self.assertFalse(termios.tcgetattr(probe.master)[3] & termios.ECHO)
+        probe.send(b"swordfish\r")
+        probe.read_until(b"HIDDEN_ANSWER=[swordfish]")
+        before = bytes(probe.data).split(b"HIDDEN_ANSWER=", 1)[0]
+        self.assertNotIn(b"swordfish", before)
+        probe.finish()
+        self.assert_cooked_mode(probe)
+
+    def test_hidden_async_prompt_in_worker_isolate_is_refused(self) -> None:
+        probe = self._probe("hidden-worker-async")
+        output = probe.finish()
+        self.assertIn(b"WORKER_ASYNC_REFUSED", output)
+        self.assertNotIn(b"SECRET:", output)
+        self.assert_cooked_mode(probe)
+
+    def test_hidden_prompt_restores_echo_when_stdout_write_throws(self) -> None:
+        for scenario in ("hidden-write-throws-async", "hidden-write-throws-sync"):
+            with self.subTest(scenario=scenario):
+                probe = self._probe(scenario)
+                output = probe.finish()
+                self.assertIn(b"WRITE_THROW_CAUGHT", output)
+                self.assert_cooked_mode(probe)
+
+    def test_hidden_throw_special_eol_preserved(self) -> None:
+        cc = {termios.VEOL: b"\x7f"}
+        if sys.platform == "darwin":
+            cc[termios.VEOL2] = b"\x00"
+        probe, _ = self._hidden("hidden-throw", termios_cc=cc)
+        probe.read_until(b"<ended 255 echo=True isig=True>")
+        actual_cc = termios.tcgetattr(probe.master)[6]
+        self.assertEqual(actual_cc[termios.VEOL], b"\x7f")
+        if sys.platform == "darwin":
+            self.assertEqual(actual_cc[termios.VEOL2], b"\x00")
+        probe.finish()
+        self.assert_cooked_mode(probe)
+
+    def test_hidden_bare_throw_without_ctty_restores_echo(self) -> None:
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        os.set_blocking(master, False)
+        try:
+            env = os.environ.copy()
+            env["TERM"] = "xterm-256color"
+            for name in ("CI", "ACCESSIBLE", "DART_TUI_ACCESSIBLE"):
+                env.pop(name, None)
+            proc = subprocess.Popen(
+                ["dart", str(PROBES[""]), "hidden-bare-throw"],
+                cwd=ROOT,
+                env=env,
+                stdin=slave,
+                stdout=slave,
+                stderr=slave,
+                start_new_session=True,
+                close_fds=True,
+            )
+        finally:
+            os.close(slave)
+        data = bytearray()
+        deadline = time.monotonic() + TIMEOUT
+        while proc.poll() is None and time.monotonic() < deadline:
+            readable, _, _ = select.select([master], [], [], 0.1)
+            if readable:
+                try:
+                    data.extend(os.read(master, 65536))
+                except OSError as error:
+                    if error.errno != errno.EIO:
+                        raise
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=2)
+            self.fail(f"probe did not exit before timeout; output={bytes(data)!r}")
+        while True:
+            try:
+                chunk = os.read(master, 65536)
+                if not chunk:
+                    break
+                data.extend(chunk)
+            except OSError as error:
+                if error.errno in (errno.EAGAIN, errno.EWOULDBLOCK, errno.EIO):
+                    break
+                raise
+        self.assertEqual(proc.returncode, 255, bytes(data))
+        self.assertIn(b"BARE_HIDDEN_READY", bytes(data))
+        lflag = termios.tcgetattr(master)[3]
+        self.assertTrue(lflag & termios.ECHO)
+        self.assertTrue(lflag & termios.ISIG)
+
+    def test_exec_settle_race(self) -> None:
+        for helper in ("", "slow"):
+            with self.subTest(helper=helper):
+                probe = self._probe("exec-settle-race", helper=helper)
+                output = probe.finish()
+                self.assertIn(b"EXEC_SETTLE_CHILD", output)
+                self.assertIn(b"EXEC_SETTLE_RACE_OK", output)
+                self.assert_cooked_mode(probe)
 
     def test_app_that_handles_ctrl_c_itself_exits_with_the_echo_on(self) -> None:
         probe, _ = self._hidden("hidden-handled")
@@ -920,6 +1060,17 @@ class PlainPipeTest(unittest.TestCase):
         self.assertIn("runtime = Go", out)
         self.assertIn("deploy  = true", out)
         self.assertIn("regions = [iad, sfo]", out)
+
+    def test_hidden_prompts_with_devnull_stdin_return_null(self) -> None:
+        for scenario in ("hidden-async", "hidden-sync"):
+            with self.subTest(scenario=scenario):
+                result = subprocess.run(
+                    ["dart", str(PROBES[""]), scenario],
+                    cwd=ROOT, stdin=subprocess.DEVNULL,
+                    capture_output=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(b"HIDDEN_ANSWER=[null]", result.stdout)
 
 
 class _Tmux:

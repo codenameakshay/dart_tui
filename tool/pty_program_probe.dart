@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 
 import 'package:dart_tui/cli.dart';
 import 'package:dart_tui/dart_tui.dart';
+import 'package:dart_tui/src/posix_terminal.dart';
+import 'package:ffi/ffi.dart';
 
 import '../example/cli_logger.dart' show createProject;
 
@@ -18,6 +21,63 @@ final class _FailingSink implements IOSink {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _ThrowingSecretSink implements IOSink {
+  @override
+  void write(Object? object) {
+    if ('$object'.contains('SECRET:')) throw StateError('broken stdout');
+  }
+
+  @override
+  void writeln([Object? object = '']) => write('$object\n');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _ExecSettleModel implements Model {
+  const _ExecSettleModel([this.round = 0]);
+  final int round;
+
+  Cmd _spawn() => execProcess(
+        '/bin/sh',
+        ['-c', r'printf "EXEC_SETTLE_CHILD\n"'],
+        onExit: (code) => _ExecDoneMsg(code),
+      );
+
+  @override
+  Cmd? init() => _spawn();
+
+  @override
+  (Model, Cmd?) update(Msg msg) {
+    if (msg is _ExecDoneMsg) {
+      return round < 2
+          ? (_ExecSettleModel(round + 1), _spawn())
+          : (this, () => quit());
+    }
+    return (this, null);
+  }
+
+  @override
+  View view() => View(content: 'EXEC_SETTLE_READY', altScreen: true);
+}
+
+final class _QuitSoonModel implements Model {
+  const _QuitSoonModel(this.delay);
+  final Duration delay;
+
+  @override
+  Cmd? init() => () async {
+        await Future<void>.delayed(delay);
+        return QuitMsg();
+      };
+
+  @override
+  (Model, Cmd?) update(Msg msg) => (this, null);
+
+  @override
+  View view() => newView('SETTLE_BYSTANDER');
 }
 
 /// Stdout that takes 250 ms to draw a prompt, so a test can type before the
@@ -303,6 +363,78 @@ Future<void> main(List<String> arguments) async {
   }
   if (scenario.startsWith('hidden-')) {
     final plain = [withPlainMode(), withEnvironment(const {})];
+    if (scenario == 'hidden-double-stop') {
+      final hidden = HiddenPosixInput.start();
+      if (hidden == null) throw StateError('expected HiddenPosixInput');
+      hidden.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final blocks = [
+        for (var i = 0; i < 2048; i++) calloc<Uint8>(1)..value = 0x42,
+      ];
+      try {
+        hidden.stop();
+        for (final block in blocks) {
+          if (block.value != 0x42) {
+            throw StateError(
+                'double stop clobbered allocation: ${block.value}');
+          }
+        }
+      } finally {
+        for (final block in blocks) {
+          calloc.free(block);
+        }
+      }
+      stdout.writeln('DOUBLE_STOP_OK');
+      return;
+    }
+    if (scenario == 'hidden-bare-throw') {
+      final hidden = HiddenPosixInput.start();
+      if (hidden == null) throw StateError('expected HiddenPosixInput');
+      stdout.writeln('BARE_HIDDEN_READY');
+      throw StateError('uncaught bare while hidden');
+    }
+    if (scenario == 'hidden-worker-async') {
+      final result = await Isolate.run(() async {
+        try {
+          await promptInput('SECRET:',
+              hidden: true,
+              options: [withPlainMode(), withEnvironment(const {})]);
+          return 'UNEXPECTED_OK';
+        } on StateError catch (error) {
+          return 'WORKER_ASYNC_REFUSED=${error.message}';
+        }
+      });
+      stdout.writeln(result);
+      return;
+    }
+    if (scenario == 'hidden-write-throws-async' ||
+        scenario == 'hidden-write-throws-sync') {
+      final options = [...plain, withOutput(_ThrowingSecretSink())];
+      try {
+        if (scenario == 'hidden-write-throws-sync') {
+          promptInputSync('SECRET:', hidden: true, options: options);
+        } else {
+          await promptInput('SECRET:', hidden: true, options: options);
+        }
+        throw StateError('expected broken stdout');
+      } on StateError catch (error) {
+        if (error.message != 'broken stdout') rethrow;
+        stdout.writeln('WRITE_THROW_CAUGHT');
+      }
+      return;
+    }
+    if (scenario == 'hidden-two-async' || scenario == 'hidden-two-sync') {
+      final first = scenario == 'hidden-two-sync'
+          ? promptInputSync('SECRET1:', hidden: true, options: plain)
+          : await promptInput('SECRET1:', hidden: true, options: plain);
+      stdout.writeln('P1_DONE=[$first]');
+      await stdout.flush();
+      final second = scenario == 'hidden-two-sync'
+          ? promptInputSync('SECRET2:', hidden: true, options: plain)
+          : await promptInput('SECRET2:', hidden: true, options: plain);
+      stdout.writeln('P2_DONE=[$second]');
+      return;
+    }
     if (scenario == 'hidden-throw') {
       Timer(const Duration(milliseconds: 500),
           () => throw StateError('uncaught while hidden'));
@@ -317,6 +449,49 @@ Future<void> main(List<String> arguments) async {
         ? promptInputSync('SECRET:', hidden: true, options: plain)
         : await promptInput('SECRET:', hidden: true, options: plain);
     stdout.writeln('HIDDEN_ANSWER=[$answer]');
+    return;
+  }
+  if (scenario == 'exec-settle-race') {
+    var done = false;
+    RandomAccessFile? held;
+    final churn = Timer.periodic(const Duration(milliseconds: 1), (_) {
+      final open = held;
+      if (open != null) {
+        held = null;
+        open.closeSync();
+        return;
+      }
+      if (!done) {
+        try {
+          held = File('/dev/null').openSync();
+        } on FileSystemException {
+          // Best-effort fd 0 contention.
+        }
+      }
+    });
+    final execProgram = Program(options: [withAltScreen(), withHideCursor()]);
+    try {
+      final execRun = execProgram.run(const _ExecSettleModel());
+      await Future.wait([
+        for (var i = 0; i < 6; i++)
+          () async {
+            final bystander = Program(options: [withoutRenderer()]);
+            await bystander.run(_QuitSoonModel(Duration(milliseconds: i * 10)));
+            if (!stdin.hasTerminal) {
+              throw StateError('stdin lost terminal after settle (round $i)');
+            }
+            if (stdin.echoMode != stdin.echoMode) {
+              throw StateError('echoMode changed unexpectedly');
+            }
+          }(),
+      ]);
+      await execRun;
+    } finally {
+      done = true;
+      churn.cancel();
+      held?.closeSync();
+    }
+    stdout.writeln('EXEC_SETTLE_RACE_OK');
     return;
   }
   if (scenario == 'plain-password-echo') {
@@ -456,8 +631,16 @@ final _scenarios = {
   'plain-password-echo',
   'hidden-async',
   'hidden-sync',
+  'hidden-double-stop',
+  'hidden-two-async',
+  'hidden-two-sync',
+  'hidden-worker-async',
+  'hidden-write-throws-async',
+  'hidden-write-throws-sync',
+  'hidden-bare-throw',
   'hidden-throw',
   'hidden-handled',
+  'exec-settle-race',
   'kill',
   'cancel',
   'resize',

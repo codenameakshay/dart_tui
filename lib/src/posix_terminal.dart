@@ -184,12 +184,30 @@ void _setFlags(ByteData termios, int word, int value) => Platform.isMacOS
 /// SIGQUIT and other signals, crashes of the VM, and an app that calls `exit`
 /// while the prompt waits (`exit` runs no exit handlers in newer SDKs).
 final class HiddenPosixInput {
-  HiddenPosixInput._(this._settings, this._interrupt, this._suspend) {
+  HiddenPosixInput._(
+    this._settings,
+    this._interrupt,
+    this._suspend,
+    this._generation,
+    int id,
+  ) {
     unawaited(Isolate.spawn(
       _guardHiddenInput,
-      (_stopped.address, _settings),
+      (
+        _stopped.address,
+        _guardHeader.address,
+        _activeSettings.address,
+        id,
+        _settings,
+      ),
       debugName: 'dart_tui hidden input',
-    ).then<void>((_) {}, onError: (Object _) {}));
+    ).then<void>((_) {}, onError: (Object _) {
+      if (_done) {
+        calloc.free(_stopped);
+      } else {
+        _spawnFailed = true;
+      }
+    }));
   }
 
   /// Turns echo off, or returns null off macOS/Linux or when stdin is not a
@@ -214,22 +232,34 @@ final class HiddenPosixInput {
       hidden[cc + (macOS ? 2 : 16)] = suspend; // VEOL2
     }
     _setFlags(data, 3, lflag);
+    final generation = ++_activeGeneration;
+    _activeSettings.asTypedList(_termiosBytes).setAll(0, settings);
+    _guardHeader[2] = 0;
+    _guardHeader[0] = 1;
     _atExit(_sttyCommand(settings,
         eol: cc + (macOS ? 1 : 11), eol2: cc + (macOS ? 2 : 16)));
     if (!restorePosixTerminalSettings(hidden)) {
-      _atExit('');
+      if (_activeGeneration == generation) {
+        _guardHeader[0] = 0;
+        _atExit('');
+      }
       return null;
     }
     return HiddenPosixInput._(
       settings,
       interrupt == unset ? -1 : interrupt,
       suspend == unset ? -1 : suspend,
+      generation,
+      ++_nextGuardId,
     );
   }
 
   final Uint8List _settings;
   final int _interrupt;
   final int _suspend;
+  final int _generation;
+  bool _done = false;
+  bool _spawnFailed = false;
 
   /// Set to 1 by [stop]. The guard frees it: a sync prompt gets no messages,
   /// so it cannot learn where to send one.
@@ -244,9 +274,18 @@ final class HiddenPosixInput {
 
   /// Restores the terminal.
   void stop() {
+    if (_done) return;
+    _done = true;
     restorePosixTerminalSettings(_settings);
-    _atExit('');
-    _stopped.value = 1;
+    if (_generation == _activeGeneration) {
+      _guardHeader[0] = 0;
+      _atExit('');
+    }
+    if (_spawnFailed) {
+      calloc.free(_stopped);
+    } else {
+      _stopped.value = 1;
+    }
   }
 
   /// Sends [signal] as the terminal would: to the whole foreground job, so a
@@ -270,6 +309,13 @@ final class HiddenPosixInput {
   }
 }
 
+// [0]: active hidden prompt (0/1), [1]: highest guard id with registered
+// watchers, [2]: signal number caught during handoff.
+final Pointer<Uint32> _guardHeader = calloc<Uint32>(3);
+final Pointer<Uint8> _activeSettings = calloc<Uint8>(_termiosBytes);
+int _activeGeneration = 0;
+int _nextGuardId = 0;
+
 /// The command [_atExit] runs, as a C string; empty for none.
 final Pointer<Uint8> _exitCommand = () {
   final command = calloc<Uint8>(_termiosBytes);
@@ -287,6 +333,7 @@ final Pointer<Uint8> _exitCommand = () {
 /// process starts one shell, which does nothing when [command] is empty.
 void _atExit(String command) {
   final units = command.codeUnits;
+  if (units.length >= _termiosBytes) return;
   _exitCommand.asTypedList(_termiosBytes)
     ..setAll(0, units)
     ..[units.length] = 0;
@@ -297,30 +344,80 @@ void _atExit(String command) {
 /// much between systems to write one.
 String _sttyCommand(Uint8List settings, {required int eol, required int eol2}) {
   final lflag = _flags(ByteData.sublistView(settings), 3);
-  String key(int index) => switch (settings[index]) {
-        final byte && > 0 && < 0x20 => "'^${String.fromCharCode(byte + 0x40)}'",
-        _ => 'undef',
-      };
-  return 'stty ${lflag & 0x8 == 0 ? '-' : ''}echo '
+  final unset = Platform.isMacOS ? 0xff : 0;
+  String key(int index) {
+    final byte = settings[index];
+    if (byte == unset) return 'undef';
+    if (byte < 0x20) return "'^${String.fromCharCode(byte + 0x40)}'";
+    if (byte == 0x7f) return "'^?'";
+    return 'undef';
+  }
+
+  final args = '${lflag & 0x8 == 0 ? '-' : ''}echo '
       '${lflag & _isig == 0 ? '-' : ''}isig '
-      'eol ${key(eol)} eol2 ${key(eol2)} </dev/tty 2>/dev/null';
+      'eol ${key(eol)} eol2 ${key(eol2)}';
+  return '(stty $args || stty $args </dev/tty) 2>/dev/null';
 }
 
 /// Helper-isolate entry point: restores the terminal when a signal ends the
 /// process.
-void _guardHiddenInput((int, Uint8List) message) {
-  final (address, settings) = message;
+void _guardHiddenInput((int, int, int, int, Uint8List) message) {
+  final (address, headerAddress, activeSettingsAddress, id, settings) = message;
   final stopped = Pointer<Uint8>.fromAddress(address);
-  final signals = <StreamSubscription<ProcessSignal>>[];
+  final header = Pointer<Uint32>.fromAddress(headerAddress);
+  final activeSettings = Pointer<Uint8>.fromAddress(activeSettingsAddress);
+  var ended = false;
+  var idleTicks = 0;
+  var handoffTicks = 0;
+  final signals = <ProcessSignal, StreamSubscription<ProcessSignal>>{};
   Timer? timer;
 
-  void end() {
-    if (stopped.value == 0) return;
+  void shutdown() {
+    if (ended) return;
+    ended = true;
     timer?.cancel();
-    for (final signal in signals) {
-      unawaited(signal.cancel());
+    final cancels = [for (final signal in signals.values) signal.cancel()];
+    if (cancels.isEmpty) {
+      calloc.free(stopped);
+    } else {
+      unawaited(Future.wait(cancels).whenComplete(() => calloc.free(stopped)));
     }
-    calloc.free(stopped);
+  }
+
+  void checkMissed() {
+    final missed = header[2];
+    if (missed == 0) return;
+    for (final signal in [...signals.keys]) {
+      if (signal.signalNumber == missed) {
+        final sub = signals.remove(signal)!;
+        unawaited(sub.cancel());
+        if (_hasDefaultAction(signal)) Process.killPid(pid, signal);
+        break;
+      }
+    }
+  }
+
+  void poll() {
+    if (ended) return;
+    checkMissed();
+    if (stopped.value == 0) return;
+    // Wait two full ticks after a newer guard registers, or after no prompt is
+    // active, so any signal already queued on this guard runs before cancel.
+    if (header[1] > id) {
+      if (++handoffTicks >= 2) shutdown();
+      return;
+    }
+    handoffTicks = 0;
+    if (header[0] == 0) {
+      if (++idleTicks >= 5) shutdown();
+    } else {
+      idleTicks = 0;
+    }
+  }
+
+  if (stopped.value != 0) {
+    shutdown();
+    return;
   }
 
   for (final signal in [
@@ -328,34 +425,48 @@ void _guardHiddenInput((int, Uint8List) message) {
     ProcessSignal.sigterm,
     ProcessSignal.sighup,
   ]) {
+    if (_signalDisposition(signal) == 1) continue;
     late final StreamSubscription<ProcessSignal> subscription;
     subscription = signal.watch().listen((_) {
-      if (stopped.value == 0) restorePosixTerminalSettings(settings);
+      if (!ended && stopped.value == 0) {
+        restorePosixTerminalSettings(settings);
+      } else if (header[0] != 0) {
+        restorePosixTerminalSettings(
+          Uint8List.fromList(activeSettings.asTypedList(_termiosBytes)),
+        );
+      }
+      signals.remove(signal);
       // Without this watcher the signal has its earlier effect again. Send it
       // once more, unless the app handles it (and got it too) or ignores it.
       // The echo stays on then, because such an app is most likely ending.
       unawaited(subscription.cancel());
+      header[2] = signal.signalNumber;
       if (_hasDefaultAction(signal)) Process.killPid(pid, signal);
     });
-    signals.add(subscription);
+    signals[signal] = subscription;
   }
-  timer = Timer.periodic(const Duration(milliseconds: 20), (_) => end());
+  if (header[1] < id) header[1] = id;
+  checkMissed();
+  timer = Timer.periodic(const Duration(milliseconds: 10), (_) => poll());
 }
 
-/// Whether [signal] (one with the same number on macOS and Linux) ends the
-/// process.
-bool _hasDefaultAction(ProcessSignal signal) {
+int? _signalDisposition(ProcessSignal signal) {
   final sigaction = DynamicLibrary.process()
       .lookupFunction<_SigActionC, _SigActionD>('sigaction');
-  // The handler is the first field of `struct sigaction`; SIG_DFL is 0.
+  // The handler is the first field of `struct sigaction`; SIG_DFL is 0, SIG_IGN is 1.
   final action = calloc<IntPtr>(64);
   try {
-    return sigaction(signal.signalNumber, nullptr, action) == 0 &&
-        action.value == 0;
+    return sigaction(signal.signalNumber, nullptr, action) == 0
+        ? action.value
+        : null;
   } finally {
     calloc.free(action);
   }
 }
+
+/// Whether [signal] (one with the same number on macOS and Linux) ends the
+/// process.
+bool _hasDefaultAction(ProcessSignal signal) => _signalDisposition(signal) == 0;
 
 void _setRawInput(bool raw) {
   if (!Platform.isMacOS && !Platform.isLinux) return;
