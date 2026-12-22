@@ -1,15 +1,13 @@
 import 'dart:math' as math;
 
 import '../cmd.dart';
+import '../layout.dart' show CellRect;
 import '../model.dart';
 import '../msg.dart';
 import '../program.dart';
 import '../view.dart';
 import 'canvas.dart';
 import 'style.dart';
-
-/// Where an overlay is on the screen, in cells. The top left cell is (0, 0).
-typedef OverlayRect = ({int x, int y, int width, int height});
 
 // ── Modal ────────────────────────────────────────────────────────────────────
 
@@ -147,10 +145,10 @@ final class ModalModel extends Model {
 
   /// The box, or null when it is closed, [fillScreen] is false, or no
   /// [WindowSizeMsg] came yet.
-  OverlayRect? get rect => _knownLayout?.rect;
+  CellRect? get rect => _knownLayout?.rect;
 
   /// The content inside the box. Null when [rect] is.
-  OverlayRect? get contentRect => _knownLayout?.contentRect;
+  CellRect? get contentRect => _knownLayout?.contentRect;
 
   _ModalLayout? get _knownLayout {
     final (content, size) = (_content, _size);
@@ -320,8 +318,8 @@ final class ModalModel extends Model {
       view,
       block,
       height,
-      (x: x, y: y, width: boxWidth, height: boxHeight),
-      (x: x + left, y: y + top, width: w, height: h),
+      CellRect(x, y, boxWidth, boxHeight),
+      CellRect(x + left, y + top, w, h),
     );
   }
 
@@ -421,13 +419,13 @@ final class _ModalLayout {
 
   /// The rows of the whole frame.
   final int height;
-  final OverlayRect rect;
-  final OverlayRect contentRect;
+  final CellRect rect;
+  final CellRect contentRect;
 }
 
 /// [msg] with its position counted from [rect]. Null when [rect] is unknown,
 /// or for a click or wheel event outside it.
-MouseMsg? _toLocal(MouseMsg msg, OverlayRect? rect) {
+MouseMsg? _toLocal(MouseMsg msg, CellRect? rect) {
   if (rect == null) return null;
   final from = msg.mouse;
   final mouse = Mouse(
@@ -436,7 +434,7 @@ MouseMsg? _toLocal(MouseMsg msg, OverlayRect? rect) {
     button: from.button,
     modifiers: from.modifiers,
   );
-  final inside = _contains(rect, from.x, from.y);
+  final inside = rect.contains(from.x, from.y);
   return switch (msg) {
     MouseClickMsg() => inside ? MouseClickMsg(mouse) : null,
     MouseWheelMsg() => inside ? MouseWheelMsg(mouse) : null,
@@ -445,9 +443,6 @@ MouseMsg? _toLocal(MouseMsg msg, OverlayRect? rect) {
     _ => null,
   };
 }
-
-bool _contains(OverlayRect r, int x, int y) =>
-    x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
 
 // ── Dialog ───────────────────────────────────────────────────────────────────
 
@@ -626,7 +621,7 @@ final class DialogModel<T extends Object> extends Model
           when !_picked && mouse.button == MouseButton.left:
         final hit = _layout()
             .buttons
-            .indexWhere((r) => r != null && _contains(r, mouse.x, mouse.y));
+            .indexWhere((r) => r != null && r.contains(mouse.x, mouse.y));
         return (hit < 0 ? this : _pick(hit), null);
       case KeyPressMsg() when !_picked:
         return (
@@ -649,7 +644,7 @@ final class DialogModel<T extends Object> extends Model
   View view() => newView(_layout().lines.join('\n'));
 
   /// The rows, and where each button is (null when it is cut off).
-  ({List<String> lines, List<OverlayRect?> buttons}) _layout() {
+  ({List<String> lines, List<CellRect?> buttons}) _layout() {
     final width = math.max(1, math.min(maxWidth, _size?.$1 ?? maxWidth));
     final count = buttons.length;
     final labels = [
@@ -693,9 +688,9 @@ final class DialogModel<T extends Object> extends Model
       if (blankAboveButtons > 0) '',
     ];
 
-    final rects = List<OverlayRect?>.filled(count, null);
+    final rects = List<CellRect?>.filled(count, null);
     String button(int i, int x) {
-      rects[i] = (x: x, y: lines.length, width: widths[i], height: 1);
+      rects[i] = CellRect(x, lines.length, widths[i], 1);
       return (i == focused ? styles.focusedButton : styles.button)
           .withInline(true)
           .withTabWidth(0)
@@ -935,7 +930,7 @@ final class ToastModel extends Model {
 
   /// Where the visible toasts are, oldest first. Empty when [fillScreen] is
   /// false or no [WindowSizeMsg] came yet.
-  List<OverlayRect> get rects {
+  List<CellRect> get rects {
     final size = _size;
     if (size == null || !fillScreen) return const [];
     return [
@@ -943,7 +938,7 @@ final class ToastModel extends Model {
     ];
   }
 
-  ({int height, List<(OverlayRect, String)> boxes}) _layout(
+  ({int height, List<(CellRect, String)> boxes}) _layout(
       int width, int minHeight, int maxHeight) {
     var blocks = [for (final toast in toasts) _block(toast, width)];
     var rows = blocks.fold(0, (sum, b) => sum + getHeight(b));
@@ -960,12 +955,12 @@ final class ToastModel extends Model {
     }
     final height = math.max(minHeight, rows);
     var y = ((height - rows) * alignVertical.fraction).round();
-    final boxes = <(OverlayRect, String)>[];
+    final boxes = <(CellRect, String)>[];
     for (final block in blocks) {
       final w = _blockWidth(block);
       final h = getHeight(block);
       final x = ((width - w) * align.fraction).round();
-      boxes.add(((x: x, y: y, width: w, height: h), block));
+      boxes.add((CellRect(x, y, w, h), block));
       y += h;
     }
     return (height: height, boxes: boxes);
