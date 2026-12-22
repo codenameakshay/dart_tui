@@ -1,6 +1,7 @@
 import 'package:characters/characters.dart';
 
 import '../cmd.dart';
+import '../fuzzy.dart';
 import '../model.dart';
 import '../msg.dart';
 import '../view.dart';
@@ -210,9 +211,10 @@ final class ListModel extends Model {
 
   List<ListItem> _computeFilteredItems() {
     if (filter.isEmpty) return items;
-    final q = filter.toLowerCase();
+    final q = filter.toLowerCase().codeUnits;
     return items
-        .where((item) => _fuzzyMatch(item._filterKey.toLowerCase(), q))
+        .where(
+            (item) => isSubsequence(item._filterKey.toLowerCase().codeUnits, q))
         .toList();
   }
 
@@ -502,22 +504,4 @@ final class ListModel extends Model {
     final ideal = cursor - height ~/ 2;
     return ideal.clamp(0, total - height);
   }
-}
-
-// ── Fuzzy matching ─────────────────────────────────────────────────────────────
-
-/// Returns `true` if all characters of [query] appear in [text] in order
-/// (case-insensitive subsequence match — the same algorithm used by most fuzzy
-/// finders).
-bool _fuzzyMatch(String text, String query) {
-  if (query.isEmpty) return true;
-  var ti = 0;
-  var qi = 0;
-  while (ti < text.length && qi < query.length) {
-    if (text[ti] == query[qi]) {
-      qi++;
-    }
-    ti++;
-  }
-  return qi == query.length;
 }

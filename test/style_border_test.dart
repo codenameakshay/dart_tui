@@ -1,3 +1,5 @@
+import 'dart:math';
+
 // Tests for border color, border title, and combined Style pipeline.
 import 'package:dart_tui/dart_tui.dart';
 import 'package:test/test.dart';
@@ -166,4 +168,351 @@ void main() {
       expect(out, contains('╭'));
     });
   });
+
+  group('border foreground per background and profile', () {
+    const adaptive = AdaptiveColor(
+      light: RgbColor(1, 1, 1),
+      dark: RgbColor(2, 2, 2),
+    );
+    const complete = CompleteColor(ansi256: 99, ansi: 5);
+    const base = Style(
+      border: Border.normal,
+      borderForeground: RgbColor(3, 3, 3),
+      profile: ColorProfile.trueColor,
+    );
+    setUp(() {
+      final dark = Style.hasDarkBackground;
+      addTearDown(() => Style.hasDarkBackground = dark);
+    });
+    String open(Style style) => style.render('x').split('+').first;
+
+    test('adaptive follows the background', () {
+      final style = base.withAdaptiveBorderForeground(adaptive);
+      Style.hasDarkBackground = true;
+      expect(open(style), '\x1b[38;2;2;2;2m');
+      Style.hasDarkBackground = false;
+      expect(open(style), '\x1b[38;2;1;1;1m');
+      expect(open(const Style().inherit(style).withBorder(Border.normal)),
+          '\x1b[38;2;1;1;1m');
+      expect(open(style.withHeight(null)), '\x1b[38;2;1;1;1m');
+    });
+
+    test('complete follows the profile and falls back for a missing one', () {
+      final style = base.withBorderForegroundComplete(complete);
+      expect(open(style), '\x1b[38;2;3;3;3m');
+      expect(open(style.withProfile(ColorProfile.ansi256)), '\x1b[38;5;99m');
+      expect(open(style.withProfile(ColorProfile.ansi)), '\x1b[35m');
+      expect(open(style.withProfile(ColorProfile.noColor)), '');
+      expect(open(style.withHeight(null).withProfile(ColorProfile.ansi)),
+          '\x1b[35m');
+      expect(
+          open(const Style(border: Border.normal)
+              .inherit(style)
+              .withProfile(ColorProfile.ansi)),
+          '\x1b[35m');
+    });
+  });
+
+  group('a coloured border around styled text', () {
+    const red = RgbColor(255, 0, 0);
+    const blue = RgbColor(0, 0, 255);
+    const green = RgbColor(0, 255, 0);
+    const text = 'bold 38;2;255;0;0 48;2;0;0;255';
+    const edge = 'bold 38;2;0;255;0 48;2;0;0;255';
+    const base = Style(
+      isBold: true,
+      foregroundRgb: red,
+      backgroundRgb: blue,
+      border: Border.normal,
+      borderForeground: green,
+      profile: ColorProfile.trueColor,
+    );
+
+    /// What each run of cells on [line] looks like.
+    List<(String, String)> runs(String line) {
+      final runs = <(String, String)>[];
+      for (final (char, look) in _looks(line)) {
+        if (runs.isNotEmpty && runs.last.$2 == look) {
+          runs.last = ('${runs.last.$1}$char', look);
+        } else {
+          runs.add((char, look));
+        }
+      }
+      return runs;
+    }
+
+    test('keeps the style of the text on every line', () {
+      final lines = base.render('hi yo\nx').split('\n');
+      expect(runs(lines[0]), [('+-----+', edge)]);
+      expect(runs(lines[1]), [('|', edge), ('hi yo', text), ('|', edge)]);
+      expect(runs(lines[2]), [('|', edge), ('x    ', text), ('|', edge)]);
+      expect(runs(lines[3]), [('+-----+', edge)]);
+    });
+
+    test('keeps it with only a border background', () {
+      const style = Style(
+        isBold: true,
+        border: Border.normal,
+        borderBackground: green,
+        profile: ColorProfile.trueColor,
+      );
+      const side = 'bold 48;2;0;255;0';
+      expect(runs(style.render('hi').split('\n')[1]),
+          [('|', side), ('hi', 'bold'), ('|', side)]);
+    });
+
+    test('keeps it without a left border', () {
+      final style = base.withBorderSides(showLeft: false);
+      expect(
+          runs(style.render('hi').split('\n')[1]), [('hi', text), ('|', edge)]);
+    });
+
+    test('keeps the edge after a styled title', () {
+      final style = base.withWidth(5);
+      expect(runs(style.withBorderTitle('T').render('hi').split('\n').first),
+          [('+T----+', edge)]);
+      final styled = style.withBorderTitle('\x1b[4mT\x1b[0m').render('hi');
+      final top = runs(styled.split('\n').first);
+      expect(top.first, ('+', edge));
+      expect(top.last, ('----+', edge));
+      final long = style.withBorderTitle('\x1b[4mTITLES\x1b[0m').render('hi');
+      expect(runs(long.split('\n').first).last, ('+', edge));
+    });
+
+    test('has the same border on both sides after an inner reset', () {
+      final line = base.render('a \x1b[4mb\x1b[0m').split('\n')[1];
+      expect(runs(line).first, ('|', edge));
+      expect(runs(line).last, ('|', edge));
+      expect(runs(line)[1], ('a ', text));
+    });
+
+    test('looks the same next to a margin background', () {
+      const margin = '48;2;9;9;9';
+      for (final style in [
+        base,
+        const Style(
+          isBold: true,
+          foregroundRgb: red,
+          backgroundRgb: blue,
+          border: Border.normal,
+          profile: ColorProfile.trueColor,
+        ),
+        base.withBorderSides(showLeft: false),
+        base.withBorderSides(showRight: false),
+        base.withBorder(Border.none),
+      ]) {
+        final plain = style.render('hi').split('\n');
+        final lines = style
+            .withMargin(const EdgeInsets.symmetric(horizontal: 1))
+            .withMarginBackground(const RgbColor(9, 9, 9))
+            .render('hi')
+            .split('\n');
+        for (final (y, line) in lines.indexed) {
+          final cells = _looks(line);
+          expect(cells.sublist(1, cells.length - 1), _looks(plain[y]));
+          expect(cells.first.$2, endsWith(margin));
+          expect(cells.last, (' ', margin));
+        }
+      }
+    });
+
+    test('keeps an underline off the margin background on its right', () {
+      final line = const Style(
+        isUnderline: true,
+        margin: EdgeInsets.symmetric(horizontal: 1),
+        marginBackground: RgbColor(9, 9, 9),
+        profile: ColorProfile.trueColor,
+      ).render('hi');
+      expect(runs(line).sublist(1), [('hi', 'underline'), (' ', '48;2;9;9;9')]);
+    });
+
+    test('paints the right margin like the left one', () {
+      final lines = base
+          .withMargin(const EdgeInsets.symmetric(horizontal: 1))
+          .render('hi')
+          .split('\n');
+      expect(runs(lines[0]), [(' ', text), ('+--+', edge), (' ', text)]);
+      expect(runs(lines[1]).first, (' ', text));
+      expect(runs(lines[1]).last, (' ', text));
+    });
+
+    test('keeps it on wrapped lines and around spaces without a line', () {
+      final wrapped = base.withWidth(3).withWordWrap(true).render('one two');
+      for (final line in wrapped.split('\n').sublist(1, 3)) {
+        expect(runs(line)[1].$2, text);
+      }
+      final lined = base.underline().withUnderlineSpaces(false).render('hi yo');
+      expect(runs(lined.split('\n')[1]).sublist(1, 4),
+          [('hi', '$text underline'), (' ', text), ('yo', '$text underline')]);
+    });
+
+    test('keeps the underline colour, and one link per line', () {
+      const line = RgbColor(1, 2, 3);
+      final out = base
+          .underline()
+          .withUnderlineColor(line)
+          .withHyperlink('u')
+          .render('hi yo')
+          .split('\n')[1];
+      expect(out.split('hi').first, endsWith('m'));
+      final before = out.split('hi').first.split('\x1b[0m').last;
+      expect(before, contains('\x1b[58;2;1;2;3m'));
+      expect(']8;;u'.allMatches(out), hasLength(1));
+      expect(out.indexOf(']8;;\x1b'), greaterThan(out.indexOf('yo')));
+    });
+
+    test('looks inside like the same style without a border colour', () {
+      final random = Random(11);
+      T pick<T>(List<T> list) => list[random.nextInt(list.length)];
+      // Bold and the text colour do not show on a blank.
+      List<(String, String)> visible(String line) => [
+            for (final (char, look) in _looks(line))
+              (
+                char,
+                char != ' '
+                    ? look
+                    : look
+                        .split(' ')
+                        .where((p) => p.startsWith('48') || p == 'underline')
+                        .join(' '),
+              ),
+          ];
+      const parts = [
+        'ab', ' ', 'c d', '界', '\n', '\x1b[38;5;1m', '\x1b[1mx\x1b[0m', //
+        '\x1b[48;5;2m', '\x1b[4m',
+      ];
+      for (var i = 0; i < 1500; i++) {
+        final content = [
+          for (var n = random.nextInt(7); n >= 0; n--) pick(parts),
+        ].join();
+        final margin = random.nextInt(3);
+        final plain = Style(
+          isBold: pick([null, true]),
+          foregroundRgb: pick([null, red]),
+          backgroundRgb: pick([null, blue]),
+          isUnderline: pick([null, true]),
+          underlineSpaces: random.nextBool(),
+          border: Border.normal,
+          margin: EdgeInsets.all(margin),
+          width: pick([null, 1, 3, 8]),
+          wordWrap: random.nextBool(),
+          align: pick(Align.values),
+          borderTitle: pick(['', 'T']),
+          profile: ColorProfile.trueColor,
+        );
+        final coloured = plain.withBorderForeground(green);
+        final before = plain.render(content).split('\n');
+        final after = coloured.render(content).split('\n');
+        expect(after, hasLength(before.length));
+        for (var y = margin + 1; y < after.length - margin - 1; y++) {
+          final a = visible(before[y]), b = visible(after[y]);
+          final left = margin, right = b.length - margin - 1;
+          expect(b[left].$2, b[right].$2, reason: 'borders of case $i');
+          expect(b.sublist(left + 1, right), a.sublist(left + 1, right),
+              reason: 'case $i, row $y: ${after[y]}');
+        }
+      }
+    });
+
+    test('has the same border on both sides after a reset in the text', () {
+      const bold = Style(
+        isBold: true,
+        backgroundRgb: blue,
+        border: Border.normal,
+        width: 4,
+        profile: ColorProfile.trueColor,
+      );
+      for (final (style, content) in [
+        (bold, '\x1b[4mab'),
+        (bold, '\x1b[4mab\x1b[0m'),
+        (bold, '\x1b[4mab\x1b[m'),
+        (bold, '\x1b[4mab\x1b[24m'),
+        (bold, '\x1b[4mabcdef'),
+        (bold, '\x1b[4mabcdef\x1b[0m'),
+        (bold.withWordWrap(true), '\x1b[4mabc def\x1b[0m'),
+        (bold.withWordWrap(true), '\x1b[4mabcdef\x1b[0m'),
+      ]) {
+        for (final line in style.render(content).split('\n')) {
+          final cells = _looks(line);
+          expect(cells.first.$2, 'bold 48;2;0;0;255');
+          expect(cells.last.$2, cells.first.$2, reason: line);
+        }
+      }
+    });
+
+    test('has the same corners on both sides of a title with a reset', () {
+      const style = Style(
+        isBold: true,
+        backgroundRgb: blue,
+        border: Border.normal,
+        profile: ColorProfile.trueColor,
+      );
+      for (final title in ['\x1b[4mT\x1b[0m', '\x1b[4mlong title\x1b[0m']) {
+        for (final box in [style, style.withBorderForeground(green)]) {
+          final top =
+              _looks(box.withBorderTitle(title).render('abcd').split('\n')[0]);
+          expect(top.last, ('+', top.first.$2));
+          expect(top.first.$2, startsWith('bold'));
+        }
+      }
+      // A link in the title ends no style.
+      const link = '\x1b]8;;u\x1b\\T\x1b]8;;\x1b\\';
+      expect(style.withBorderTitle(link).render('ab').split('\n')[0],
+          '\x1b[1m\x1b[48;2;0;0;255m+$link-+\x1b[0m');
+    });
+
+    test('adds nothing where the right border was right', () {
+      const style = Style(isBold: true, border: Border.normal);
+      const link = '\x1b]8;;u\x1b\\ab\x1b]8;;\x1b\\';
+      expect(style.render('ab').split('\n')[1], '\x1b[1m|ab|\x1b[0m');
+      expect(style.render(link).split('\n')[1], '\x1b[1m|$link|\x1b[0m');
+      expect(style.render('\x1b[4mab').split('\n')[1],
+          '\x1b[1m|\x1b[4mab\x1b[0m\x1b[1m|\x1b[0m');
+      expect(
+        const Style(border: Border.normal).render('\x1b[4mab\x1b[0m'),
+        '+--+\n|\x1b[4mab\x1b[0m|\n+--+',
+      );
+    });
+
+    test('writes the same bytes as before without text styling', () {
+      const plain = Style(
+        border: Border.normal,
+        borderForeground: green,
+        profile: ColorProfile.trueColor,
+      );
+      const open = '\x1b[38;2;0;255;0m';
+      expect(
+        plain.render('hi'),
+        '$open+--+\x1b[0m\n$open|\x1b[0mhi$open|\x1b[0m\n$open+--+\x1b[0m',
+      );
+    });
+  });
+}
+
+/// Every character of [line] with its bold, colours and underline.
+List<(String, String)> _looks(String line) {
+  var bold = '', fg = '', bg = '', under = '';
+  final cells = <(String, String)>[];
+  final pattern = RegExp('\x1b\\[([0-9;:]*)m|\x1b\\][^\x1b]*\x1b\\\\|(.)');
+  for (final match in pattern.allMatches(line)) {
+    if (match[2] case final char?) {
+      final look = [bold, fg, bg, under].where((part) => part != '');
+      cells.add((char, look.join(' ')));
+    }
+    switch (match[1]) {
+      case '0' || '':
+        bold = fg = bg = under = '';
+      case '1':
+        bold = 'bold';
+      case '4':
+        under = 'underline';
+      case '24':
+        under = '';
+      case final code? when code.startsWith('38'):
+        fg = code;
+      case final code? when code.startsWith('48'):
+        bg = code;
+    }
+  }
+  return cells;
 }

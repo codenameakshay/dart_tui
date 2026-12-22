@@ -54,7 +54,7 @@ void main() {
 
     test('ansi256 profile downgrades RGB to nearest 256-color index', () {
       final out = const Style(
-        foregroundRgb: RgbColor(0, 0, 0), // black → index 0 or 16
+        foregroundRgb: RgbColor(0, 0, 0), // black → index 16
         profile: ColorProfile.ansi256,
       ).render('x');
       expect(out, matches(RegExp(r'\x1b\[38;5;\d+m')));
@@ -62,10 +62,10 @@ void main() {
 
     test('ansi profile downgrades RGB to nearest ansi16', () {
       final out = const Style(
-        foregroundRgb: RgbColor(255, 0, 0), // red → ansi red
+        foregroundRgb: RgbColor(255, 0, 0), // red → ansi bright red
         profile: ColorProfile.ansi,
       ).render('x');
-      expect(out, matches(RegExp(r'\x1b\[3[0-7]m')));
+      expect(out, contains('\x1b[91m'));
     });
 
     test('noColor profile strips all color codes', () {

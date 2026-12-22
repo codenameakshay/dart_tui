@@ -4,6 +4,7 @@ library;
 export 'bubbles/bar_chart.dart';
 export 'bubbles/canvas.dart';
 export 'bubbles/chart.dart' show ChartGlyphs, ChartStyles, ChartValueFormat;
+export 'bubbles/command_palette.dart';
 export 'bubbles/cursor.dart';
 export 'bubbles/multi_select.dart';
 export 'bubbles/file_picker.dart';
@@ -27,3 +28,8 @@ export 'bubbles/themes.dart';
 export 'bubbles/timer.dart';
 export 'bubbles/tree.dart';
 export 'bubbles/viewport.dart';
+
+export 'bubbles/mouse_zones.dart';
+export 'bubbles/scrollbar.dart';
+export 'bubbles/split_pane.dart';
+export 'bubbles/status_bar.dart';

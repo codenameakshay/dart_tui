@@ -37,7 +37,9 @@ For versions, platforms and releases, see [MAINTENANCE.md](MAINTENANCE.md).
 
 - **Model–Update–View** — same architecture as Elm and Bubble Tea; pure, testable state
 - **Async commands** (`Cmd`) for timers, HTTP, subprocesses, and any async work
-- **20 ready-made components** — spinners, progress bars, text inputs, tables, trees, multi-select, list with fuzzy filter, tabbed views, charts, in-line cursor, and more — plus huh-style forms
+- **27 ready-made components** — spinners, progress bars, text inputs, tables, trees, multi-select, list with fuzzy filter, tabbed views, charts, in-line cursor, and more — plus huh-style forms
+- **Overlays** — modals that hold any model, dialogs with buttons, stacked toasts, and a command palette, drawn over your app
+- **App chrome** — split panes, a scrollbar, a status bar and clickable zones
 - **Rows and columns** — `Layout` splits the screen into fixed, percent and fill sizes, and tells you which part was clicked
 - **Hot reload and an inspector** — `dart_tui dev` keeps the app's state when you save; `dart_tui devtools` shows its messages, commands and frames
 - **One-shot helpers** — `promptSelect` / `promptConfirm` / `promptInput`, plus gum-style `filter`, `spin`, and `pager`
@@ -61,7 +63,7 @@ For versions, platforms and releases, see [MAINTENANCE.md](MAINTENANCE.md).
 ```yaml
 # pubspec.yaml
 dependencies:
-  dart_tui: ^3.4.0
+  dart_tui: ^3.5.0
 ```
 
 ```bash
@@ -543,6 +545,92 @@ Each has `plainText()` for logs and screen readers. Pass `glyphs: ChartGlyphs.as
 
 ![dashboard](https://dart-tui.vercel.app/gifs/dashboard.gif)
 
+### Modals, dialogs and toasts
+
+`ModalModel` shows any model in a box over your app. While it is open, keys, pastes and mouse events go to its content. `Esc` closes it, and `ctrl+c` still reaches the app, as do ticks, resizes and command results. The answer comes back as a message.
+
+```dart
+@override
+(Model, Cmd?) update(Msg msg) {
+  final (next, cmd) = modal.update(msg);
+  if (modal.captures(msg)) return (copyWith(modal: next), cmd);
+  switch (msg) {
+    case KeyPressMsg(key: 'd'):
+      final (opened, openCmd) =
+          next.open(DialogModel.confirm('Delete it?'), id: 'delete');
+      return (copyWith(modal: opened), batch([cmd, openCmd]));
+    case ModalClosedMsg(id: 'delete', value: true):
+      return (copyWith(modal: next, items: const []), cmd);
+  }
+  return (copyWith(modal: next), cmd);
+}
+
+@override
+View view() => modal.over(newView(body));
+```
+
+`toasts.show('Saved', level: ToastLevel.success)` adds a message that goes away on its own: run the command it returns, forward every message to `toasts.update(msg)`, and draw `toasts.over(...)` last. `DialogModel.run()` asks outside a full-screen app, also in plain mode. See the [guide](https://dart-tui.vercel.app/blocks/overlays).
+
+![overlays](https://dart-tui.vercel.app/gifs/overlays.gif)
+
+### Command palette
+
+`CommandPaletteModel` finds any command of your app with a few letters, in a modal over it. The app opens it, with `ctrl+k` (`CommandPaletteModel.openKey`) or a key of its own.
+
+```dart
+case KeyPressMsg() when CommandPaletteModel.openKey.matches(msg):
+  final (opened, openCmd) = next.open(
+    CommandPaletteModel<Action>(commands: [
+      PaletteCommand.forBinding(keys.save, value: Action.save),
+      const PaletteCommand('Quit', keywords: ['exit'], cmd: quit),
+    ]),
+    id: 'palette',
+  );
+  return (copyWith(modal: opened), batch([cmd, openCmd]));
+case ModalClosedMsg(id: 'palette', value: PaletteCommand<Action>(value: final action?)):
+  return copyWith(modal: next).perform(action);
+```
+
+![command_palette](https://dart-tui.vercel.app/gifs/command_palette.gif)
+
+### Split panes, scrollbar, status bar
+
+Four parts for the frame of a full-screen app. They build on [`Layout`](#layout).
+
+```dart
+Layout get layout => Layout.column([
+      split.layout(
+        Layout(files),
+        Layout.row([
+          Layout(id: 'text', (w, h) => text.view().content),
+          Layout(
+            id: 'bar',
+            size: const LayoutSize.fixed(1),
+            (w, h) => scrollbar.follow(text).render(h),
+          ),
+        ]),
+      ),
+      Layout(
+        size: const LayoutSize.fixed(1),
+        (w, h) => StatusBarModel(
+          left: markZone('menu', '[ Menu ]'),
+          right: '12:4',
+          hints: HelpModel.fromKeyMap(keys).entries,
+        ).render(w),
+      ),
+    ]);
+
+MouseZones get screen => MouseZones(layout.render(width, height));
+
+@override
+View view() => screen.view(); // the frame without the marks
+// In update: screen.at(mouse.x, mouse.y) == 'menu'
+```
+
+`SplitPaneModel` moves its divider with Shift+arrows or the mouse, `ScrollbarModel` can be dragged, and `StatusBarModel` decides what gives way when space is short. Mouse clicks and drags need `withMouseCellMotion()` (or `withMouseAllMotion()`) and `withAltScreen()`. See `example/app_chrome.dart` for the whole app and the [guide](https://dart-tui.vercel.app/blocks/app-chrome).
+
+![app_chrome](https://dart-tui.vercel.app/gifs/app_chrome.gif)
+
 ### Tree
 
 Hierarchical expandable list with Unicode box-drawing connectors. Navigate with `↑↓ / jk`, toggle with `Enter / Space`, expand/collapse with `→l / ←h`.
@@ -608,7 +696,7 @@ Scrollable content pane with soft-wrap; useful for long text, logs, or file cont
 ViewportModel(content: longText, height: 20, softWrap: true)
 ```
 
-`resize(width, height)` keeps the content and the text at the top.
+`resize(width, height)` keeps the content and the text at the top. `wordWrap: true` breaks long lines at spaces instead of at any character.
 
 ![pager](https://dart-tui.vercel.app/gifs/pager.gif)
 
@@ -868,7 +956,7 @@ dart pub global activate --source path apps/pubgrade
 pubgrade    # in the folder with your pubspec.yaml
 ```
 
-There are also 67 single-file examples and two small apps:
+There are also 70 single-file examples and two small apps:
 
 | Example | What it shows |
 |---------|---------------|
@@ -887,6 +975,9 @@ There are also 67 single-file examples and two small apps:
 | `tree.dart` | Expandable language/framework tree |
 | `cursor_model.dart` | **CursorModel** — blinking block/underline/bar cursor |
 | `layout.dart` | **Layout** — rows and columns that reflow, with click to focus |
+| `overlays.dart` | **Overlays** — a dialog, a form in a modal, and toasts |
+| `command_palette.dart` | **Command palette** — a made-up git client with every action in it |
+| `app_chrome.dart` | **App chrome** — split panes, scrollbar, status bar, clickable zones |
 | `dashboard.dart` | **Charts** — sparklines, a line chart and bar charts, live |
 | `spinner.dart` | Animated spinner |
 | `spinners.dart` | All built-in spinner styles |

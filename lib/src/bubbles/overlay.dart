@@ -76,7 +76,10 @@ final class ModalClosedMsg extends Msg {
 ///
 /// **Closing.** The modal closes on Esc (unless `closeOnEsc` is false), when
 /// its content is an [OutcomeModel] with an outcome (a [DialogModel], a
-/// `Form`), or on [close]. The first two send a [ModalClosedMsg].
+/// `Form`), or on [close]. The first two send a [ModalClosedMsg]. When the
+/// content returns a command with its outcome, the command runs after that
+/// message is sent, so the app gets the [ModalClosedMsg] before any message of
+/// the command, also when the command is [quit].
 ///
 /// **Messages.** Keys, pastes and mouse events go only to the content; all
 /// others reach both it and the app. The content works in its own
@@ -247,7 +250,7 @@ final class ModalModel extends Model {
   (ModalModel, Cmd?) _finish(Msg by, Object? id, Object? value, Cmd? cmd) => (
         ModalModel._(this, null, _size,
             by is KeyPressMsg || by is MouseClickMsg ? by : null),
-        batch([cmd, () => ModalClosedMsg(id: id, value: value)]),
+        sequence([() => ModalClosedMsg(id: id, value: value), cmd]),
       );
 
   (ModalModel, Cmd?) _forward(Msg msg) {
