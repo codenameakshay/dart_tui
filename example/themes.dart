@@ -123,7 +123,9 @@ final class ThemesDemo extends Model {
         size: size,
         (w, h) => theme
             .pane(focused: pane == focus)
-            .withBorderTitle(' $title ')
+            // The border colour of some themes is too weak for text.
+            .withBorderTitle(
+                pane == focus ? ' $title ' : theme.muted.render(' $title '))
             .withWidth(max(0, w - 2))
             .withHeight(max(0, h - 2))
             .render(body(max(0, w - 2), max(0, h - 2)).content),

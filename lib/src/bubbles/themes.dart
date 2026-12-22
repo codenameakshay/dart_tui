@@ -493,6 +493,9 @@ final class Theme {
   /// used. The focused pane also has a different border shape: [Border.thick]
   /// when both use one shape, or [Border.double] when both are already thick.
   ///
+  /// A title has the colour of the border. Where that is too weak for text,
+  /// style the title itself: `pane().withBorderTitle(muted.render(' Log '))`.
+  ///
   /// Call it in `view`: with [auto] the colour is the one for the background
   /// at the time of the call.
   Style pane({bool focused = false}) {

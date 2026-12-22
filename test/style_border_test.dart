@@ -487,6 +487,98 @@ void main() {
       );
     });
   });
+
+  group('a border title with styles of its own', () {
+    const border = RgbColor(0, 0, 255);
+    const blue = '\x1b[38;2;0;0;255m';
+    const red = Style(foregroundRgb: RgbColor(255, 0, 0));
+    late ColorProfile saved;
+    setUp(() {
+      saved = Style.defaultProfile;
+      Style.defaultProfile = ColorProfile.trueColor;
+    });
+    tearDown(() => Style.defaultProfile = saved);
+
+    final titles = {
+      'a reset at its end': red.render(' Log '),
+      'a reset in its middle': ' ${red.render('Lo')}g ',
+      'a hyperlink': red.withHyperlink('https://example.com').render(' Log '),
+    };
+    const boxes = {
+      'no text style': Style(border: Border.rounded, borderForeground: border),
+      'a text style': Style(
+          border: Border.rounded,
+          borderForeground: border,
+          foregroundRgb: RgbColor(0, 255, 0),
+          isBold: true),
+    };
+
+    titles.forEach((titleName, title) => boxes.forEach((boxName, box) {
+          test('$titleName, $boxName: the border keeps its colour', () {
+            for (final align in Align.values) {
+              final edge = box
+                  .withBorderTitle(title, alignment: align)
+                  .withWidth(14)
+                  .render('x')
+                  .split('\n')
+                  .first;
+              expect(stripAnsi(edge), hasLength(16));
+              // The text style of the box lies under its border too.
+              final corner = _looks(edge).first;
+              expect(corner.$1, '╭');
+              var seen = 0;
+              for (final (char, look) in _looks(edge)) {
+                if (!'╭─╮'.contains(char)) continue;
+                expect(look, corner.$2, reason: '${align.name}: $char');
+                seen++;
+              }
+              expect(seen, 11);
+              expect(edge, contains(blue));
+              final letter = _looks(edge).firstWhere((c) => c.$1 == 'L');
+              expect(letter.$2, isNot(corner.$2), reason: align.name);
+            }
+          });
+        }));
+
+    test('a title that is cut keeps the colour of the corner', () {
+      final edge = boxes['no text style']!
+          .withBorderTitle(red.render(' much too long '))
+          .withWidth(6)
+          .render('x')
+          .split('\n')
+          .first;
+      expect(stripAnsi(edge), '╭ much ╮');
+      expect(_looks(edge).last, ('╮', _looks(edge).first.$2));
+    });
+
+    test('without a reset, the bytes stay as they were', () {
+      const link = '\x1b]8;;https://e.x\x1b\\ L \x1b]8;;\x1b\\';
+      const text = '\x1b[1m\x1b[38;2;0;255;0m';
+      String top(Style box, String title, Align align) => box
+          .withBorderTitle(title, alignment: align)
+          .withWidth(9)
+          .render('x')
+          .split('\n')
+          .first;
+      final [plain, styled] = boxes.values.toList();
+      for (final (box, title, align, bytes) in [
+        (plain, ' L ', Align.left, '$blue╭ L ──────╮\x1b[0m'),
+        (plain, ' L ', Align.center, '$blue╭─── L ───╮\x1b[0m'),
+        (plain, ' L ', Align.right, '$blue╭────── L ╮\x1b[0m'),
+        (plain, link, Align.left, '$blue╭$link──────╮\x1b[0m'),
+        (plain, '\x1b[1m L ', Align.left, '$blue╭\x1b[1m L ──────╮\x1b[0m'),
+        (const Style(border: Border.rounded), ' L ', Align.left, '╭ L ──────╮'),
+        (
+          styled,
+          ' L ',
+          Align.left,
+          '$text$blue╭ L ──────╮\x1b[0m$text\x1b[0m\x1b[0m'
+        ),
+      ]) {
+        expect(top(box, title, align), bytes, reason: '$title, ${align.name}');
+      }
+    });
+  });
 }
 
 /// Every character of [line] with its bold, colours and underline.

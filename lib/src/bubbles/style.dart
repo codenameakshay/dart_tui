@@ -876,6 +876,10 @@ final class Style {
 
   static final _sgrCode = RegExp('\x1b\\[[0-9;:]*m');
 
+  /// A code that ends all styles, alone or in front of others: `ESC[m`,
+  /// `ESC[0m`, `ESC[0;31m`.
+  static final _sgrResetCode = RegExp('\x1b\\[0*(?:;[0-9;:]*)?m');
+
   /// Whether the outer style is off at the end of [line]. Lines with codes are
   /// closed: either [outerOpen] follows the last one, or a reset ended all.
   static bool _endsOuterStyle(String line, String outerOpen) =>
@@ -890,9 +894,10 @@ final class Style {
     final title = _truncateVisible(borderTitle, innerWidth);
     // Without a border colour, a title that leaves its style open gives it to
     // the edge.
-    final isEnded = outerOpen.isNotEmpty &&
-        title.contains(_sgrCode) &&
-        (bOpen.isNotEmpty || balanceAnsiState(title) == title);
+    final isEnded = outerOpen.isEmpty
+        ? bOpen.isNotEmpty && title.contains(_sgrResetCode)
+        : title.contains(_sgrCode) &&
+            (bOpen.isNotEmpty || balanceAnsiState(title) == title);
     final reopen = isEnded ? '$outerOpen$bOpen' : '';
     final availableForDashes = innerWidth - _visibleWidth(borderTitle);
     if (availableForDashes <= 0) return '$title$reopen';

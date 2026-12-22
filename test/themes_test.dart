@@ -1720,6 +1720,23 @@ void main() {
       expect(t.isRunning, isTrue);
     });
 
+    test('the titles of panes without focus are muted, not the border',
+        () async {
+      final t = TuiTester(ThemesDemo(),
+          width: 100, height: 20, profile: ColorProfile.trueColor);
+      addTearDown(t.dispose);
+      while ((t.model! as ThemesDemo).theme != Theme.nord) {
+        await t.press('down');
+      }
+      final top = _cellsOf(t.styledScreen.split('\n').first);
+      final title = top.indexWhere((c) => c.char == 'v');
+      expect(top[title].foreground, Theme.nord.muted.foregroundRgb);
+      final after = top.skip(title).firstWhere((c) => c.char == '─');
+      expect(after.foreground, Theme.nord.border.foregroundRgb);
+      final focused = top.firstWhere((c) => c.char == 'T');
+      expect(focused.foreground, Theme.nord.focusBorder.foregroundRgb);
+    });
+
     test('fits every size, down to nothing', () async {
       final t = TuiTester(ThemesDemo(), width: 100, height: 20);
       addTearDown(t.dispose);
