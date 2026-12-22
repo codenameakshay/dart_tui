@@ -7,26 +7,13 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
-/// The probe, compiled once. Each process used to compile the package again,
-/// up to three per test and one inside the other, so a busy machine ran out of
-/// time before the probe had printed anything.
+import 'compiled_probe.dart';
+
 late final String _probe;
 
 void main() {
   setUpAll(() async {
-    final dir = Directory.systemTemp.createTempSync('dart_tui_stdin_probe');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    _probe = '${dir.path}/probe.dill';
-    final compiled = await Process.run(Platform.resolvedExecutable, [
-      'compile',
-      'kernel',
-      'tool/pty_stdin_isolate_probe.dart',
-      '-o',
-      _probe,
-    ]);
-    if (compiled.exitCode != 0) {
-      fail('could not compile the probe: ${compiled.stderr}');
-    }
+    _probe = await compileProbe('tool/pty_stdin_isolate_probe.dart');
   });
 
   test('only the main isolate reads default stdin', () async {
@@ -213,20 +200,8 @@ void main() {
 
   test('unstarted Program.wait returns immediately with delayed stdin helper',
       () async {
-    final dir = Directory.systemTemp.createTempSync('dart_tui_stuck_probe');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    final stuckProbe = '${dir.path}/probe.dill';
-    final compiled = await Process.run(Platform.resolvedExecutable, [
-      'compile',
-      'kernel',
-      '-Ddart_tui.test.stdin_delay_ms=5000',
-      'tool/pty_stdin_isolate_probe.dart',
-      '-o',
-      stuckProbe,
-    ]);
-    if (compiled.exitCode != 0) {
-      fail('could not compile delayed probe: ${compiled.stderr}');
-    }
+    final stuckProbe = await compileProbe('tool/pty_stdin_isolate_probe.dart',
+        defines: {'dart_tui.test.stdin_delay_ms': '5000'});
     final probe = await _ProbeProcess.startKernel(stuckProbe, 'wait-unstarted');
     addTearDown(probe.killIfRunning);
 
