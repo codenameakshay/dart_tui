@@ -395,6 +395,29 @@ void main() {
       }
     });
 
+    test('--no-color and --color do not ask a terminal for colour', () async {
+      for (final flag in ['--no-color', '--color']) {
+        final stdout = _TerminalStdout();
+        await io.IOOverrides.runZoned(() async {
+          final cmd = _ReadProfile();
+          final app = CliRunner<int>(
+            'tool',
+            'Test.',
+            // An input of its own, so plain mode does not ask stdout either.
+            logger: Logger(
+              stdin: const Stream.empty(),
+              stderr: err,
+              environment: {'TERM': 'xterm'},
+            ),
+            usageLineLength: 80,
+          )..addCommand(cmd);
+          cmd.action = () => app.logger.success('done');
+          await app.run([flag, 'profile']);
+        }, stdout: () => stdout);
+        expect(stdout.asked, 0, reason: flag);
+      }
+    });
+
     group('--color in a Windows console', () {
       const system = ('windows', '"Windows 10 Pro" 10.0 (Build 19045)');
 

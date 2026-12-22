@@ -184,18 +184,20 @@ final class Logger {
 
   /// Paints text for [sink], deciding plain mode and colour once.
   _Paint _painter(io.IOSink sink) {
-    if (_plain) return _noPaint;
-    final terminal = identical(sink, io.stdout)
-        ? stdoutIsTerminal()
-        : identical(sink, io.stderr) && io.stderr.hasTerminal;
-    final profile =
-        _profile ?? detectColorProfile(environment: _env, isTerminal: terminal);
-    // No colour means no escapes at all, not even bold, when the profile is
-    // forced or the output is not a terminal.
-    if (profile == ColorProfile.noColor && (_profile != null || !terminal)) {
-      return _noPaint;
+    // --no-color decides without asking the terminal.
+    if (_profile == ColorProfile.noColor || _plain) return _noPaint;
+    var profile = _profile;
+    if (profile == null) {
+      final terminal = identical(sink, io.stdout)
+          ? stdoutIsTerminal()
+          : identical(sink, io.stderr) && io.stderr.hasTerminal;
+      profile = detectColorProfile(environment: _env, isTerminal: terminal);
+      // No colour means no escapes at all, not even bold, when the output is
+      // not a terminal.
+      if (profile == ColorProfile.noColor && !terminal) return _noPaint;
     }
-    return (style, text) => style.copyWith(profile: profile).render(text);
+    final paint = profile;
+    return (style, text) => style.copyWith(profile: paint).render(text);
   }
 
   /// Writes [text] to [sink]. The live region is cleared first and drawn
