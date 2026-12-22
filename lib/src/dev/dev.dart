@@ -12,6 +12,8 @@ import 'package:path/path.dart' as p;
 import '../cli.dart';
 import '../posix_terminal.dart'
     show posixTerminalSettings, restorePosixTerminalSettings;
+import '../windows_terminal.dart'
+    show restoreWindowsConsoleModes, windowsConsoleModes;
 import 'service_file.dart';
 import 'vm_service_client.dart';
 
@@ -128,7 +130,9 @@ String firstErrorLine(String message) {
 }
 
 /// The exit code a shell would report for a child's [code] (`-N` = signal N).
-int shellExitCode(int code) => code < 0 ? 128 - code : code;
+/// On Windows a negative code is an NTSTATUS, not a signal: it stays as it is.
+int shellExitCode(int code) =>
+    code < 0 && !Platform.isWindows ? 128 - code : code;
 
 /// Turns off what a dart_tui app may leave on when it dies without
 /// restoring the terminal: a hidden cursor, mouse and focus reports,
@@ -204,6 +208,7 @@ final class DevSession {
       }
     }
     final terminal = posixTerminalSettings();
+    final console = windowsConsoleModes();
     try {
       _watchSources();
       String? banner;
@@ -213,8 +218,10 @@ final class DevSession {
         if (banner != null) unawaited(_showBanner(banner, _generation));
         final code = await child.exitCode;
         // An app that calls exit() itself, or is killed, skips its own
-        // restore. Put the terminal back only if it changed.
-        if (terminal != null && restorePosixTerminalSettings(terminal)) {
+        // restore. Windows has no SIGTERM, so a restart always kills it. Put
+        // the terminal back only if it changed.
+        if ((terminal != null && restorePosixTerminalSettings(terminal)) ||
+            (console != null && restoreWindowsConsoleModes(console))) {
           stdout.write(terminalResetSequence);
         }
         final reason = _restartReason;
