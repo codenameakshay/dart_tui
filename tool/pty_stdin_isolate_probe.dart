@@ -47,12 +47,6 @@ Future<void> main(List<String> arguments) async {
     await _runUnrecognizedSeq();
     return;
   }
-  if (scenario == 'invalid-utf8-esc' ||
-      scenario == 'invalid-utf8-ascii' ||
-      scenario == 'invalid-utf8-lead') {
-    await _runInvalidUtf8Split();
-    return;
-  }
   if (scenario == 'kill-restart') {
     await _runKillRestart();
     return;
@@ -63,10 +57,6 @@ Future<void> main(List<String> arguments) async {
   }
   if (scenario == 'wait-unstarted') {
     await _runWaitUnstarted();
-    return;
-  }
-  if (scenario == 'concurrent-late-join') {
-    await _runConcurrentLateJoin();
     return;
   }
   if (scenario == 'eof-empty-plain') {
@@ -292,19 +282,6 @@ Future<void> _runUnrecognizedSeq() async {
   stdout.writeln('UNREC_DONE');
 }
 
-Future<void> _runInvalidUtf8Split() async {
-  await Program(options: [withoutRenderer()]).run(_QuitOnUnknown(
-    () => stdout.writeln('UTF8_READY'),
-  ));
-  final keys = <String>[];
-  await Program(options: [withoutRenderer()]).run(_CollectKeysModel(
-    1,
-    keys,
-  ));
-  stdout.writeln('UTF8_NEXT:${keys.join(',')}');
-  stdout.writeln('UTF8_DONE');
-}
-
 Future<void> _runKillRestart() async {
   final program = Program(options: [withoutRenderer()]);
   final keys = <String>[];
@@ -367,28 +344,6 @@ Future<void> _runWaitUnstarted() async {
   program.kill();
   await run;
   stdout.writeln('UNSTARTED_DONE');
-}
-
-Future<void> _runConcurrentLateJoin() async {
-  final bKeys = <String>[];
-  Future<Model>? bRun;
-  final programA = Program(options: [
-    withoutRenderer(),
-    withFilter((_, msg) {
-      if (msg is KeyMsg && msg.key == 'q' && bRun == null) {
-        bRun = Program(options: [withoutRenderer()])
-            .run(_CollectKeysModel(3, bKeys));
-        return QuitMsg();
-      }
-      return msg;
-    }),
-  ]);
-  await programA.run(_ReadyOnlyModel(
-    () => stdout.writeln('LATE_A_READY'),
-  ));
-  await bRun!;
-  stdout.writeln('LATE_B_KEYS:${bKeys.join()}');
-  stdout.writeln('LATE_DONE');
 }
 
 Future<void> _runEofEmptyPlain() async {
@@ -469,26 +424,6 @@ Future<void> _runEofLinesPlain() async {
   stdout.writeln('EOF_LINES_LAST:$last');
   stdout.writeln('EOF_LINES_MISMATCHES:$mismatches');
   stdout.writeln('EOF_LINES_DONE');
-}
-
-final class _QuitOnUnknown extends Model {
-  _QuitOnUnknown(this.onReady);
-  final void Function() onReady;
-
-  @override
-  Cmd? init() => () {
-        onReady();
-        return null;
-      };
-
-  @override
-  (Model, Cmd?) update(Msg msg) =>
-      msg is KeyMsg && msg.keyEvent.code == KeyCode.unknown
-          ? (this, () => QuitMsg())
-          : (this, null);
-
-  @override
-  View view() => newView('');
 }
 
 final class _CollectKeysModel extends Model {

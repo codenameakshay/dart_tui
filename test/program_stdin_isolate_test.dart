@@ -177,26 +177,6 @@ void main() {
     expect(await probe.waitForExit(), 0, reason: await probe.errors);
   }, skip: Platform.isWindows ? 'Uses /bin/sh input redirection.' : false);
 
-  for (final (scenario, bytes, expected) in [
-    ('invalid-utf8-esc', [0xc3, 0x1b, 0x5b, 0x41], 'up'),
-    ('invalid-utf8-ascii', [0xc3, 0x61], 'a'),
-    ('invalid-utf8-lead', [0xc3, 0xc3, 0xa9], '\u00e9'),
-  ]) {
-    test('$scenario preserves trailing key for next reader', () async {
-      final probe = await _ProbeProcess.start(scenario);
-      addTearDown(probe.killIfRunning);
-
-      await probe.readUntil('UTF8_READY');
-      probe.process.stdin.add(bytes);
-      await probe.process.stdin.flush();
-      await probe.process.stdin.close();
-
-      expect(await probe.readUntil('UTF8_NEXT:'), 'UTF8_NEXT:$expected');
-      await probe.readUntil('UTF8_DONE');
-      expect(await probe.waitForExit(), 0, reason: await probe.errors);
-    });
-  }
-
   test('kill followed by immediate restart preserves queued keys', () async {
     final probe = await _ProbeProcess.start('kill-restart');
     addTearDown(probe.killIfRunning);
@@ -254,21 +234,6 @@ void main() {
     final elapsedMs = int.parse(elapsedLine.split(':').last);
     expect(elapsedMs, lessThan(500));
     await probe.readUntil('UNSTARTED_DONE');
-    expect(await probe.waitForExit(), 0, reason: await probe.errors);
-  });
-
-  test('late-joining concurrent reader receives unread keys from earlier chunk',
-      () async {
-    final probe = await _ProbeProcess.start('concurrent-late-join');
-    addTearDown(probe.killIfRunning);
-
-    await probe.readUntil('LATE_A_READY');
-    probe.process.stdin.add(utf8.encode('qabc'));
-    await probe.process.stdin.flush();
-    await probe.process.stdin.close();
-
-    expect(await probe.readUntil('LATE_B_KEYS:'), 'LATE_B_KEYS:abc');
-    await probe.readUntil('LATE_DONE');
     expect(await probe.waitForExit(), 0, reason: await probe.errors);
   });
 

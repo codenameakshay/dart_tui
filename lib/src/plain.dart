@@ -39,7 +39,6 @@ final class PlainSession {
   final IOSink _out;
   final bool _shared;
   final Stream<List<int>>? _source;
-  Stream<List<int>>? _claimedSource;
   StreamSubscription<List<int>>? _sub;
   final List<int> _bytes = [];
   bool _ended = false;
@@ -66,10 +65,7 @@ final class PlainSession {
     _sub = null;
     if (sub == null) return;
     final cancelled = sub.cancel();
-    if (_shared) {
-      _sharedStdin.unread(_bytes, source: _claimedSource);
-      _claimedSource = null;
-    }
+    if (_shared) _sharedStdin.unread(_bytes);
     _bytes.clear();
     await cancelled;
     // A line read before the reader stopped may still be on its way.
@@ -137,7 +133,6 @@ final class PlainSession {
     if (_sub != null || _ended) return;
     if (_shared) _program._checkStdinIsolate();
     final source = _shared ? _sharedStdin.claim() : _source;
-    if (_shared) _claimedSource = source;
     if (source == null) {
       _ended = true;
       return;

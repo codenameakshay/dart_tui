@@ -38,6 +38,8 @@ const Duration _settleTimeout = Duration(seconds: 2);
 const int _testStdinDelayMs =
     int.fromEnvironment('dart_tui.test.stdin_delay_ms');
 
+/// [Stdin.hasTerminal], or false once fd 0 is closed: `dart:io` opens `stdin`
+/// on first use, and the reader closes fd 0 at the end of input.
 bool _stdinHasTerminal() {
   try {
     return stdin.hasTerminal;
@@ -48,6 +50,8 @@ bool _stdinHasTerminal() {
   }
 }
 
+/// Whether [bytes], which the decoder has taken without a message, are a whole
+/// CSI, OSC or DCS sequence that it does not know.
 bool _isCompleteEscapeSequence(List<int> bytes) {
   final length = bytes.length;
   if (length < 3 || bytes[0] != 0x1b) return false;
@@ -73,13 +77,6 @@ bool _isCompleteEscapeSequence(List<int> bytes) {
 /// before such a child starts the helper is cancelled and fd 0 restored.
 final class _SharedStdin {
   final Set<StreamController<List<int>>> _readers = {};
-  int _deliverySeq = 0;
-  final Map<StreamController<List<int>>, int> _readerBirth = {};
-  final Expando<StreamController<List<int>>> _streamOwner =
-      Expando<StreamController<List<int>>>();
-  final Expando<int> _readerDelivery = Expando<int>();
-  final Set<StreamController<List<int>>> _deferredClose = {};
-  final Set<StreamController<List<int>>> _liveDonors = {};
   RawReceivePort? _port;
   SendPort? _control;
   bool _reading = false;
@@ -101,30 +98,12 @@ final class _SharedStdin {
   final List<int> _pending = [];
 
   /// Gives [bytes] back so the next reader, plain or not, gets them first.
-  /// Another reader that still listens has had them already unless it joined
-  /// after [source]'s last delivery.
-  void unread(List<int> bytes, {Stream<List<int>>? source}) {
-    if (bytes.isEmpty) return;
-    final open = [
-      for (final r in _readers)
-        if (!r.isClosed) r,
-    ];
-    if (open.isEmpty) {
-      _pending.insertAll(0, bytes);
-      return;
-    }
-    if (source != null) {
-      final owner = _streamOwner[source];
-      final delivery = owner == null ? null : _readerDelivery[owner];
-      if (delivery != null &&
-          open.every((r) => (_readerBirth[r] ?? 0) >= delivery)) {
-        final seq = ++_deliverySeq;
-        for (final r in open) {
-          _readerDelivery[r] = seq;
-          r.add(bytes);
-        }
-      }
-    }
+  /// Another reader that still listens has had them already.
+  ///
+  /// ponytail: unless it started to listen after they arrived. That takes two
+  /// Programs that overlap; record who got which bytes if it ever matters.
+  void unread(List<int> bytes) {
+    if (_readers.isEmpty) _pending.insertAll(0, bytes);
   }
 
   /// Whether a [Program], a plain prompt or an inherited exec is using
@@ -139,40 +118,7 @@ final class _SharedStdin {
     return bytes;
   }
 
-  void finishDonor(Stream<List<int>>? source) {
-    if (source == null) return;
-    final owner = _streamOwner[source];
-    if (owner == null || !_liveDonors.remove(owner)) return;
-    if (_closed && _deferredClose.isNotEmpty) {
-      scheduleMicrotask(_closeDeferredIfReady);
-    }
-  }
-
-  bool _hasUnreadDonorFor(StreamController<List<int>> reader) {
-    final birth = _readerBirth[reader] ?? 0;
-    if (birth == 0) return false;
-    bool isDonor(StreamController<List<int>> other) {
-      if (identical(other, reader)) return false;
-      final delivery = _readerDelivery[other];
-      return delivery != null && delivery <= birth;
-    }
-
-    return _readers.any(isDonor) || _liveDonors.any(isDonor);
-  }
-
-  void _closeDeferredIfReady() {
-    if (_deferredClose.isEmpty) return;
-    final toClose = [
-      for (final reader in _deferredClose)
-        if (!_hasUnreadDonorFor(reader)) reader,
-    ];
-    for (final reader in toClose) {
-      _deferredClose.remove(reader);
-      unawaited(reader.close());
-    }
-  }
-
-  Stream<List<int>> claim({bool trackDonor = false}) {
+  Stream<List<int>> claim() {
     if (_closed) {
       // Still a reader while it drains what is left, so [busy] sees it.
       final rest = takePending();
@@ -180,61 +126,29 @@ final class _SharedStdin {
       leftover = StreamController<List<int>>(
         onListen: () {
           _readers.add(leftover);
-          if (trackDonor) _liveDonors.add(leftover);
-          _readerBirth[leftover] = _deliverySeq;
-          if (rest.isNotEmpty) {
-            final seq = ++_deliverySeq;
-            _readerDelivery[leftover] = seq;
-            leftover.add(rest);
-          }
-          if (_hasUnreadDonorFor(leftover)) {
-            _deferredClose.add(leftover);
-          } else {
-            unawaited(leftover.close());
-          }
+          if (rest.isNotEmpty) leftover.add(rest);
+          unawaited(leftover.close());
         },
-        onCancel: () {
-          _readers.remove(leftover);
-          _readerBirth.remove(leftover);
-          _deferredClose.remove(leftover);
-          if (_deferredClose.isNotEmpty) {
-            scheduleMicrotask(_closeDeferredIfReady);
-          }
-        },
+        onCancel: () => _readers.remove(leftover),
       );
-      final stream = leftover.stream;
-      _streamOwner[stream] = leftover;
-      return stream;
+      return leftover.stream;
     }
     late final StreamController<List<int>> reader;
     reader = StreamController<List<int>>(
       onListen: () {
         _readers.add(reader);
-        if (trackDonor) _liveDonors.add(reader);
-        _readerBirth[reader] = _deliverySeq;
         final rest = takePending();
-        if (rest.isNotEmpty) {
-          final seq = ++_deliverySeq;
-          _readerDelivery[reader] = seq;
-          reader.add(rest);
-        }
+        if (rest.isNotEmpty) reader.add(rest);
         _sync();
       },
       onPause: _sync,
       onResume: _sync,
       onCancel: () {
         _readers.remove(reader);
-        _readerBirth.remove(reader);
-        _deferredClose.remove(reader);
-        if (_closed && _deferredClose.isNotEmpty) {
-          scheduleMicrotask(_closeDeferredIfReady);
-        }
         _sync();
       },
     );
-    final stream = reader.stream;
-    _streamOwner[stream] = reader;
-    return stream;
+    return reader.stream;
   }
 
   void _sync() {
@@ -398,7 +312,7 @@ final class _SharedStdin {
   }
 
   RawReceivePort _spawn() {
-    _stdinHasTerminal();
+    _stdinHasTerminal(); // Opens `stdin` while fd 0 is still there.
     final port = RawReceivePort(_onMessage, 'dart_tui stdin');
     _controlReady = Completer<void>();
     unawaited(Isolate.spawn(_readStdin, port.sendPort));
@@ -428,9 +342,7 @@ final class _SharedStdin {
       case List<int>() when _readers.isEmpty:
         _pending.addAll(message);
       case List<int>():
-        final seq = ++_deliverySeq;
         for (final reader in [..._readers]) {
-          _readerDelivery[reader] = seq;
           reader.add(message);
         }
       case String():
@@ -449,11 +361,7 @@ final class _SharedStdin {
         _settleAll();
         _port?.close();
         for (final reader in [..._readers]) {
-          if (_hasUnreadDonorFor(reader)) {
-            _deferredClose.add(reader);
-          } else {
-            unawaited(reader.close());
-          }
+          unawaited(reader.close());
         }
     }
   }
@@ -822,7 +730,6 @@ final class Program {
     _runningModel = initial;
     var runModel = initial;
     StreamSubscription<List<int>>? runInputSub;
-    Stream<List<int>>? runInputSource;
     IOSink? runLogSink;
 
     // Opt-in startup phase timer: set DART_TUI_BENCH=1 to enable.
@@ -843,6 +750,9 @@ final class Program {
     final partialInput = <int>[];
     final syntheticBackgroundReplies = Set<BackgroundColorMsg>.identity();
 
+    // Keys this run did not handle are for the next reader; the terminal's
+    // replies and mouse events are not. The start of a reply is kept: without
+    // it, the rest would look like typed text.
     var unreadDone = false;
     void unreadLeftover() {
       if (unreadDone || !usesSharedStdin) return;
@@ -851,9 +761,7 @@ final class Program {
         for (final (msg, _, input) in queue)
           if (msg is KeyMsg || msg is PasteMsg) ...?input,
         ...partialInput,
-      ], source: runInputSource);
-      _sharedStdin.finishDonor(runInputSource);
-      partialInput.clear();
+      ]);
     }
 
     _unreadLeftover = unreadLeftover;
@@ -1367,68 +1275,27 @@ final class Program {
       bench('terminal_queries');
 
       if (!_disableInput) {
-        final source = usesSharedStdin
-            ? (runInputSource = _sharedStdin.claim(trackDonor: true))
-            : _input!;
+        final source = usesSharedStdin ? _sharedStdin.claim() : _input!;
         final decoder = TerminalInputDecoder();
         var inPaste = false;
-        void accept(List<Msg> msgs, {int? trailingByte}) {
+        void accept(List<Msg> msgs) {
           if (msgs.isEmpty) {
             if (!inPaste && _isCompleteEscapeSequence(partialInput)) {
               partialInput.clear();
             }
             return;
           }
-          if (msgs.first is PasteStartMsg) {
-            inPaste = true;
-            for (final msg in msgs) {
-              enqueue(msg, null, const <int>[]);
-            }
-            return;
-          }
-          if (msgs.first is PasteMsg) {
-            inPaste = false;
-            var input = List.of(partialInput);
-            partialInput.clear();
-            for (final msg in msgs) {
-              enqueue(msg, null, input);
-              input = const [];
-            }
-            return;
-          }
-          final keepTrailing = trailingByte != null &&
-              (decoder.hasPendingLoneEscape ||
-                  (partialInput.length >= 2 &&
-                      trailingByte >= 0xc2 &&
-                      trailingByte <= 0xf4 &&
-                      msgs.last is KeyPressMsg &&
-                      (msgs.last as KeyPressMsg).keyEvent.code ==
-                          KeyCode.unknown &&
-                      !(partialInput[0] == 0x1b &&
-                          (partialInput[1] == 0x4f ||
-                              partialInput[1] == 0x5b))));
-          final consumedLen =
-              keepTrailing ? partialInput.length - 1 : partialInput.length;
-          final consumed = partialInput.sublist(0, consumedLen);
-          if (keepTrailing) {
-            partialInput
-              ..clear()
-              ..add(trailingByte);
-          } else {
+          // The bytes go with the first message, so that they are given back
+          // only when none of these was handled. A paste is one piece.
+          var input = const <int>[];
+          inPaste = msgs.first is PasteStartMsg;
+          if (!inPaste) {
+            input = List.of(partialInput);
             partialInput.clear();
           }
-          if (msgs.length == 1 || msgs.first is! KeyPressMsg) {
-            var input = consumed;
-            for (final msg in msgs) {
-              enqueue(msg, null, input);
-              input = const [];
-            }
-          } else {
-            final firstLen = consumed.length - (msgs.length - 1);
-            enqueue(msgs.first, null, consumed.sublist(0, firstLen));
-            for (var i = 1; i < msgs.length; i++) {
-              enqueue(msgs[i], null, [consumed[firstLen + i - 1]]);
-            }
+          for (final msg in msgs) {
+            enqueue(msg, null, input);
+            input = const [];
           }
         }
 
@@ -1440,7 +1307,7 @@ final class Program {
             for (final byte in bytes) {
               partialInput.add(byte);
               final msgs = decoder.feed([byte]);
-              accept(msgs, trailingByte: byte);
+              accept(msgs);
               for (final msg in msgs) {
                 final reply = switch (msg) {
                   ModeReportMsg(mode: 2026) => 2026,
@@ -1554,15 +1421,21 @@ final class Program {
       commandTimers.clear();
       final inputCancelled = runInputSub?.cancel();
       unreadLeftover();
-      if (usesSharedStdin) await _sharedStdin.settle();
-      if (runId == _runs && !_disableRenderer) {
-        // Move to a fresh line so the shell prompt appears cleanly after exit
-        // (leaving the alt screen already restores the cursor), then flush so
-        // all reset sequences reach the terminal before the shell gets control.
-        if (!_endedInAltScreen) _output.writeln();
-        await _output.flush();
+      try {
+        // A sync prompt blocks this isolate and a child process may read the
+        // terminal, so the helper must have stopped reading by now.
+        if (usesSharedStdin) await _sharedStdin.settle();
+        if (runId == _runs && !_disableRenderer) {
+          // Move to a fresh line so the shell prompt appears cleanly after
+          // exit (leaving the alt screen already restores the cursor), then
+          // flush so all reset sequences reach the terminal before the shell
+          // gets control.
+          if (!_endedInAltScreen) _output.writeln();
+          await _output.flush();
+        }
+      } finally {
+        finished.complete();
       }
-      if (!finished.isCompleted) finished.complete();
       await externalMsgSub.cancel();
       await inputCancelled;
       if (runLogSink != null) await runLogSink.done;

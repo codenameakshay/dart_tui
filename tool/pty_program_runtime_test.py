@@ -792,6 +792,21 @@ class ProgramRuntimePtyTest(unittest.TestCase):
                     probe.finish()
                     self.assert_cooked_mode(probe)
 
+    def test_ctrl_c_in_a_hidden_plain_prompt_is_never_swallowed(self) -> None:
+        # The isolate that watches for signals stops at the same moment, and
+        # used to take one in eight of these with it. So try many at once.
+        for scenario in ("hidden-async", "hidden-sync"):
+            with self.subTest(scenario=scenario):
+                probes = [self._probe(scenario, in_shell=True) for _ in range(12)]
+                for probe in probes:
+                    probe.read_until(b"SECRET:")
+                time.sleep(0.3)
+                for probe in probes:
+                    probe.send(b"\x03")
+                for probe in probes:
+                    probe.read_until(b"<ended -2 echo=True isig=True>")
+                    self.assertEqual(probe.data.count(b"SECRET:"), 1)
+
     def test_ctrl_z_in_a_hidden_plain_prompt_stops_with_echo_and_resumes(self) -> None:
         for scenario in ("hidden-async", "hidden-sync"):
             for background in (False, True):
@@ -953,11 +968,13 @@ class ProgramRuntimePtyTest(unittest.TestCase):
                 self.assert_cooked_mode(probe)
 
     def test_app_that_handles_ctrl_c_itself_exits_with_the_echo_on(self) -> None:
-        probe, _ = self._hidden("hidden-handled")
-        probe.send(b"\x03")
-        probe.read_until(b"<ended 7 echo=True isig=True>")
-        probe.finish()
-        self.assert_cooked_mode(probe)
+        for scenario in ("hidden-handled", "hidden-handled-once"):
+            with self.subTest(scenario=scenario):
+                probe, _ = self._hidden(scenario)
+                probe.send(b"\x03")
+                probe.read_until(b"<ended 7 echo=True isig=True>")
+                probe.finish()
+                self.assert_cooked_mode(probe)
 
     def test_sync_prompt_ctrl_c_exits_130_with_terminal_cooked(self) -> None:
         probe = self._probe("sync-exit")

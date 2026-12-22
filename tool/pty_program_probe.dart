@@ -439,6 +439,12 @@ Future<void> main(List<String> arguments) async {
       Timer(const Duration(milliseconds: 500),
           () => throw StateError('uncaught while hidden'));
     }
+    if (scenario == 'hidden-handled-once') {
+      unawaited(ProcessSignal.sigint.watch().first.then((_) async {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        exit(7);
+      }));
+    }
     if (scenario == 'hidden-handled') {
       ProcessSignal.sigint.watch().listen((_) async {
         await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -640,6 +646,7 @@ final _scenarios = {
   'hidden-bare-throw',
   'hidden-throw',
   'hidden-handled',
+  'hidden-handled-once',
   'exec-settle-race',
   'kill',
   'cancel',
