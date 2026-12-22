@@ -1,0 +1,28 @@
+#!/bin/sh
+# A stand-in for the real `gws` CLI with made-up mail, to try the example
+# without a Gmail account:
+#   PATH="$PWD/example/gmail/demo:$PATH" dart run example/gmail/main.dart
+case "$2" in
+  +triage)
+    cat <<'JSON'
+{"messages": [
+  {"id": "1", "from": "Ada <ada@example.com>", "subject": "Layout review: rows, columns and gaps", "date": "Mon, 21 Dec 2026 09:12:00 +0000", "labels": ["UNREAD"]},
+  {"id": "2", "from": "Build Bot <ci@example.com>", "subject": "main is green", "date": "Mon, 21 Dec 2026 08:40:00 +0000", "labels": ["UNREAD"]},
+  {"id": "3", "from": "Grace <grace@example.com>", "subject": "Lunch on Thursday?", "date": "Sun, 20 Dec 2026 17:05:00 +0000", "labels": []},
+  {"id": "4", "from": "Yuki <yuki@example.com>", "subject": "資料を送ります", "date": "Sat, 19 Dec 2026 11:30:00 +0000", "labels": []},
+  {"id": "5", "from": "Weekly Digest <news@example.com>", "subject": "Five terminal apps to try this week", "date": "Fri, 18 Dec 2026 06:00:00 +0000", "labels": []}
+]}
+JSON
+    ;;
+  +read)
+    case "$4" in
+      1) from="Ada" subject="Layout review: rows, columns and gaps" body='The list takes 42% of the window (36 to 60 columns).\nThe message takes whatever is left.\n\nResize the window: both panes keep their borders, and the\ntext wraps again to fit.\n\nAda' ;;
+      2) from="Build Bot" subject="main is green" body='All checks passed.' ;;
+      3) from="Grace" subject="Lunch on Thursday?" body='The usual place at 12:30?\n\nGrace' ;;
+      4) from="Yuki" subject="資料を送ります" body='お疲れさまです。\n資料を送ります。ご確認ください。' ;;
+      *) from="Weekly Digest" subject="Five terminal apps to try this week" body='A mail client, a file manager, a music player,\na chart viewer and a chess board.' ;;
+    esac
+    printf '{"message_id": "%s", "from": {"name": "%s", "email": "hi@example.com"}, "to": [{"email": "you@example.com"}], "subject": "%s", "date": "Mon, 21 Dec 2026 09:12:00 +0000", "body_text": "%s"}\n' \
+      "$4" "$from" "$subject" "$(printf '%s' "$body")"
+    ;;
+esac
