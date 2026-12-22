@@ -1,0 +1,12 @@
+file 1.txt                             ╭ Success ╮
+file 2.txt                             │ Saved   │
+file 3.txt                             ╰─────────╯
+file 4.txt      ╭─────────────────╮
+file 5.txt      │ Delete          │
+file 6.txt      │                 │
+file 7.txt      │ Delete 3 files? │
+file 8.txt      │                 │
+                │   Yes   [ No ]  │
+                ╰─────────────────╯
+
+

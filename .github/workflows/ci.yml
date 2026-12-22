@@ -43,6 +43,9 @@ jobs:
         run: python3 tool/pty_examples_smoke.py
       - if: runner.os != 'Windows'
         run: python3 tool/pty_program_runtime_test.py
+      # The split pane, scrollbar and status bar example, driven with mouse events.
+      - if: runner.os != 'Windows'
+        run: python3 tool/pty_app_chrome_test.py
       # `dart_tui dev` end to end in a PTY: reload, banner, restart, signals.
       - if: runner.os == 'Linux'
         run: python3 tool/pty_dev_test.py
@@ -51,6 +54,16 @@ jobs:
         run: python3 tool/pty_devtools_test.py
       - if: runner.os != 'Windows'
         run: python3 -m unittest -v tool/bench_command_test.py
+      # apps/ are packages of their own; the root analysis leaves them out.
+      # Their tests use a package server on this machine, so no secrets.
+      - run: dart pub get
+        working-directory: apps/pubgrade
+      - run: dart analyze --fatal-infos
+        working-directory: apps/pubgrade
+      - run: dart test
+        working-directory: apps/pubgrade
+      - if: runner.os != 'Windows'
+        run: python3 apps/pubgrade/tool/pty_test.py
 
   # Programs, prompts, `dart_tui create` and `dart_tui dev` in a real Windows
   # console (ConPTY): keys, resize, exit codes and the restored console modes.
@@ -85,6 +98,12 @@ jobs:
       - run: dart test example/test
       # The starters' users get this SDK floor too.
       - run: dart test -P starters
+      - run: dart pub get
+        working-directory: apps/pubgrade
+      - run: dart analyze --fatal-infos
+        working-directory: apps/pubgrade
+      - run: dart test
+        working-directory: apps/pubgrade
 
   # Parse every VHS tape so a broken tape fails CI. Never records GIFs.
   tapes:
@@ -101,7 +120,7 @@ jobs:
           echo "${VHS_SHA256}  ${tarball}" | sha256sum -c -
           tar -xzf "${tarball}"
           sudo install "vhs_${VHS_VERSION}_Linux_x86_64/vhs" /usr/local/bin/vhs
-      - run: vhs validate example/tapes/*.tape
+      - run: vhs validate example/tapes/*.tape apps/*/tape/*.tape
 
   website:
     runs-on: ubuntu-latest

@@ -1,14 +1,20 @@
 Output example/tapes/output/tree.gif
 
 Set FontSize 14
-Set Width 800
-Set Height 500
+Set Width 960
+Set Height 580
 Set Theme "Dracula"
 Set PlaybackSpeed 1.0
 
-Type "dart run tool/bin/tree.dill"
+Hide
+Type "export COLORTERM=truecolor && clear"
 Enter
 Sleep 1s
+Show
+
+Type "dart run tool/bin/tree.dill"
+Enter
+Sleep 3s
 Down
 Sleep 200ms
 Down

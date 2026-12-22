@@ -133,6 +133,22 @@ final class LineChartModel extends Model {
 
   bool get _isAscii => glyphs == ChartGlyphs.ascii;
 
+  /// This chart with other [styles], for example after a change of theme.
+  /// Everything else stays as it is.
+  LineChartModel withStyles(ChartStyles styles) => LineChartModel(
+        series: series,
+        width: width,
+        height: height,
+        min: min,
+        max: max,
+        xLabels: xLabels,
+        formatValue: formatValue,
+        showLegend: showLegend,
+        emptyText: emptyText,
+        glyphs: glyphs,
+        styles: styles,
+      );
+
   @override
   (Model, Cmd?) update(Msg msg) => (this, null);
 

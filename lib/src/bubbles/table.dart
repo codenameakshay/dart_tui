@@ -37,7 +37,7 @@ final class TableStyles {
   /// Applied to all non-selected data rows.
   final Style normalRow;
 
-  /// Applied to the horizontal separator line between header and rows.
+  /// Applied to the line between header and rows, and between columns.
   final Style separator;
 
   /// Optional per-cell override. When non-null, called for each data cell
@@ -166,6 +166,7 @@ final class TableModel extends Model {
   @override
   View view() {
     final b = StringBuffer();
+    final columnSeparator = styles.separator.render(' │ ');
 
     // Header
     final headerCells = columns.map((c) {
@@ -174,7 +175,7 @@ final class TableModel extends Model {
           ? _truncateVisible(c.title, c.width)
           : c.title + ' ' * (c.width - visWidth);
       return styles.header.render(title);
-    }).join(' │ ');
+    }).join(columnSeparator);
     b.writeln('  $headerCells');
 
     // Separator
@@ -198,7 +199,7 @@ final class TableModel extends Model {
             (isSelected ? styles.selectedRow : styles.normalRow);
         return cellStyle.render(truncated);
       });
-      final line = cells.join(' │ ');
+      final line = cells.join(columnSeparator);
       b.write(
           isSelected ? '${styles.selectedRow.render('›')} $line' : '  $line');
       if (i < end - 1) b.writeln();
@@ -208,6 +209,7 @@ final class TableModel extends Model {
   }
 
   static String _truncateVisible(String s, int maxWidth) {
+    if (maxWidth <= 0) return '';
     var currentWidth = 0;
     final b = StringBuffer();
     for (final char in s.characters) {
@@ -216,6 +218,7 @@ final class TableModel extends Model {
       b.write(char);
       currentWidth += charWidth;
     }
+    if (currentWidth < maxWidth) b.write(' ' * (maxWidth - currentWidth));
     return b.toString();
   }
 }
