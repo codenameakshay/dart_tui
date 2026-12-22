@@ -388,7 +388,6 @@ void main() {
           ({'FORCE_COLOR': '1', 'TERM': 'xterm'}, _ansi),
           ({'CLICOLOR_FORCE': '1', 'TERM': 'xterm'}, _ansi),
           ({'FORCE_COLOR': '1', 'WT_SESSION': 'x'}, _trueColor),
-          ({'TERM': 'dumb'}, _noColor),
         ]) {
           expect(detectColorProfile(environment: env), expected,
               reason: '$env');

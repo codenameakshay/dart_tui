@@ -71,26 +71,19 @@ ColorProfile _detectColorProfile(
     return profile != null && isTerminal() ? profile : null;
   }
 
-  final forced = _forcedProfile(env['FORCE_COLOR']);
-  if (forced != null) {
-    return forced == ColorProfile.trueColor
-        ? ColorProfile.trueColor
-        : _max(forced, _terminalProfile(env, console));
+  ColorProfile atLeast(ColorProfile forced) => forced == ColorProfile.trueColor
+      ? forced
+      : _max(forced, _terminalProfile(env, console));
+
+  if (_forcedProfile(env['FORCE_COLOR']) case final forced?) {
+    return atLeast(forced);
   }
   if (_isSet(env['NO_COLOR'])) return ColorProfile.noColor;
-  final cliForced = _forcedProfile(env['CLICOLOR_FORCE']);
-  if (cliForced != null) {
-    return cliForced == ColorProfile.trueColor
-        ? ColorProfile.trueColor
-        : _max(cliForced, _terminalProfile(env, console));
+  if (_forcedProfile(env['CLICOLOR_FORCE']) case final forced?) {
+    return atLeast(forced);
   }
-  if (env['TERM'] == 'dumb' || isPlainOutput(env, isTerminal())) {
-    return ColorProfile.noColor;
-  }
-  return _terminalProfile(
-    env,
-    () => system == 'windows' ? _windowsConsoleProfile(version) : null,
-  );
+  if (isPlainOutput(env, isTerminal())) return ColorProfile.noColor;
+  return _terminalProfile(env, console);
 }
 
 final _windowsBuild = RegExp(r'\(Build (\d+)\)');
