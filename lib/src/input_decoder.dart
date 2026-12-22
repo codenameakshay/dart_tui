@@ -40,6 +40,13 @@ final class TerminalInputDecoder {
         continue;
       }
 
+      if (_startsWithTwoEscapes) {
+        final altKey = _tryParseAltKey();
+        if (altKey == null) break;
+        out.add(altKey);
+        continue;
+      }
+
       final pasteStartMatch =
           _matchesPrefix(_buffer, _bufferStart, _pasteStart);
       if (pasteStartMatch == _PrefixMatch.partial) break;
@@ -116,24 +123,94 @@ final class TerminalInputDecoder {
     return out;
   }
 
-  /// Whether the decoder is holding a single `ESC` byte that might be either a
-  /// lone Escape key or the start of a sequence (e.g. arrow keys) not yet read.
+  bool get _startsWithTwoEscapes =>
+      _buffer.length - _bufferStart >= 2 &&
+      _buffer[_bufferStart] == 0x1b &&
+      _buffer[_bufferStart + 1] == 0x1b;
+
+  /// Reads the first of two `ESC` bytes.
+  ///
+  /// Some terminals send Alt+Up as `ESC ESC [ A`, so a key sequence after the
+  /// first `ESC` gives that key with Alt. Before anything else, such as a
+  /// reply of the terminal, the first `ESC` was the Escape key, and what
+  /// follows stays in the buffer. Null while it can still become a key.
+  Msg? _tryParseAltKey() {
+    final next = _bufferStart + 1;
+    final length = _buffer.length - next;
+    if (length < 2) return null;
+    TeaKey? key;
+    var consumed = 0;
+    switch (_buffer[next + 1]) {
+      case 0x5b: // CSI
+        if (length < 3) return null;
+        // A parameter that starts with < = > or ? is never a key's.
+        final first = _buffer[next + 2];
+        if (first >= 0x3c && first <= 0x3f) break;
+        final csi = _tryParseCsi(_buffer, next, _csiScanIndex);
+        if (csi is _ParseState) {
+          _csiScanIndex = csi.scanIndex;
+          return null;
+        }
+        _csiScanIndex = null;
+        if (csi
+            case _ParsedMessages(
+              consumed: final count,
+              msgs: [KeyPressMsg(:final keyEvent)]
+            )) {
+          key = keyEvent;
+          consumed = count;
+        }
+      case 0x4f: // SS3
+        final parsed = parseKeyFromBufferAt(_buffer, next);
+        if (parsed == null) return null;
+        key = parsed.key;
+        consumed = parsed.consumed;
+    }
+    if (key == null ||
+        key.code == KeyCode.unknown ||
+        key.modifiers.contains(KeyMod.alt)) {
+      _consume(1);
+      return KeyPressMsg(const TeaKey(code: KeyCode.escape));
+    }
+    _consume(1 + consumed);
+    return KeyPressMsg(TeaKey(
+      code: key.code,
+      text: key.text,
+      modifiers: {...key.modifiers, KeyMod.alt},
+      codePoint: key.codePoint,
+      baseCode: key.baseCode,
+      shiftedCode: key.shiftedCode,
+      associatedText: key.associatedText,
+      isRepeat: key.isRepeat,
+    ));
+  }
+
+  /// Whether the decoder is holding an `ESC` byte that might be either a lone
+  /// Escape key or the start of a sequence (e.g. arrow keys) not yet read.
+  /// A second `ESC`, and an unfinished sequence that it starts, can follow.
   ///
   /// The [Program] schedules a short timer after input; if no further bytes
   /// arrive, it calls [takeLoneEscapeIfStillPending] to emit [KeyPressMsg] for
   /// Escape without breaking split `ESC [`… sequences across stdin chunks.
   bool get hasPendingLoneEscape =>
       !_inPaste &&
-      _buffer.length - _bufferStart == 1 &&
-      _buffer[_bufferStart] == 0x1b;
+      (_startsWithTwoEscapes ||
+          (_buffer.length - _bufferStart == 1 &&
+              _buffer[_bufferStart] == 0x1b));
 
   /// If [hasPendingLoneEscape] is still true, consume the byte and return a
-  /// single [KeyPressMsg] for Escape; otherwise returns an empty list.
+  /// [KeyPressMsg] for Escape; otherwise returns an empty list. Two `ESC`
+  /// bytes and nothing more are two key presses. An unfinished sequence after
+  /// the first `ESC` stays.
   List<Msg> takeLoneEscapeIfStillPending() {
     if (!hasPendingLoneEscape) return const <Msg>[];
-    _bufferStart = _buffer.length;
+    final count = _buffer.length - _bufferStart == 2 ? 2 : 1;
+    _consume(count);
     _compactBuffer();
-    return <Msg>[KeyPressMsg(const TeaKey(code: KeyCode.escape))];
+    return <Msg>[
+      for (var i = 0; i < count; i++)
+        KeyPressMsg(const TeaKey(code: KeyCode.escape)),
+    ];
   }
 
   void _consume(int count) {
