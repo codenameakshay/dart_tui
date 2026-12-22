@@ -33,6 +33,20 @@ async function renderBlock(block: ContentBlock, key: number) {
       );
 
     case "prose":
+      if (block.md.startsWith("- ")) {
+        return (
+          <ul
+            key={key}
+            className="list-disc space-y-1.5 pl-5 leading-relaxed text-muted-foreground"
+          >
+            {block.md.slice(2).split("\n- ").map((item, i) => (
+              <li key={i}>
+                <InlineMarkdown text={item} />
+              </li>
+            ))}
+          </ul>
+        );
+      }
       return (
         <p key={key} className="leading-relaxed text-muted-foreground">
           <InlineMarkdown text={block.md} />

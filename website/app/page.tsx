@@ -28,7 +28,7 @@ const features = [
   },
   {
     icon: Boxes,
-    title: "27 components",
+    title: "28 components",
     desc: "Spinners, tables, trees, lists, inputs, charts, modals, split panes and more, plus forms.",
   },
   {
@@ -122,7 +122,7 @@ export default function HomePage() {
             <p className="mx-auto mt-5 max-w-2xl text-balance text-lg leading-relaxed text-muted-foreground animate-fade-in">
               {siteConfig.name} is an Elm-style TUI framework — a clean
               Model–Update–View core, a full component library, and
-              Lipgloss-quality styling, all in pure Dart.
+              Lipgloss-inspired styling, all in pure Dart.
             </p>
 
             <div className="mt-8 flex flex-col items-center justify-center gap-4 sm:flex-row animate-fade-in">

@@ -1,7 +1,7 @@
 # Maintenance
 
 This page says how dart_tui is maintained. It describes what the repository
-shows on 23 December 2026, at version 3.5.0. A **TODO** marks a promise that only
+shows on 23 December 2026, at version 3.6.0. A **TODO** marks a promise that only
 the maintainer can make.
 
 ## Versions
@@ -9,8 +9,8 @@ the maintainer can make.
 dart_tui follows [semantic versioning](https://semver.org):
 
 - A major version (4.0.0) can break your code.
-- A minor version (3.6.0) adds features.
-- A patch version (3.5.1) fixes bugs.
+- A minor version (3.7.0) adds features.
+- A patch version (3.6.1) fixes bugs.
 
 The [changelog](CHANGELOG.md) has a "Breaking changes" section for each version
 that has them. Versions 2.0.0 and 3.0.0 have one, with migration notes.
@@ -80,8 +80,9 @@ There is no fixed schedule. These are the dates on pub.dev:
 | 3.3.0 | 26 November | 7 |
 | 3.4.0 | 22 December | 26 |
 | 3.5.0 | 23 December | 1 |
+| 3.6.0 | 23 December | 0 |
 
-That is 14 releases in nine months. The gaps ran from the same day to 78
+That is 15 releases in nine months. The gaps ran from the same day to 78
 days.
 
 ## Which versions get fixes

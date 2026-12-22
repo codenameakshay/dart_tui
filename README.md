@@ -37,18 +37,21 @@ For versions, platforms and releases, see [MAINTENANCE.md](MAINTENANCE.md).
 
 - **Model–Update–View** — same architecture as Elm and Bubble Tea; pure, testable state
 - **Async commands** (`Cmd`) for timers, HTTP, subprocesses, and any async work
-- **27 ready-made components** — spinners, progress bars, text inputs, tables, trees, multi-select, list with fuzzy filter, tabbed views, charts, in-line cursor, and more — plus huh-style forms
+- **28 ready-made components** — spinners, progress bars, text inputs, tables, trees, multi-select, list with fuzzy filter, tabbed views, charts, in-line cursor, and more — plus huh-style forms
 - **Overlays** — modals that hold any model, dialogs with buttons, stacked toasts, and a command palette, drawn over your app
 - **App chrome** — split panes, a scrollbar, a status bar and clickable zones
+- **Themes** — one theme styles every component; light, dark, high-contrast, or following the terminal
+- **Markdown and code** — `renderMarkdown()` for READMEs and changelogs, `highlightCode()` for Dart, JSON, YAML, shell and diffs
+- **Images** — PNGs as real pictures in Ghostty and kitty, as half blocks in other 256-colour terminals, and as alt text elsewhere
 - **Rows and columns** — `Layout` splits the screen into fixed, percent and fill sizes, and tells you which part was clicked
 - **Hot reload and an inspector** — `dart_tui dev` keeps the app's state when you save; `dart_tui devtools` shows its messages, commands and frames
-- **One-shot helpers** — `promptSelect` / `promptConfirm` / `promptInput`, plus gum-style `filter`, `spin`, and `pager`
+- **One-shot helpers** — `promptSelect` / `promptConfirm` / `promptInput`, plus gum-style `filter`, `spin`, `pager` and `format`
 - **Spring animation** — harmonica-style damped-spring easing for smooth progress, scroll, and cursor motion
 - **Readline editing keys** — emacs bindings in text input & area (`ctrl+a/e/b/f/w`, `alt`-word motion, `ctrl+w`)
 - **File logging** — `FileLog` writes diagnostics to a file without corrupting the rendered UI
 - **Lipgloss-inspired styling** — true-color RGB, borders with titles, padding, word-wrap, gradients, SGR attributes
 - **Style utilities** — `getWidth()`, `getHeight()`, `truncate()`, `truncateLeft()`, per-side border flags, `tabWidth`, `marginBackground`
-- **Style inheritance** — `Style.inherit(parent)` fills unset fields; `CompleteColor` for per-profile color downgrade
+- **Style inheritance** — `Style.inherit(parent)` fills what the child leaves unset; a colour the child sets, in any form, wins; `CompleteColor` for per-profile color downgrade
 - **Canvas compositing** — paint styled blocks at arbitrary (x, y) positions with z-index layering
 - **Diffing renderers** — line-level diff by default; opt-in cell-level diff (`withCellRenderer()`) writes only changed cells
 - **Synchronized updates** (`CSI ?2026`) for terminals that support them
@@ -63,7 +66,7 @@ For versions, platforms and releases, see [MAINTENANCE.md](MAINTENANCE.md).
 ```yaml
 # pubspec.yaml
 dependencies:
-  dart_tui: ^3.5.0
+  dart_tui: ^3.6.0
 ```
 
 ```bash
@@ -367,6 +370,24 @@ case BackgroundColorMsg(:final rgb):
   final dark = isDarkRgb(rgb);
   return (MyModel(darkTheme: dark), null);
 ```
+
+### Themes
+
+Pick a theme once and style every component from it. `Theme.auto` follows a light or dark terminal.
+
+```dart
+const theme = Theme.auto; // or Theme.githubLight, Theme.nord, ...
+final list = ListModel(items: items, styles: theme.listStyles);
+final form = Form(groups, styles: theme.formStyles);
+
+@override
+View view() => theme.paint(
+    newView(theme.pane(focused: true).render(list.view().content)));
+```
+
+To switch themes while the app runs, give each component its new styles: `list.withStyles(next.listStyles)`. It keeps the cursor and the rest of the component's state. `paint` is for full-screen apps. See the [guide](https://dart-tui.vercel.app/guides/themes) for all themes and limits.
+
+![themes](https://dart-tui.vercel.app/gifs/themes.gif)
 
 ---
 
@@ -692,6 +713,45 @@ ViewportModel(content: longText, height: 20, softWrap: true)
 
 ![pager](https://dart-tui.vercel.app/gifs/pager.gif)
 
+### Markdown and code
+
+`renderMarkdown()` turns markdown into styled text for a given width: tables, task lists, clickable links, highlighted code. `format()` prints it, as plain text in a pipe. `highlightCode()` colours a file or a snippet.
+
+```dart
+final page = ViewportModel(
+  content: renderMarkdown(source, width: 72),
+  width: 72,
+  height: 20,
+);
+
+format(File('CHANGELOG.md').readAsStringSync());
+print(highlightCode(File('pubspec.yaml').readAsStringSync(), language: 'yaml'));
+```
+
+Render it again when the width changes. See the [guide](https://dart-tui.vercel.app/blocks/markdown).
+
+![markdown](https://dart-tui.vercel.app/gifs/markdown.gif)
+
+### Images
+
+`ImageModel` shows a PNG in a program, and `printImage()` prints one from a script. Ghostty and kitty show the real picture, other terminals with 256 colours half blocks, and the rest the alt text. Real pictures were tested in Ghostty only.
+
+```dart
+// In a program: run its init, pass it every message, put its view in yours.
+final cover = ImageModel(
+  bytes: File('cover.png').readAsBytesSync(),
+  width: 30,
+  alt: 'Album cover',
+);
+
+// In a script. A pipe gets `[image: Album cover]`.
+printImage(File('cover.png').readAsBytesSync(), alt: 'Album cover');
+```
+
+See the [guide](https://dart-tui.vercel.app/blocks/images) for what each terminal gets. This is the version with half blocks:
+
+![image](https://dart-tui.vercel.app/gifs/image.gif)
+
 ### Timer & Stopwatch
 
 ```dart
@@ -943,18 +1003,52 @@ Field types: `Field.input`, `.password`, `.text` (multiline), `.file`, `.select`
 
 ![form](https://dart-tui.vercel.app/gifs/form.gif)
 
+`Field.date` and `Field.time` ask for a day and a time. `Group.rows` puts fields side by side. `validateAsync` asks a server while the user goes on, and `Form(validate:)` checks fields against each other.
+
+```dart
+final trip = Form(
+  [
+    Group.rows([
+      [
+        Field.date(key: 'departure', title: 'Departure'),
+        Field.date(key: 'return', title: 'Return', optional: true),
+      ],
+      [
+        Field.input(
+          key: 'code',
+          title: 'Gift code',
+          validateAsync: AsyncCheck((code) async =>
+              await exists(code) ? null : 'There is no code $code.'),
+        ),
+      ],
+    ]),
+  ],
+  validate: (v) {
+    final departure = v.get<CalendarDate>('departure')!;
+    final back = v.get<CalendarDate>('return');
+    return {
+      'return': back != null && back.compareTo(departure) < 0
+          ? 'Must be on or after the departure.'
+          : null,
+    };
+  },
+);
+```
+
+![booking](https://dart-tui.vercel.app/gifs/booking.gif)
+
 ---
 
 ## Examples
 
-**[pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade)** is the largest example: a complete app that upgrades the dependencies of a Dart or Flutter project, shows the pubspec diff, runs your tests, and rolls back when something breaks. It is not on pub.dev. Run it from a checkout of this repository:
+**[pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade)** is the largest example: a complete app for upgrading the dependencies of a Dart or Flutter project. Read what an upgrade changes before you take it, apply it, run your tests, and put every file back with one key when something breaks. It is not on pub.dev, and its name may still change:
 
 ```bash
-dart pub global activate --source path apps/pubgrade
+dart pub global activate --source git https://github.com/codenameakshay/dart_tui --git-path apps/pubgrade
 pubgrade    # in the folder with your pubspec.yaml
 ```
 
-There are also 70 single-file examples and two small apps:
+There are also 75 single-file examples and two small apps. (`example/` has one more file, `bench_quick_exit.dart`, which only measures the startup time.)
 
 | Example | What it shows |
 |---------|---------------|
@@ -973,6 +1067,11 @@ There are also 70 single-file examples and two small apps:
 | `tree.dart` | Expandable language/framework tree |
 | `cursor_model.dart` | **CursorModel** — blinking block/underline/bar cursor |
 | `layout.dart` | **Layout** — rows and columns that reflow, with click to focus |
+| `themes.dart` | **Themes** — one theme for a whole app, with a switcher |
+| `markdown.dart` | **Markdown** — a page in a scrollable viewport |
+| `highlight.dart` | **Highlighting** — code in five languages |
+| `image.dart` | **Images** — a picture in a program, or printed with `--print` |
+| `booking.dart` | **Forms** — dates, times, columns, and a check that takes time |
 | `overlays.dart` | **Overlays** — a dialog, a form in a modal, and toasts |
 | `command_palette.dart` | **Command palette** — a made-up git client with every action in it |
 | `app_chrome.dart` | **App chrome** — split panes, scrollbar, status bar, clickable zones |

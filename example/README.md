@@ -462,6 +462,45 @@ dart run example/pager.dart
 
 ---
 
+### markdown
+
+A markdown page in a scrollable viewport, laid out again when the window changes. Pass a file to read your own. In a pipe it prints plain text.
+
+![markdown](https://dart-tui.vercel.app/gifs/markdown.gif)
+
+```bash
+dart run example/markdown.dart
+dart run example/markdown.dart CHANGELOG.md
+```
+
+---
+
+### highlight
+
+Syntax highlighting for five languages. Use the left and right arrows to switch. Pass a file to print it in colour.
+
+![highlight](https://dart-tui.vercel.app/gifs/highlight.gif)
+
+```bash
+dart run example/highlight.dart
+dart run example/highlight.dart pubspec.yaml
+```
+
+---
+
+### image
+
+A picture in a program. This recording shows half blocks, for terminals without a picture protocol; Ghostty and kitty show the real picture. `--print` prints it from a script.
+
+![image](https://dart-tui.vercel.app/gifs/image.gif)
+
+```bash
+dart run example/image.dart
+dart run example/image.dart --print
+```
+
+---
+
 ## Keyboard & Mouse
 
 ### cursor\_model
@@ -817,6 +856,18 @@ dart run example/cli_app/notes.dart --help
 
 ---
 
+### booking
+
+A table booking in a form: a date, a time, two columns, a gift code that is checked while you go on, and a rule between two fields.
+
+![booking](https://dart-tui.vercel.app/gifs/booking.gif)
+
+```bash
+dart run example/booking.dart
+```
+
+---
+
 ### all\_features
 
 A guided tour of every dart\_tui widget and API in a single file. Pages through spinners, progress bars, text inputs, lists, tables, and more.
@@ -842,6 +893,18 @@ dart run example/showcase.dart
 ---
 
 ## Styling
+
+### themes
+
+One theme for a whole app, with a switcher for all the built-in ones. `auto` follows the terminal background.
+
+![themes](https://dart-tui.vercel.app/gifs/themes.gif)
+
+```bash
+dart run example/themes.dart
+```
+
+---
 
 ### border\_style
 

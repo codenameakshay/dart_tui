@@ -1,5 +1,135 @@
 # Changelog
 
+## 3.6.0 - 2026-12-23
+
+Style a whole app with one theme, on light terminals too. Show markdown,
+highlighted code and pictures. Forms ask for dates and times, check answers with
+a server, and put fields side by side. Text in Hindi, Tamil, Thai and many other
+scripts is measured as wide as terminals draw it: read **Changed** before you
+upgrade.
+
+### Features
+
+- **Themes for light, dark and high-contrast terminals.**
+  `Theme.catppuccinLatte`, `githubLight`, `highContrastDark` and
+  `highContrastLight` join the three dark themes. `Theme.auto` follows the
+  terminal's background and restyles a running app when the terminal reports it.
+  The new themes have a contrast of at least 4.5:1 for text, or 7:1 in the
+  high-contrast ones. `Theme.builtIn` lists all eight. See `example/themes.dart`.
+- **One theme for every component.** A theme makes the styles of the components:
+  `theme.listStyles`, `tableStyles`, `inputStyles`, `chartStyles`, `formStyles`
+  and so on, and also `modalStyles`, `dialogStyles`, `toastStyles`,
+  `commandPaletteStyles`, `statusBarStyles`, `scrollbarStyles` and
+  `splitPaneStyles`. This makes the parts from 3.5.0 readable on light terminals.
+  Their defaults did not change. `theme.paint(view)` sets the terminal's own
+  colours while a full-screen app runs, and `theme.pane()` is a bordered box.
+- **`withStyles`** changes the styles of a component while it runs and keeps the
+  rest: cursor, filter, scroll position, open nodes, a spinner's ticks, toasts
+  with their timers, a drag, and an open modal. A form keeps its page, focus,
+  answers and errors. `TextInputModel`, `TextAreaModel` and `TableModel` have
+  `copyWith(styles: ...)`. Dialogs, palettes and status bars get their styles
+  when you make them.
+- **Markdown.** `renderMarkdown()` turns markdown into styled text that is never
+  wider than you ask for: headings, lists, task lists, tables, quotes, code,
+  links, and images as their alt text. Put it in a `ViewportModel` to scroll it,
+  or print it with `format()`, which writes plain text to a pipe. Tables shrink
+  and wrap, and become lists in narrow terminals. Links are clickable where the
+  terminal is known to support it, and show their address elsewhere. Escape codes
+  in the text are removed, so text from outside cannot drive the terminal. See
+  `MarkdownStyles` and `example/markdown.dart`.
+- **Syntax highlighting.** `highlightCode()` colours Dart, JSON, YAML, shell and
+  diffs, and so does fenced code in `renderMarkdown()`. Set the colours with
+  `SyntaxStyles`. See `example/highlight.dart`.
+- **Images.** `ImageModel` shows a PNG in a program, and `printImage()` prints one
+  from a script. Ghostty and kitty get the real picture. `printImage()` also
+  sends it to iTerm2 and WezTerm. Other terminals with 256 colours get half
+  blocks, and the rest, pipes included, get the alt text. Real pictures were
+  tested in Ghostty only: the support for kitty, iTerm2 and WezTerm follows their
+  documentation. `detectImageProtocol()` says what is used, and `DART_TUI_IMAGES`
+  overrides it. See `example/image.dart`.
+- **Forms: dates and times.** `Field.date` and `Field.time` take typed or pasted
+  text and the arrow keys. The values are `CalendarDate` and `ClockTime`, with
+  `min` and `max`. `DateLocale` sets the order and the names of a date.
+- **Forms: checks that take time.** `validateAsync` takes an `AsyncCheck`, for
+  example one that asks a server, with a debounce and a timeout. The user can go
+  on to the next field; the form waits for the answer before it submits.
+- **Forms: rules between fields.** `Form(validate:)` gets all values and returns
+  errors by field key, such as a return date before the departure.
+- **Forms: columns.** `Group.rows` puts fields side by side, and below each other
+  when a terminal is narrow. See `example/booking.dart`.
+- `Field.confirm` and `Field.file` take `validate`. `Form.isChecking` says whether
+  a check runs.
+
+### Changed
+
+No public signature changed, but these change what you see:
+
+- **Text in scripts with spacing marks or joined consonants is wider,** such as
+  Hindi, Bengali, Tamil and Thai. `कि` and `กำ` are two cells and were one, as most
+  terminals draw them, so columns and borders after such text line up. If you
+  added spaces to make up for the old width, remove them. tmux 3.8 built with
+  utf8proc draws most of these marks without a cell, so there they are now off.
+- **`Style.inherit`: a colour that the child sets wins,** in whatever form each of
+  the two is set. A parent's `foregroundComplete` or `adaptiveForeground` won over
+  the child's `foregroundRgb`, and an RGB colour over a 256-colour index. The same
+  goes for backgrounds and border colours. If you want the parent's colour, do
+  not set one in the child. A child whose `CompleteColor` has no value for the
+  terminal gets no colour there, and no longer the parent's: give it that value.
+- **Tree labels all have the terminal's own text colour.** Labels without children
+  were a light grey that is hard to read on white. Set `TreeStyles.label` for the
+  old colour.
+- **The line below the tabs and the lines between table columns are grey,** the
+  colour of `TabsStyles.divider` and `TableStyles.separator`. They had the
+  terminal's text colour. So does the end of a help panel's top border.
+- **Forms** draw the `description` of every field, not only of input fields and
+  notes. They fit the terminal: long text wraps, and a tall page scrolls to the
+  active field. The view has the text cursor of the active field: if you draw a
+  form below other content, move `View.cursor` too.
+- **Forms: Enter in a file field** opens a directory, or chooses a file and goes
+  on. It went on without a choice. Tab does that now.
+- **`raw()` writes to the terminal.** It did nothing. An `update` that handled
+  `RawMsg` to write it does not get that message any more: remove that case.
+
+### Fixed
+
+- Tabs use `TabsStyles.content`, which had no effect.
+- The label of a tree node with children keeps its style after the `▾` or `▸`, and
+  a table cell that is cut in front of a wide character no longer moves the
+  columns after it.
+- With `FormStyles.light`, typed text had the colours for a dark background
+  (1.45:1 on white). It uses the light palette now. Your own `FormStyles` can set
+  the new `input` and `textArea`.
+- Forms: confirm, file and multi-select fields show their error, text fields show
+  the cursor, errors stay after a resize, and a file field no longer stays on
+  "Loading..." after opening a directory.
+- In terminals with 16 colours, chart series and the status colours of the dark
+  themes keep their hue instead of turning white or grey.
+- A toast that is cut to one line keeps an adaptive or per-profile border colour.
+- `truncateLeft` never returns more cells than you ask for:
+  `truncateLeft('你好世界', 3)` returned four.
+- The zero-width space (U+200B) and U+FEFF take no cell. Apple Terminal draws
+  U+200B in one.
+- `Canvas`: a combining mark after a colour code, such as a Thai vowel, no longer
+  makes the row a cell too short.
+
+### Known limits
+
+- Markdown does not take a theme's colours yet. It follows a light or dark
+  background on its own.
+- `Theme.auto` learns the background after the first frame. In a terminal that
+  does not answer, `COLORFGBG` decides, and without it the background counts as
+  dark.
+- Nord, Dracula and Catppuccin Mocha keep their known colours, and some of them
+  have a low contrast: muted text in Nord is 1.7:1.
+- A PNG that is damaged inside its pixel data can leave an empty area in Ghostty
+  and kitty.
+
+### Examples
+
+- [pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade),
+  the largest example app, shows the changelog between your version and the new
+  one before you upgrade a dependency, and marks breaking changes.
+
 ## 3.5.0 - 2026-12-23
 
 Parts for full-screen apps: modals, dialogs and toasts over your app, a command
