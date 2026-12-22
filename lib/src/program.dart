@@ -1021,6 +1021,9 @@ final class Program {
         case ReadPrimaryClipboardMsg():
           control('\x1b]52;p;?\x07');
           return false;
+        case RawMsg():
+          control('${msg.value}');
+          return false;
         case ClearScreenMsg():
           _renderer?.clearScreen();
           return true;
