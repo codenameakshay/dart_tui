@@ -54,6 +54,7 @@ final class InputStyles {
   static const InputStyles dark = InputStyles(
     label: Style(
       foregroundRgb: RgbColor(166, 173, 200), // Subtext0
+      foregroundComplete: CompleteColor(ansi: 8),
     ),
     focusedLabel: Style(
       foregroundRgb: RgbColor(203, 166, 247), // Mauve
@@ -77,7 +78,9 @@ final class InputStyles {
       foregroundRgb: RgbColor(136, 57, 239),
       isBold: true,
     ),
-    text: Style(foregroundRgb: RgbColor(76, 79, 105)),
+    text: Style(
+        foregroundRgb: RgbColor(76, 79, 105),
+        foregroundComplete: CompleteColor(ansi: 0)),
     placeholder: Style(
       foregroundRgb: RgbColor(108, 111, 133),
       isItalic: true,

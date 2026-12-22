@@ -34,7 +34,9 @@ final class ProgressStyles {
   static const ProgressStyles defaults = ProgressStyles(
     filled: Style(foregroundRgb: RgbColor(203, 166, 247)), // Mauve
     empty: Style(foregroundRgb: RgbColor(88, 91, 112)), // Surface2
-    label: Style(foregroundRgb: RgbColor(166, 173, 200)), // Subtext0
+    label: Style(
+        foregroundRgb: RgbColor(166, 173, 200),
+        foregroundComplete: CompleteColor(ansi: 8)), // Subtext0
     percent: Style(
       foregroundRgb: RgbColor(205, 214, 244), // Text
       isBold: true,

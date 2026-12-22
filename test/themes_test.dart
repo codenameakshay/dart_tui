@@ -533,6 +533,112 @@ void main() {
     }
   });
 
+  test('16 colours keep muted text apart from normal text', () {
+    Style.defaultProfile = ColorProfile.ansi;
+    int slot(Style style) {
+      final code = int.parse(
+          RegExp(r'\x1b\[(3[0-7]|9[0-7])m').firstMatch(style.render('x'))![1]!);
+      return code >= 90 ? code - 82 : code - 30;
+    }
+
+    for (final dark in [true, false]) {
+      final list = FullListStyles.forDarkBackground(dark);
+      final form = FormStyles.forDarkBackground(dark);
+      final input = InputStyles.forDarkBackground(dark);
+      final area = TextAreaStyles.forDarkBackground(dark);
+      final palette = CommandPaletteStyles.forDarkBackground(dark);
+      for (final (name, muted, text) in [
+        ('list description', list.description, list.normalTitle),
+        ('list status', list.statusBar, list.normalTitle),
+        ('list without results', list.noResults, list.normalTitle),
+        ('form description', form.description, form.title),
+        ('form help', form.help, form.title),
+        ('input label', input.label, input.text),
+        ('input placeholder', input.placeholder, input.text),
+        ('input suggestion', input.suggestion, input.text),
+        ('text area placeholder', area.placeholder, area.text),
+        ('palette placeholder', palette.placeholder, palette.query),
+        ('palette disabled', palette.disabled, palette.title),
+        ('palette description', palette.description, palette.title),
+        ('palette without results', palette.noResults, palette.title),
+        if (dark) ...[
+          ('palette key hint', palette.keyHint, palette.title),
+          ('help', HelpStyles.dark.description, list.normalTitle),
+          ('tabs', TabsStyles.defaults.inactiveTab, list.normalTitle),
+          (
+            'multi select',
+            MultiSelectStyles.defaults.statusBar,
+            MultiSelectStyles.defaults.normalItem
+          ),
+          (
+            'progress',
+            ProgressStyles.defaults.label,
+            ProgressStyles.defaults.percent
+          ),
+          ('dialog', DialogStyles.defaults.button, list.normalTitle),
+        ],
+      ]) {
+        expect(slot(muted), isNot(slot(text)),
+            reason: '${dark ? 'dark' : 'light'} $name');
+      }
+
+      // What is drawn on the selected row and on the status bar has another
+      // slot than their background.
+      final bar = StatusBarStyles.forDarkBackground(dark);
+      int background(Style style) {
+        final code = int.parse(RegExp(r'\x1b\[(4[0-7]|10[0-7])m')
+            .firstMatch(style.render('x'))![1]!);
+        return code >= 100 ? code - 92 : code - 40;
+      }
+
+      for (final (name, style, row) in [
+        ('selected title', palette.selected, palette.selected),
+        ('key hint', palette.keyHint, palette.selected),
+        ('match', palette.match, palette.selected),
+        ('group', palette.group, palette.selected),
+        ('status bar', bar.bar, bar.bar),
+        ('hint', bar.hints.description, bar.bar),
+      ]) {
+        expect(_contrast(_palette(slot(style)), _palette(background(row))),
+            greaterThanOrEqualTo(2.9),
+            reason: '${dark ? 'dark' : 'light'} $name');
+      }
+    }
+
+    // auto has one slot for light and dark, and the muted text of
+    // high-contrast-light is black on purpose.
+    for (final theme in Theme.builtIn) {
+      if (theme == Theme.auto || theme == Theme.highContrastLight) continue;
+      expect(slot(theme.muted), isNot(slot(theme.base)), reason: theme.name);
+    }
+  });
+
+  test('default styles name slots for 16 colours only', () {
+    for (final dark in [true, false]) {
+      _defaults(dark: dark).forEach((name, styles) {
+        for (final style in styles) {
+          final complete = style.foregroundComplete;
+          final behind = style.backgroundComplete;
+          expect((
+            complete?.trueColor,
+            complete?.ansi256,
+            behind?.trueColor,
+            behind?.ansi256
+          ), (
+            null,
+            null,
+            null,
+            null
+          ), reason: name);
+          if (complete != null) {
+            expect(style.foregroundRgb ?? style.adaptiveForeground, isNotNull,
+                reason: name);
+          }
+        }
+      });
+    }
+  });
+
   test('a 16-colour slot does not change the other profiles', () {
     CompleteColor? dropAnsi(CompleteColor? c) =>
         c == null || (c.trueColor == null && c.ansi256 == null)

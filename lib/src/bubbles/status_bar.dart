@@ -56,6 +56,7 @@ final class StatusBarStyles {
   static const StatusBarStyles light = StatusBarStyles(
     bar: Style(
       foregroundRgb: RgbColor(76, 79, 105),
+      foregroundComplete: CompleteColor(ansi: 0),
       backgroundRgb: RgbColor(204, 208, 218),
     ),
     left: Style(isBold: true),

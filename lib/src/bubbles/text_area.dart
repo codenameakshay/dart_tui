@@ -36,7 +36,9 @@ final class TextAreaStyles {
   );
 
   static const TextAreaStyles light = TextAreaStyles(
-    text: Style(foregroundRgb: RgbColor(76, 79, 105)),
+    text: Style(
+        foregroundRgb: RgbColor(76, 79, 105),
+        foregroundComplete: CompleteColor(ansi: 0)),
     placeholder: Style(
       foregroundRgb: RgbColor(108, 111, 133),
       isItalic: true,

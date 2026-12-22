@@ -91,6 +91,7 @@ final class FullListStyles {
     ),
     description: Style(
       foregroundRgb: RgbColor(166, 173, 200), // Subtext0
+      foregroundComplete: CompleteColor(ansi: 8),
     ),
     cursor: Style(
       foregroundRgb: RgbColor(203, 166, 247), // Mauve
@@ -108,21 +109,29 @@ final class FullListStyles {
     ),
     noResults: Style(
       foregroundRgb: RgbColor(166, 173, 200),
+      foregroundComplete: CompleteColor(ansi: 8),
     ),
   );
 
   static const FullListStyles light = FullListStyles(
-    title: Style(foregroundRgb: RgbColor(76, 79, 105), isBold: true),
+    title: Style(
+        foregroundRgb: RgbColor(76, 79, 105),
+        foregroundComplete: CompleteColor(ansi: 0),
+        isBold: true),
     selectedTitle: Style(
       foregroundRgb: RgbColor(239, 241, 245),
       backgroundRgb: RgbColor(136, 57, 239),
       isBold: true,
     ),
-    normalTitle: Style(foregroundRgb: RgbColor(76, 79, 105)),
+    normalTitle: Style(
+        foregroundRgb: RgbColor(76, 79, 105),
+        foregroundComplete: CompleteColor(ansi: 0)),
     description: Style(foregroundRgb: RgbColor(108, 111, 133)),
     cursor: Style(foregroundRgb: RgbColor(136, 57, 239), isBold: true),
     filterPrompt: Style(foregroundRgb: RgbColor(30, 102, 245), isBold: true),
-    filterInput: Style(foregroundRgb: RgbColor(76, 79, 105)),
+    filterInput: Style(
+        foregroundRgb: RgbColor(76, 79, 105),
+        foregroundComplete: CompleteColor(ansi: 0)),
     statusBar: Style(foregroundRgb: RgbColor(108, 111, 133)),
     noResults: Style(foregroundRgb: RgbColor(108, 111, 133)),
   );

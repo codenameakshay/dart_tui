@@ -80,7 +80,6 @@ final class _CursorModelDemoModel extends Model {
   View view() {
     final dim = const Style(
       foregroundRgb: RgbColor(88, 91, 112),
-      isDim: true,
     );
     final label = const Style(
       foregroundRgb: RgbColor(205, 214, 244),

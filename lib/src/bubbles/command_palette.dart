@@ -160,6 +160,8 @@ final class CommandPaletteStyles {
     selected: Style(
       foregroundRgb: RgbColor(205, 214, 244), // Text
       backgroundRgb: RgbColor(69, 71, 90), // Surface1
+      // The nearest slot is grey, which is too close to the text.
+      backgroundComplete: CompleteColor(ansi: 4),
       isBold: true,
     ),
     disabled: Style(
@@ -170,20 +172,32 @@ final class CommandPaletteStyles {
       isBold: true,
       isUnderline: true,
     ),
-    keyHint: Style(foregroundRgb: RgbColor(166, 173, 200)), // Subtext0
-    description: Style(foregroundRgb: RgbColor(166, 173, 200)), // Subtext0
-    noResults: Style(foregroundRgb: RgbColor(166, 173, 200)), // Subtext0
+    keyHint: Style(
+      foregroundRgb: RgbColor(166, 173, 200), // Subtext0
+      foregroundComplete: CompleteColor(ansi: 8),
+    ),
+    description: Style(
+        foregroundRgb: RgbColor(166, 173, 200),
+        foregroundComplete: CompleteColor(ansi: 8)), // Subtext0
+    noResults: Style(
+        foregroundRgb: RgbColor(166, 173, 200),
+        foregroundComplete: CompleteColor(ansi: 8)), // Subtext0
   );
 
   static const CommandPaletteStyles light = CommandPaletteStyles(
     prompt: Style(foregroundRgb: RgbColor(136, 57, 239), isBold: true),
-    query: Style(foregroundRgb: RgbColor(76, 79, 105)),
+    query: Style(
+        foregroundRgb: RgbColor(76, 79, 105),
+        foregroundComplete: CompleteColor(ansi: 0)),
     placeholder: Style(foregroundRgb: RgbColor(108, 111, 133), isItalic: true),
     rule: Style(foregroundRgb: RgbColor(140, 143, 161)),
     group: Style(foregroundRgb: RgbColor(30, 102, 245)),
-    title: Style(foregroundRgb: RgbColor(76, 79, 105)),
+    title: Style(
+        foregroundRgb: RgbColor(76, 79, 105),
+        foregroundComplete: CompleteColor(ansi: 0)),
     selected: Style(
       foregroundRgb: RgbColor(76, 79, 105),
+      foregroundComplete: CompleteColor(ansi: 0),
       backgroundRgb: RgbColor(204, 208, 218),
       isBold: true,
     ),
@@ -193,7 +207,10 @@ final class CommandPaletteStyles {
       isBold: true,
       isUnderline: true,
     ),
-    keyHint: Style(foregroundRgb: RgbColor(92, 95, 119)),
+    keyHint: Style(
+      foregroundRgb: RgbColor(92, 95, 119),
+      foregroundComplete: CompleteColor(ansi: 0),
+    ),
     description: Style(foregroundRgb: RgbColor(92, 95, 119)),
     noResults: Style(foregroundRgb: RgbColor(92, 95, 119)),
   );

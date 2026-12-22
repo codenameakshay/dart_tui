@@ -25,7 +25,7 @@ final class FocusBlurModel extends Model {
     v.reportFocus = true;
     final statusStyle = focused
         ? const Style().foregroundColor256(82)
-        : const Style().foregroundColor256(196).dim();
+        : const Style().foregroundColor256(196);
     final status = statusStyle.render(focused ? '● Focused' : '○ Blurred');
     v.content = 'Focus/Blur Detection\n\n'
         '$status\n\n'

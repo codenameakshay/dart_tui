@@ -112,6 +112,7 @@ final class Theme {
     ),
     muted: Style(
       foregroundRgb: RgbColor(166, 173, 200), // #A6ADC8 Subtext0
+      foregroundComplete: CompleteColor(ansi: 8),
     ),
     accent: Style(
       foregroundRgb: RgbColor(203, 166, 247), // #CBA6F7 Mauve
