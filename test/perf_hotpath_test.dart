@@ -140,7 +140,7 @@ void rendererTests() {
 
       // Both sides do the same amount of work, in turns, and only their fastest
       // runs count, so a busy machine slows both alike.
-      const rows = 40;
+      const rows = 60;
       final short = 'x' * 1000;
       final long = short * rows;
       render(short, rows); // Warm up.
@@ -153,7 +153,7 @@ void rendererTests() {
         longest / shortest,
         lessThan(15),
         reason: 'about 1 is expected; a row that rescans every remaining '
-            'suffix takes about 40 times as long',
+            'suffix takes many times as long',
       );
     });
 

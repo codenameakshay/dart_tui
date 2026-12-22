@@ -192,6 +192,7 @@ void main() {
       expect(open(style), '\x1b[38;2;1;1;1m');
       expect(open(const Style().inherit(style).withBorder(Border.normal)),
           '\x1b[38;2;1;1;1m');
+      expect(open(style.withHeight(null)), '\x1b[38;2;1;1;1m');
     });
 
     test('complete follows the profile and falls back for a missing one', () {
@@ -201,6 +202,11 @@ void main() {
       expect(open(style.withProfile(ColorProfile.ansi)), '\x1b[35m');
       expect(open(style.withProfile(ColorProfile.noColor)), '');
       expect(open(style.withHeight(null).withProfile(ColorProfile.ansi)),
+          '\x1b[35m');
+      expect(
+          open(const Style(border: Border.normal)
+              .inherit(style)
+              .withProfile(ColorProfile.ansi)),
           '\x1b[35m');
     });
   });
