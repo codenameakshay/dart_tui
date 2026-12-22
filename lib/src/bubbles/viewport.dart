@@ -147,7 +147,16 @@ final class ViewportModel extends Model {
   Map<int, List<int>> get _highlightIndicesByLine =>
       _derived.highlightIndicesByLine ??= _indexHighlightsByLine(highlights);
 
+  /// The rows of the content, as they are wrapped at this [width].
   int get totalLines => _rows.length;
+
+  /// The columns of the content: its longest line, or [visibleColumns] with
+  /// [softWrap], which leaves nothing to scroll sideways.
+  int get totalColumns => softWrap ? visibleColumns : _longestLineWidthValue;
+
+  /// The columns of the content that show at once: [width] without the gutter.
+  int get visibleColumns => _visibleContentWidth;
+
   int get logicalLineCount => _logicalLines.length;
   bool get atTop => yOffset <= 0;
   bool get atBottom => yOffset >= _maxYOffset;
@@ -256,6 +265,10 @@ final class ViewportModel extends Model {
       _withXOffset(xOffset - columns.clamp(0, _maxXOffset));
   ViewportModel scrollRight(int columns) =>
       _withXOffset(xOffset + columns.clamp(0, _maxXOffset));
+
+  /// Scrolls sideways so that [column] is the first one that shows. Does
+  /// nothing with [softWrap].
+  ViewportModel scrollToColumn(int column) => _withXOffset(column);
 
   /// The same content, options and highlights in another size.
   ///

@@ -26,3 +26,8 @@ export 'bubbles/themes.dart';
 export 'bubbles/timer.dart';
 export 'bubbles/tree.dart';
 export 'bubbles/viewport.dart';
+
+export 'bubbles/mouse_zones.dart';
+export 'bubbles/scrollbar.dart';
+export 'bubbles/split_pane.dart';
+export 'bubbles/status_bar.dart';

@@ -1,0 +1,14 @@
+ Chapters             │                                                │
+› Getting started     │1. A model holds the state. Update takes a mess █
+  Layout              │age. A model holds the state. Update takes a me █
+  Mouse               │ssage. A model holds the state. Update takes a  │
+  日本語 text         │message. A model holds the state. Update takes  │
+  Colours             │a message.                                      │
+                      │                                                │
+                      │2. A model holds the state. Update takes a mess │
+                      │age. A model holds the state. Update takes a me │
+                      │ssage. A model holds the state. Update takes a  │
+                      │message. A model holds the state. Update takes  │
+                      │a message.                                      │
+                      │                                                │
+[ < ] [ > ]    Getting started q quit · ↑/↓ scroll · shift+←/→ resize 2%
