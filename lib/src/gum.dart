@@ -148,24 +148,34 @@ void format(
   bool? plain,
   StringSink? output,
 }) {
+  final toStdout = output == null || identical(output, stdout);
   final env = Platform.environment;
   bool on(String? value) =>
-      !const {'', '0', 'false'}.contains((value ?? '').toLowerCase());
-  final columns = stdout.hasTerminal ? stdout.terminalColumns : 0;
-  final profile = Style.defaultProfile;
-  if (output == null) {
-    // Never more colour than the app asked for.
-    final detected = detectColorProfile();
-    if (detected.index < profile.index) Style.defaultProfile = detected;
+      !const {'', '0', 'false'}.contains((value ?? '').trim().toLowerCase());
+  var resolvedWidth = width;
+  if (resolvedWidth == null) {
+    var columns = 0;
+    try {
+      if (stdout.hasTerminal) columns = stdout.terminalColumns;
+    } on StdoutException {
+      columns = 0;
+    }
+    resolvedWidth = columns > 0 ? columns.clamp(1, 120) : 80;
   }
+  final profile = Style.defaultProfile;
   try {
+    if (toStdout) {
+      // Never more colour than the app asked for.
+      final detected = detectColorProfile();
+      if (detected.index < profile.index) Style.defaultProfile = detected;
+    }
     (output ?? stdout).writeln(renderMarkdown(
       markdown,
-      width: width ?? (columns > 0 ? columns.clamp(1, 120) : 80),
+      width: resolvedWidth,
       styles: styles,
       hyperlinks: hyperlinks,
       plain: plain ??
-          output == null &&
+          toStdout &&
               (isPlainOutput(env, stdoutIsTerminal()) ||
                   on(env['DART_TUI_ACCESSIBLE']) ||
                   on(env['ACCESSIBLE'])),

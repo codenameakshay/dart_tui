@@ -60,7 +60,18 @@ links are clickable. Broken markdown never throws.
 ''';
 
 Future<void> main(List<String> args) async {
-  final source = args.isEmpty ? _sample : File(args.first).readAsStringSync();
+  final String source;
+  if (args.isEmpty) {
+    source = _sample;
+  } else {
+    try {
+      source = File(args.first).readAsStringSync();
+    } on FileSystemException catch (error) {
+      stderr.writeln('${error.message}: ${args.first}');
+      exitCode = 1;
+      return;
+    }
+  }
   if (!stdout.hasTerminal) {
     format(source);
     return;
@@ -69,23 +80,37 @@ Future<void> main(List<String> args) async {
 }
 
 final class MarkdownViewer extends Model {
-  MarkdownViewer(this.source, {ViewportModel? page})
-      : page = page ?? ViewportModel(width: 0, height: 0);
+  MarkdownViewer(
+    this.source, {
+    ViewportModel? page,
+    this.windowWidth = 0,
+    this.windowHeight = 0,
+  }) : page = page ?? ViewportModel(width: 0, height: 0);
 
   final String source;
   final ViewportModel page;
+  final int windowWidth;
+  final int windowHeight;
 
   /// The page for a [width] x [height] window, at the same place in the text.
   MarkdownViewer _layout(int width, int height) {
-    final textWidth = (width - 4).clamp(1, 90);
+    final margin = width >= 6 ? 2 : 0;
+    final footer = height >= 3 ? 2 : 0;
+    final textWidth = (width - margin * 2).clamp(1, 90);
+    final pageHeight = (height - footer).clamp(1, height < 1 ? 1 : height);
     final next = ViewportModel(
       content: renderMarkdown(source, width: textWidth),
       width: textWidth,
-      height: (height - 2).clamp(1, height < 1 ? 1 : height),
+      height: pageHeight,
     );
     final line =
         page.atTop ? 0 : page.scrollPercent * (next.totalLines - next.height);
-    return MarkdownViewer(source, page: next.scrollTo(line.round()));
+    return MarkdownViewer(
+      source,
+      page: next.scrollTo(line.round()),
+      windowWidth: width,
+      windowHeight: height,
+    );
   }
 
   @override
@@ -94,25 +119,40 @@ final class MarkdownViewer extends Model {
       case WindowSizeMsg(:final width, :final height):
         return (_layout(width, height), null);
       case BackgroundColorMsg():
+        if (windowWidth <= 0 || windowHeight <= 0) return (this, null);
         // Colours are chosen when the text is rendered, so render it again.
-        return (_layout(page.width + 4, page.height + 2), null);
+        return (_layout(windowWidth, windowHeight), null);
       case KeyMsg(key: 'q' || 'ctrl+c' || 'esc'):
         return (this, () => quit());
       default:
         final (next, cmd) = page.update(msg);
-        return (MarkdownViewer(source, page: next as ViewportModel), cmd);
+        return (
+          MarkdownViewer(
+            source,
+            page: next as ViewportModel,
+            windowWidth: windowWidth,
+            windowHeight: windowHeight,
+          ),
+          cmd,
+        );
     }
   }
 
   @override
   View view() {
-    final percent = (page.scrollPercent * 100).round();
-    final help =
-        truncate('↑/↓ scroll · space page · q quit   $percent%', page.width);
-    return newView([
-      for (final line in page.view().content.split('\n')) '  $line',
-      '',
-      '  ${const Style(isDim: true).render(help)}',
-    ].join('\n'));
+    if (windowWidth <= 0 || windowHeight <= 0) return newView('');
+    final pad = windowWidth >= 6 ? '  ' : '';
+    final lines = [
+      for (final line in page.view().content.split('\n')) '$pad$line',
+    ];
+    if (windowHeight >= 3) {
+      final percent = (page.scrollPercent * 100).round();
+      final help =
+          truncate('↑/↓ scroll · space page · q quit   $percent%', page.width);
+      lines
+        ..add('')
+        ..add('$pad${const Style(isDim: true).render(help)}');
+    }
+    return newView(lines.join('\n'));
   }
 }

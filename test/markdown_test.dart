@@ -5,6 +5,8 @@ import 'package:dart_tui/dart_tui.dart';
 import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
 
+import '../example/markdown.dart' as example;
+
 /// Escape-free output, which shows the structure as text.
 String plain(String source, [int width = 60]) =>
     renderMarkdown(source, width: width, plain: true);
@@ -837,7 +839,169 @@ void main() {
       expect(result.stdout, startsWith('# '));
       expect(result.stdout, isNot(contains('\x1b')));
     });
+
+    test('treats explicit output: stdout like default stdout', () {
+      final fake = _FakeStdout();
+      IOOverrides.runZoned(() {
+        format('# Hi', output: stdout);
+      }, stdout: () => fake);
+      expect(fake.text, '# Hi\n');
+      expect(fake.text, isNot(contains('\x1b')));
+    });
+
+    test('falls back to width 80 when terminalColumns throws StdoutException',
+        () {
+      final fake = _FakeStdout(
+        terminal: true,
+        columnsError: const StdoutException('no size'),
+      );
+      IOOverrides.runZoned(() {
+        format('# Hi');
+        format('---');
+      }, stdout: () => fake);
+      final lines = stripAnsi(fake.text).trimRight().split('\n');
+      expect(lines, hasLength(2));
+      expect(lines.first, anyOf('Hi', '# Hi'));
+      expect(lines.last, '─' * 80);
+    });
+
+    test('explicit width does not probe stdout terminal size', () {
+      final fake = _FakeStdout(
+        terminalError: StateError('should not probe'),
+        columnsError: StateError('should not probe'),
+      );
+      final out = StringBuffer();
+      IOOverrides.runZoned(() {
+        format('# Hi', output: out, width: 40);
+      }, stdout: () => fake);
+      expect(out.toString(), '${styled('# Hi', width: 40)}\n');
+    });
+
+    test('restores Style.defaultProfile when writing throws', () {
+      expect(() => format('# Hi', output: _ThrowingSink()), throwsStateError);
+      expect(Style.defaultProfile, ColorProfile.trueColor);
+
+      ColorProfile? profileDuringWrite;
+      final fake = _FakeStdout(
+        onWrite: () {
+          profileDuringWrite = Style.defaultProfile;
+          throw StateError('stdout write failed');
+        },
+      );
+      IOOverrides.runZoned(() {
+        expect(() => format('# Hi'), throwsStateError);
+      }, stdout: () => fake);
+      expect(profileDuringWrite, ColorProfile.noColor);
+      expect(Style.defaultProfile, ColorProfile.trueColor);
+    });
   });
+
+  group('example/markdown.dart', () {
+    test('BackgroundColorMsg before WindowSizeMsg does not lay out', () {
+      final initial = example.MarkdownViewer(sample);
+      expect(initial.page.width, 0);
+      final (next, _) = initial.update(BackgroundColorMsg(0x000000));
+      final viewer = next as example.MarkdownViewer;
+      expect(viewer.page.width, 0);
+      expect(initial.view().content, '');
+      expect(viewer.view().content, '');
+    });
+
+    test('tiny terminal does not overflow width or height', () {
+      for (final (width, height) in const [(1, 1), (3, 2)]) {
+        final (viewer, _) =
+            example.MarkdownViewer(sample).update(WindowSizeMsg(width, height));
+        final lines = viewer.view().content.split('\n');
+        expect(lines.length, lessThanOrEqualTo(height),
+            reason: '${width}x$height');
+        for (final line in lines) {
+          expect(getWidth(line), lessThanOrEqualTo(width),
+              reason: '${width}x$height: $line');
+        }
+      }
+    });
+
+    test('missing file exits non-zero with a clean error message', () async {
+      final result = await Process.run(
+        Platform.resolvedExecutable,
+        ['run', 'example/markdown.dart', '.dart_tool/no_such_markdown_file.md'],
+      );
+      expect(result.exitCode, isNot(0));
+      expect(result.stdout, isEmpty);
+      expect(result.stderr, isNotEmpty);
+      expect(result.stderr, isNot(contains('#0')));
+    });
+  });
+}
+
+final class _FakeStdout implements Stdout {
+  _FakeStdout({
+    this.terminal = false,
+    this.terminalError,
+    this.columnsError,
+    this.onWrite,
+  });
+
+  final bool terminal;
+  final Object? terminalError;
+  final Object? columnsError;
+  final void Function()? onWrite;
+  final _buffer = StringBuffer();
+
+  String get text => _buffer.toString();
+
+  @override
+  bool get hasTerminal {
+    final error = terminalError;
+    if (error != null) throw error;
+    return terminal;
+  }
+
+  @override
+  int get terminalColumns {
+    final error = columnsError;
+    if (error != null) throw error;
+    return 80;
+  }
+
+  @override
+  void write(Object? object) {
+    onWrite?.call();
+    _buffer.write(object);
+  }
+
+  @override
+  void writeln([Object? object = '']) {
+    onWrite?.call();
+    _buffer.writeln(object);
+  }
+
+  @override
+  void writeAll(Iterable<Object?> objects, [String separator = '']) {
+    onWrite?.call();
+    _buffer.writeAll(objects, separator);
+  }
+
+  @override
+  void writeCharCode(int charCode) {
+    onWrite?.call();
+    _buffer.writeCharCode(charCode);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _ThrowingSink implements StringSink {
+  @override
+  void write(Object? object) => throw StateError('write failed');
+  @override
+  void writeln([Object? object = '']) => throw StateError('write failed');
+  @override
+  void writeAll(Iterable<Object?> objects, [String separator = '']) =>
+      throw StateError('write failed');
+  @override
+  void writeCharCode(int charCode) => throw StateError('write failed');
 }
 
 final class _Viewer extends Model {
