@@ -156,7 +156,9 @@ final class Style {
   final RgbColor? borderForeground;
 
   /// [borderForeground] per terminal colour profile. Takes precedence over
-  /// [adaptiveBorderForeground] and [borderForeground].
+  /// [adaptiveBorderForeground] and [borderForeground]. With only
+  /// [CompleteColor.ansi], it goes when the border colour is replaced, like
+  /// [foregroundComplete].
   final CompleteColor? borderForegroundComplete;
 
   /// [borderForeground] for a light or dark background, chosen as for
@@ -482,8 +484,12 @@ final class Style {
       margin: margin ?? this.margin,
       border: border ?? this.border,
       borderForeground: borderForeground ?? this.borderForeground,
-      borderForegroundComplete:
-          borderForegroundComplete ?? this.borderForegroundComplete,
+      borderForegroundComplete: borderForegroundComplete ??
+          _slotAfter(
+            this.borderForegroundComplete,
+            old: this.borderForeground ?? this.adaptiveBorderForeground,
+            next: borderForeground ?? adaptiveBorderForeground,
+          ),
       adaptiveBorderForeground:
           adaptiveBorderForeground ?? this.adaptiveBorderForeground,
       borderBackground: borderBackground ?? this.borderBackground,

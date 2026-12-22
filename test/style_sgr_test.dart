@@ -357,6 +357,59 @@ void main() {
           style.copyWith(foregroundRgb: red, foregroundComplete: slot);
       expect(given.foregroundComplete, same(slot));
     });
+
+    test('a new border colour drops it too, but nothing else does', () {
+      String edge(Style style) =>
+          style.withProfile(ColorProfile.ansi).render('x').split('╭').first;
+      const rgb = Style(
+          border: Border.rounded,
+          borderForeground: grey,
+          borderForegroundComplete: slot);
+      const old = AdaptiveColor(light: grey, dark: grey);
+      const adaptiveOld = Style(
+          border: Border.rounded,
+          adaptiveBorderForeground: old,
+          borderForegroundComplete: slot);
+      for (final style in [rgb, adaptiveOld]) {
+        expect(edge(style), '\x1b[90m');
+        expect(edge(style.withAdaptiveBorderForeground(adaptive)), '\x1b[91m');
+        expect(
+            style.withBorderForeground(red).borderForegroundComplete, isNull);
+        for (final next in [
+          style.foregroundColorRgb(255, 0, 0),
+          style.backgroundColorRgb(255, 0, 0),
+          style.withBorderBackground(red),
+          style.withBorderTitle('T'),
+          style.withBorder(Border.thick),
+          style.withWidth(3),
+          style.copyWith(borderForeground: red, borderForegroundComplete: slot),
+        ]) {
+          expect(next.borderForegroundComplete, same(slot));
+        }
+      }
+      expect(edge(rgb.withBorderForeground(red)), '\x1b[91m');
+      expect(edge(rgb.copyWith(borderForeground: red)), '\x1b[91m');
+
+      // There was no colour that it could belong to, or it has more profiles.
+      const alone =
+          Style(border: Border.rounded, borderForegroundComplete: slot);
+      expect(edge(alone.withBorderForeground(red)), '\x1b[90m');
+      const both = CompleteColor(ansi256: 146, ansi: 8);
+      final full = rgb.withBorderForegroundComplete(both);
+      expect(full.withBorderForeground(red).borderForegroundComplete, both);
+    });
+
+    test('the boxes of a theme take another border colour', () {
+      String edge(Style style) =>
+          style.withProfile(ColorProfile.ansi).render('x').split('╭').first;
+      for (final (box, before) in [
+        (Theme.catppuccin.modalStyles.box, '\x1b[95m'),
+        (Theme.catppuccin.toastStyles.success, '\x1b[92m'),
+      ]) {
+        expect(edge(box), before);
+        expect(edge(box.withBorderForeground(red)), '\x1b[91m');
+      }
+    });
   });
 
   group('styles that skip spaces', () {
