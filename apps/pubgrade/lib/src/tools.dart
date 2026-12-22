@@ -1,0 +1,274 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:io' as io show pid;
+
+import 'package:dart_tui/dart_tui.dart' show stripAnsi;
+import 'package:path/path.dart' as p;
+
+import 'errors.dart';
+
+/// Asks a running tool to stop, and tells who is running.
+final class Cancel {
+  Cancel({this.onStart});
+
+  /// Called with the process id of each tool that starts.
+  final void Function(int pid)? onStart;
+
+  final _completer = Completer<void>();
+  bool get requested => _completer.isCompleted;
+  Future<void> get future => _completer.future;
+  void request() {
+    if (!requested) _completer.complete();
+  }
+}
+
+final class ToolResult {
+  ToolResult(this.exitCode, this.stdout, this.lines);
+  final int exitCode;
+  final String stdout;
+
+  /// stdout and stderr in the order they came, without escape codes. Only the
+  /// last [maxLines].
+  final List<String> lines;
+
+  static const maxLines = 2000;
+}
+
+/// Runs a program and waits for it. Tests replace it.
+typedef RunTool = Future<ToolResult> Function(
+  String executable,
+  List<String> arguments, {
+  required String workingDirectory,
+  void Function(String line)? onLine,
+  Cancel? cancel,
+});
+
+/// Whether [executable] needs a shell on Windows. `dart` and `flutter` on PATH
+/// or an FVM `flutter.bat` are batch files, which `CreateProcess` cannot run
+/// directly without `cmd.exe`.
+bool needsWindowsShell(String executable, {bool? isWindows}) {
+  final windows = isWindows ?? Platform.isWindows;
+  if (!windows) return false;
+  final context = p.windows;
+  return !context.isAbsolute(executable) ||
+      const {'.bat', '.cmd'}
+          .contains(context.extension(executable).toLowerCase());
+}
+
+/// The real [RunTool]. When [cancel] is requested it stops the program and
+/// everything the program started, and returns only when they are all gone, so
+/// nothing can write to the project afterwards.
+///
+/// Throws [AppError] when [executable] is not installed.
+Future<ToolResult> runTool(
+  String executable,
+  List<String> arguments, {
+  required String workingDirectory,
+  void Function(String line)? onLine,
+  Cancel? cancel,
+}) async {
+  if (cancel?.requested ?? false) {
+    return ToolResult(ExitCode.cancelled, '', const []);
+  }
+  final Process process;
+  try {
+    process = await Process.start(
+      executable,
+      arguments,
+      workingDirectory: workingDirectory,
+      runInShell: needsWindowsShell(executable),
+    );
+  } on ProcessException {
+    throw AppError(
+        ExitCode.unavailable,
+        'Cannot run "$executable". '
+        'Check that it is installed and in your PATH.');
+  }
+  if (cancel?.requested ?? false) {
+    await killTree(process.pid);
+    await process.exitCode;
+    return ToolResult(ExitCode.cancelled, '', const []);
+  }
+  try {
+    cancel?.onStart?.call(process.pid);
+  } catch (_) {
+    await killTree(process.pid);
+    await process.exitCode;
+    rethrow;
+  }
+  // The child never reads the terminal.
+  unawaited(process.stdin.close().catchError((Object _) {}));
+
+  final stdout = StringBuffer();
+  final lines = <String>[];
+  var closed = false;
+  final subs = <StreamSubscription<String>>[];
+  Future<void> read(Stream<List<int>> stream, {bool keep = false}) {
+    final done = Completer<void>();
+    final sub = stream
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .transform(const LineSplitter())
+        .listen(
+      (raw) {
+        if (closed) return;
+        if (keep) stdout.writeln(raw);
+        final line = stripAnsi(raw);
+        lines.add(line);
+        if (lines.length > ToolResult.maxLines) lines.removeAt(0);
+        onLine?.call(line);
+      },
+      onError: (Object _) {
+        if (!done.isCompleted) done.complete();
+      },
+      onDone: () {
+        if (!done.isCompleted) done.complete();
+      },
+      cancelOnError: true,
+    );
+    subs.add(sub);
+    return done.future;
+  }
+
+  final output =
+      Future.wait([read(process.stdout, keep: true), read(process.stderr)]);
+
+  var exited = false;
+  Future<void>? killed;
+  unawaited(cancel?.future.then((_) {
+    if (!exited) killed ??= killTree(process.pid);
+  }));
+  var code = await process.exitCode;
+  if (cancel?.requested ?? false) {
+    killed ??= killTree(process.pid);
+    await killed;
+    code = ExitCode.cancelled;
+  } else {
+    exited = true;
+  }
+  // A background process the tool left behind can keep its pipes open.
+  await output.timeout(const Duration(seconds: 2), onTimeout: () => []);
+  closed = true;
+  for (final sub in subs) {
+    unawaited(sub.cancel());
+  }
+  return ToolResult(code, '$stdout', lines);
+}
+
+/// Whether [commandLine] matches a tool run with [arguments] (and optional
+/// executable basename [tool]).
+bool matchesCommandLine(String commandLine, String arguments, {String? tool}) {
+  if (arguments.isEmpty) return false;
+  final argsPattern = RegExp('(?:^|\\s)${RegExp.escape(arguments)}(?:\\s|\$)');
+  if (!argsPattern.hasMatch(commandLine)) return false;
+  if (tool != null && tool.isNotEmpty) {
+    // flutter is a script that becomes `dart .../flutter_tools.snapshot`, so
+    // the name can go on after a `_`, but not with a letter or a digit.
+    final toolPattern = RegExp(
+      '(?:^|[\\s/\\\\"\'])${RegExp.escape(tool)}(?![a-z0-9])',
+      caseSensitive: false,
+    );
+    if (!toolPattern.hasMatch(commandLine)) return false;
+  }
+  return true;
+}
+
+/// Whether process [pid] runs a command with [arguments]. Process ids are used
+/// again, so check before stopping one from an earlier run.
+Future<bool> isRunning(int pid, String arguments, {String? tool}) async {
+  if (arguments.isEmpty) return false;
+  try {
+    final result = Platform.isWindows
+        ? await Process.run('powershell', [
+            '-NoProfile',
+            '-Command',
+            '(Get-CimInstance Win32_Process -Filter "ProcessId=$pid").CommandLine',
+          ])
+        : await Process.run('ps', ['-ww', '-p', '$pid', '-o', 'command=']);
+    if (result.exitCode != 0) return false;
+    return matchesCommandLine('${result.stdout}', arguments, tool: tool);
+  } on ProcessException {
+    return false;
+  }
+}
+
+/// Stops [pid] and every process below it, and waits until they are gone.
+/// `flutter pub get` runs pub in a child process that outlives its parent.
+Future<void> killTree(int pid) async {
+  if (pid == io.pid) return;
+  if (Platform.isWindows) {
+    try {
+      await Process.run('taskkill', ['/PID', '$pid', '/T', '/F']);
+    } on ProcessException {
+      Process.killPid(pid, ProcessSignal.sigkill);
+    }
+    return;
+  }
+  var tree = {pid};
+  final clock = Stopwatch()..start();
+  final signalled = <int>{};
+  while (true) {
+    final processes = <int, int>{};
+    final ProcessResult ps;
+    try {
+      ps = await Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
+    } on ProcessException {
+      Process.killPid(pid, ProcessSignal.sigkill);
+      return;
+    }
+    if (ps.exitCode != 0) {
+      Process.killPid(pid, ProcessSignal.sigkill);
+      return;
+    }
+    for (final line in const LineSplitter().convert('${ps.stdout}')) {
+      final parts = line.trim().split(RegExp(r'\s+'));
+      if (parts.length < 3) continue;
+      final id = int.tryParse(parts[0]);
+      final parent = int.tryParse(parts[1]);
+      final stat = parts[2];
+      // A zombie has ended; only its exit code is left.
+      if (id != null && parent != null && !stat.startsWith('Z')) {
+        processes[id] = parent;
+      }
+    }
+    for (var before = -1; before != tree.length;) {
+      before = tree.length;
+      tree = {
+        ...tree,
+        for (final MapEntry(key: id, value: parent) in processes.entries)
+          if (tree.contains(parent) && id != io.pid) id,
+      };
+    }
+    final alive = [
+      for (final id in tree)
+        if (id != io.pid && processes.containsKey(id)) id,
+    ];
+    if (alive.isEmpty) return;
+    // Drop dead PIDs so a reused PID cannot be pulled into the tree.
+    tree = alive.toSet();
+    final force = clock.elapsed > const Duration(seconds: 3);
+    for (final id in alive) {
+      if (force) {
+        Process.killPid(id, ProcessSignal.sigkill);
+      } else if (signalled.add(id)) {
+        Process.killPid(id);
+      }
+    }
+    // ponytail: a process stuck in the kernel ignores even SIGKILL; stop
+    // waiting for it.
+    if (clock.elapsed > const Duration(seconds: 6)) return;
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+  }
+}
+
+/// The `dart` or `flutter` to run for the project in [root].
+String sdkTool(String root, {required bool flutter}) {
+  if (flutter) {
+    // The project's own SDK, when fvm manages it.
+    final fvm = p.join(root, '.fvm', 'flutter_sdk', 'bin',
+        Platform.isWindows ? 'flutter.bat' : 'flutter');
+    return File(fvm).existsSync() ? fvm : 'flutter';
+  }
+  final exe = Platform.resolvedExecutable;
+  return p.basenameWithoutExtension(exe) == 'dart' ? exe : 'dart';
+}

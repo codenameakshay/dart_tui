@@ -150,7 +150,7 @@ void main() {
           ["No resize", "The frame is not redrawn when the terminal is resized."],
           ["Process stdin only", "`withInput(stream)` throws `ArgumentError`. `withInput(null)` returns `null` at once."],
           ["One reader at a time", "They throw `StateError` while a `Program` or an async prompt reads stdin (await it first), and under `TuiTester`."],
-          ["Signals from outside", "`kill` or `SIGTERM` during a sync prompt ends the process without restoring the terminal. There is no event loop to handle it."],
+          ["Signals from outside", "`kill` or `SIGTERM` during a sync prompt ends the process without restoring the terminal. There is no event loop to handle it. A hidden answer in plain mode is different: on macOS and Linux the echo comes back."],
           ["No stdin isolate", "They never start one."],
         ],
       },
@@ -161,8 +161,8 @@ void main() {
       },
       {
         type: "callout",
-        variant: "warn",
-        md: "On Windows the raw path is implemented, but only CI unit tests on windows-latest check it. Nobody has run it in an interactive console. The pseudo-terminal tests run on macOS and Linux only.",
+        variant: "note",
+        md: "On Windows, CI runs the sync and async prompts in a real console (ConPTY), from source and compiled.",
       },
     ],
     related: ["forms", "gum-helpers", "migrating-from-mason-logger"],
@@ -278,7 +278,7 @@ make kernel EXAMPLE=showcase && dart run tool/bin/showcase.dill`,
     blocks: [
       {
         type: "prose",
-        md: "See also `example/all_features.dart` for a component-integration demo, and the [Examples](/guides/examples) guide for the full catalogue of 60 runnable programs.",
+        md: "See also `example/all_features.dart` for a component-integration demo, and the [Examples](/guides/examples) guide for the full catalogue of 67 runnable programs.",
       },
     ],
     related: ["canvas", "styling"],

@@ -1,4 +1,6 @@
 // Tests for word-wrap in Style.render().
+import 'dart:math';
+
 import 'package:dart_tui/dart_tui.dart';
 import 'package:test/test.dart';
 
@@ -121,5 +123,29 @@ void main() {
         );
       }
     });
+  });
+
+  test('wrapping keeps every character and never makes a row too wide', () {
+    expect(
+      const Style(width: 11, wordWrap: true)
+          .render(' hellohello🙂')
+          .split('\n'),
+      ['           ', 'hellohello ', '🙂         '],
+    );
+    final random = Random(5);
+    const parts = ['a', 'hello', '界', '🙂', ' ', ' ', '\x1b[31m', '\x1b[0m'];
+    for (var i = 0; i < 3000; i++) {
+      final text = [
+        for (var n = random.nextInt(12); n >= 0; n--)
+          parts[random.nextInt(parts.length)],
+      ].join();
+      final width = 2 + random.nextInt(10);
+      final out = Style(width: width, wordWrap: true).render(text);
+      String letters(String s) => stripAnsi(s).replaceAll(RegExp(r'\s'), '');
+      expect(letters(out), letters(text), reason: '$width "$text"');
+      for (final line in out.split('\n')) {
+        expect(getWidth(line), width, reason: '$width "$text"');
+      }
+    }
   });
 }

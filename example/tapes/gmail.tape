@@ -10,7 +10,7 @@ Set Theme "Dracula"
 Set PlaybackSpeed 1.0
 
 Hide
-Type "dart compile kernel example/gmail/main.dart -o /tmp/gmail.dill >/dev/null && export PATH=$PWD/example/gmail/demo:$PATH && clear"
+Type "dart compile kernel example/gmail/main.dart -o /tmp/gmail.dill >/dev/null && export COLORTERM=truecolor PATH=$PWD/example/gmail/demo:$PATH && clear"
 Enter
 Wait@60s
 Type "dart run /tmp/gmail.dill"

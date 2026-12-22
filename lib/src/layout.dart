@@ -414,8 +414,6 @@ List<String> _fit(String content, int width, int height) {
     final runs = _asciiRuns(line);
     for (final token in runs ?? tokenizeAnsi(line)) {
       if (token.isControl) {
-        // A sequence cut off after ESC O would swallow what comes next.
-        if (token.value == '\x1bO') continue;
         // Past the edge, styles still count for the lines below.
         state.accept(token.value);
         if (close == null) out.write(token.value);
