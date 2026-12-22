@@ -959,7 +959,27 @@ final class _Yaml extends _Scanner {
 // ── Shell ────────────────────────────────────────────────────────────────────
 
 /// What the shell scanner is inside of.
-enum _ShellContext { code, substitution, backtick, quotes }
+enum _ShellContext {
+  code,
+  substitution,
+  arithmetic,
+  arithCmd,
+  array,
+  backtick,
+  quotes,
+}
+
+/// One level of nesting, and what is open in it.
+final class _ShellFrame {
+  _ShellFrame(this.kind);
+  final _ShellContext kind;
+  int parens = 0;
+  int cases = 0;
+  bool pattern = false;
+  bool inKeyword = false;
+  bool inCase = false;
+  bool inTest = false;
+}
 
 final class _Shell extends _Scanner {
   _Shell(super.code);
@@ -973,7 +993,7 @@ final class _Shell extends _Scanner {
   /// Keywords and commands that another command follows.
   static const _prefixes = {
     'if', 'then', 'else', 'elif', 'while', 'until', 'do', 'time', '{', '!', //
-    'sudo', 'exec', 'env', 'command',
+    'sudo', 'exec', 'env', 'command', 'function',
   };
   static const _declarations = {
     'export', 'local', 'readonly', 'declare', 'typeset', //
@@ -985,8 +1005,16 @@ final class _Shell extends _Scanner {
 
   static final _leadingTabs = RegExp('^\t+');
 
-  final _stack = [_ShellContext.code];
-  final _parens = [0];
+  final _stack = [_ShellFrame(_ShellContext.code)];
+  _ShellFrame get _frame => _stack.last;
+
+  bool get _inArithmetic =>
+      _frame.kind == _ShellContext.arithmetic ||
+      _frame.kind == _ShellContext.arithCmd;
+
+  /// Whether a word here is not a command: arithmetic, an array, or `[[`.
+  bool get _noCommand =>
+      _inArithmetic || _frame.kind == _ShellContext.array || _frame.inTest;
 
   /// How many backtick contexts are on [_stack].
   int _backticks = 0;
@@ -998,35 +1026,41 @@ final class _Shell extends _Scanner {
   /// Whether the words are names to declare, as after `export`.
   bool _declaring = false;
 
-  /// Whether the word `in` is a keyword, and whether it belongs to a `case`.
-  bool _in = false, _case = false;
-
-  /// Open `case` commands, and whether the next words are a pattern of one.
-  int _cases = 0;
-  bool _pattern = false;
+  /// Whether the last word was `function`, so the next word is its name.
+  bool _function = false;
 
   /// A single quote that nothing closes.
   bool _openQuote = false;
+
+  /// A `$'` that nothing closes.
+  bool _openAnsiQuote = false;
 
   @override
   void scan() {
     if (code.startsWith('#!')) toLineEnd(SyntaxKind.comment);
     while (!atEnd) {
-      _stack.last == _ShellContext.quotes ? _quotes() : _code();
+      _frame.kind == _ShellContext.quotes ? _quotes() : _code();
     }
   }
 
   void _push(_ShellContext context) {
-    _stack.add(context);
-    _parens.add(0);
+    _stack.add(_ShellFrame(context));
     if (context == _ShellContext.backtick) _backticks++;
-    if (context != _ShellContext.quotes) _command = true;
+    if (context == _ShellContext.arithmetic ||
+        context == _ShellContext.arithCmd ||
+        context == _ShellContext.array) {
+      _command = false;
+      _declaring = false;
+    } else if (context != _ShellContext.quotes) {
+      _command = true;
+    }
+    _function = false;
   }
 
   void _pop() {
-    if (_stack.removeLast() == _ShellContext.backtick) _backticks--;
-    _parens.removeLast();
+    if (_stack.removeLast().kind == _ShellContext.backtick) _backticks--;
     _command = false;
+    _function = false;
   }
 
   void _code() {
@@ -1059,23 +1093,49 @@ final class _Shell extends _Scanner {
       case 0x26 when at(pos + 1) == 0x3e: // &>
         pos++;
       case 0x3b || 0x26 || 0x7c: // ; & |
-        if (c == 0x3b && at(pos + 1) == c && _cases > 0) _pattern = true;
+        if (c == 0x3b) {
+          _frame.inTest = false;
+          if ((at(pos + 1) == c || at(pos + 1) == 0x26) && _frame.cases > 0) {
+            _frame.pattern = true; // ;; and ;& end a case item
+          }
+        }
         pos++;
         _nextCommand();
       case 0x28: // (
-        _parens.last++;
-        pos++;
-        _nextCommand();
+        if (at(pos + 1) == 0x28 && !_inArithmetic && !_frame.pattern) {
+          pos += 2;
+          _frame.inKeyword = false;
+          _push(_ShellContext.arithCmd);
+        } else {
+          _frame.parens++;
+          pos++;
+          _nextCommand();
+        }
       case 0x29: // )
         pos++;
-        if (_parens.last > 0) {
-          _parens.last--;
-          _command = at(pos - 2) == 0x28; // name() { ...
-        } else if (_stack.last == _ShellContext.substitution) {
+        if (_frame.pattern && _frame.parens <= 1) {
+          if (_frame.parens > 0) _frame.parens--;
+          _frame.pattern = false;
+          _nextCommand();
+        } else if (_frame.parens > 0) {
+          _frame.parens--;
+          _command = !_noCommand && at(pos - 2) == 0x28; // name() { ...
+        } else if (_inArithmetic) {
+          final isDollar = _frame.kind == _ShellContext.arithmetic;
+          if (at(pos) == 0x29) {
+            pos++;
+            if (isDollar) add(SyntaxKind.variable, pos - 2);
+          } else if (isDollar) {
+            add(SyntaxKind.variable, pos - 1);
+          }
+          _pop();
+        } else if (_frame.kind == _ShellContext.substitution) {
           add(SyntaxKind.variable, pos - 1);
           _pop();
+        } else if (_frame.kind == _ShellContext.array) {
+          _pop();
         } else {
-          _pattern = false;
+          _frame.pattern = false;
           _nextCommand();
         }
       case 0x3c || 0x3e: // < >
@@ -1086,18 +1146,21 @@ final class _Shell extends _Scanner {
   }
 
   void _nextCommand() {
-    _command = true;
+    _command = !_noCommand;
     _declaring = false;
+    _function = false;
   }
 
   void _redirect() {
-    final match =
-        code.startsWith('<<<', pos) ? null : _heredoc.matchAsPrefix(code, pos);
+    final match = _inArithmetic || _frame.inTest || code.startsWith('<<<', pos)
+        ? null
+        : _heredoc.matchAsPrefix(code, pos);
     if (match == null) {
       while (at(pos) == 0x3c || at(pos) == 0x3e) {
         pos++;
       }
-      if (at(pos) == 0x26) pos++; // 2>&1
+      // 2>&1, and >| which forces a clobber.
+      if (at(pos) == 0x26 || at(pos) == 0x7c && at(pos - 1) == 0x3e) pos++;
       return;
     }
     final quoted = match[2] ?? match[3];
@@ -1213,16 +1276,14 @@ final class _Shell extends _Scanner {
   void _backtick() {
     pos++;
     add(SyntaxKind.variable, pos - 1);
-    if (_stack.last == _ShellContext.backtick) {
+    if (_frame.kind == _ShellContext.backtick) {
       _pop();
     } else if (_backticks > 0) {
       // Closes the outer one, around a quote that was left open.
-      while (_stack.removeLast() != _ShellContext.backtick) {
-        _parens.removeLast();
-      }
-      _parens.removeLast();
+      while (_stack.removeLast().kind != _ShellContext.backtick) {}
       _backticks--;
       _command = false;
+      _function = false;
     } else {
       _push(_ShellContext.backtick);
     }
@@ -1230,20 +1291,32 @@ final class _Shell extends _Scanner {
 
   void _dollar() {
     final start = pos;
+    if (at(pos + 1) == 0x28 && at(pos + 2) == 0x28) {
+      pos += 3;
+      add(SyntaxKind.variable, start);
+      _push(_ShellContext.arithmetic);
+      return;
+    }
     if (at(pos + 1) == 0x28) {
       pos += 2;
       add(SyntaxKind.variable, start);
       _push(_ShellContext.substitution);
       return;
     }
-    if (_stack.last != _ShellContext.quotes && at(pos + 1) == 0x27) {
-      // $'...' has escapes, also of the quote.
-      pos += 2;
-      while (!atEnd && at(pos) != 0x27) {
-        pos += at(pos) == 0x5c ? 2 : 1;
+    if (_frame.kind != _ShellContext.quotes && at(pos + 1) == 0x27) {
+      // $'...' has escapes, also of the quote. Once one is unclosed, the
+      // rest are not searched for again, so this stays linear.
+      var end = _openAnsiQuote ? -1 : pos + 2;
+      while (end >= 0 && end < code.length && at(end) != 0x27) {
+        end += at(end) == 0x5c ? 2 : 1;
       }
-      pos++;
-      add(SyntaxKind.string, start);
+      if (end >= 0 && end < code.length) {
+        pos = end + 1;
+        add(SyntaxKind.string, start);
+      } else {
+        _openAnsiQuote = true;
+        pos += 2;
+      }
       _command = false;
       return;
     }
@@ -1294,6 +1367,12 @@ final class _Shell extends _Scanner {
         if (at(pos - 1) == 0x2b) pos--;
         add(SyntaxKind.variable, start);
         pos = match.end;
+        if (at(pos) == 0x28) {
+          // An array: its words are not commands.
+          pos++;
+          _push(_ShellContext.array);
+          return;
+        }
         // The value belongs to it, and a command can follow.
         if (_isBlank(at(pos)) || at(pos) == _newline || atEnd) return;
         _value();
@@ -1310,37 +1389,45 @@ final class _Shell extends _Scanner {
     // A word that goes on in quotes or a variable is not a plain word.
     final whole = atEnd || !'\'"\$\\'.contains(code[pos]);
     final word = code.substring(start, pos);
-    if (_in && whole && word == 'in') {
+    if (_frame.inKeyword && whole && word == 'in') {
       add(SyntaxKind.keyword, start);
-      _in = false;
-      _pattern = _case;
+      _frame.inKeyword = false;
+      _frame.pattern = _frame.inCase;
       return;
     }
-    if (_pattern && word != 'esac') return;
+    if (_frame.pattern && word != 'esac') return;
     if (_command) {
+      final afterFunction = _function;
+      _function = false;
       _command = _prefixes.contains(word);
       if (whole && _keywords.contains(word)) {
         add(SyntaxKind.keyword, start);
-        _case = word == 'case';
-        _in = _case || word == 'for' || word == 'select';
-        if (_case) _cases++;
+        if (word == 'function') _function = true;
+        if (word == '[[') _frame.inTest = true;
+        if (word == ']]') _frame.inTest = false;
+        _frame.inCase = word == 'case';
+        _frame.inKeyword = _frame.inCase || word == 'for' || word == 'select';
+        if (_frame.inCase) _frame.cases++;
         if (word == 'esac') {
-          if (_cases > 0) _cases--;
-          _pattern = false;
+          if (_frame.cases > 0) _frame.cases--;
+          _frame.pattern = false;
         }
       } else {
         add(SyntaxKind.function, start);
         _declaring = _declarations.contains(word);
+        // `function foo {` : the brace is the body, not a word.
+        if (afterFunction && at(skipBlanks(pos)) == 0x7b) _command = true;
       }
       return;
     }
-    if (word.startsWith('-') && word.length > 1) {
+    if (!_inArithmetic && word.startsWith('-') && word.length > 1) {
       final equals = word.indexOf('=');
       if (equals > 0) pos = start + equals;
       if (_isDigit(at(start + 1))) return;
       add(SyntaxKind.property, start);
     } else if (whole && (word == ']]' || word == '}')) {
       add(SyntaxKind.keyword, start);
+      if (word == ']]') _frame.inTest = false;
     } else if (whole && int.tryParse(word) != null) {
       add(SyntaxKind.number, start);
     }

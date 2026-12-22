@@ -155,6 +155,27 @@ void main() {
       r'$ dart pub get': r'{com $} {fun dart} pub get',
       r'a --b=c \$d' '\n  -e': '{fun a} {pro --b}=c \\\$d\n  {fun -e}',
       "echo don't": "{fun echo} don't",
+      'echo \$((1 << 20))\nls -la':
+          '{fun echo} {var \$((}{num 1} << {num 20}{var ))}\n{fun ls} {pro -la}',
+      'echo "\$(( (1 + 2) << 3 ))" \$((-x))':
+          '{fun echo} {str "}{var \$((} ({num 1} + {num 2}) << {num 3} {var ))}{str "} {var \$((}-x{var ))}',
+      '((x << 2))\necho hi': '((x << {num 2}))\n{fun echo} hi',
+      'for ((i=0; i<10; i++)); do echo \$i; done':
+          '{key for} ((i=0; i<{num 10}; i++)); {key do} {fun echo} {var \$i}; {key done}',
+      'files=(\n  a.txt\n  b.txt\n)\necho ok':
+          '{var files}=(\n  a.txt\n  b.txt\n)\n{fun echo} ok',
+      'files+=(a.txt "\$a" \$(ls))':
+          '{var files}+=(a.txt {str "}{var \$a}{str "} {var \$(}{fun ls}{var )})',
+      'if [[ -f a && -d b ]]; then echo ok; fi':
+          '{key if} {key [[} {pro -f} a && {pro -d} b {key ]]}; {key then} {fun echo} ok; {key fi}',
+      'x="\$(case \$y in a) echo b;; esac)"\nls -l':
+          '{var x}={str "}{var \$(}{key case} {var \$y} {key in} a) {fun echo} b;; {key esac}{var )}{str "}\n{fun ls} {pro -l}',
+      'case \$x in\n  (a|b) ls ;;\n  c) echo hi ;&\n  *) pwd ;;\nesac':
+          '{key case} {var \$x} {key in}\n  (a|b) {fun ls} ;;\n  c) {fun echo} hi ;&\n  *) {fun pwd} ;;\n{key esac}',
+      'echo a >| out.txt': '{fun echo} a >| out.txt',
+      'function foo { echo hi; }':
+          '{key function} {fun foo} {key {} {fun echo} hi; {key }}',
+      "echo \$'abc\nls -l": "{fun echo} \$'abc\n{fun ls} {pro -l}",
     },
     'diff': {
       'diff --git a/x b/x\nnew file mode 1\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@ f\n a\n--- b\n+++ c\n d\n-e':
