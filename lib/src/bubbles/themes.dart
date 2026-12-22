@@ -4,13 +4,18 @@ import '../forms/form_styles.dart';
 import '../msg.dart' show ColorProfile;
 import '../view.dart';
 import 'chart.dart';
+import 'command_palette.dart';
 import 'cursor.dart';
 import 'help.dart';
 import 'list.dart';
 import 'multi_select.dart';
+import 'overlay.dart';
 import 'progress.dart';
+import 'scrollbar.dart';
 import 'select_list.dart';
 import 'spinner.dart';
+import 'split_pane.dart';
+import 'status_bar.dart';
 import 'style.dart';
 import 'table.dart';
 import 'tabs.dart';
@@ -668,6 +673,70 @@ final class Theme {
     );
   }
 
+  /// Styles for a [ModalModel]: the box has the colour of [focusBorder]. The
+  /// view behind turns faint, as in [ModalStyles.defaults].
+  ModalStyles get modalStyles => ModalStyles(
+        box: _box(focusBorder),
+        backdrop: ModalStyles.defaults.backdrop,
+      );
+
+  /// Styles for a [DialogModel].
+  DialogStyles get dialogStyles => DialogStyles(
+        title: _accentBold,
+        text: _text,
+        button: _text,
+        focusedButton: _selected,
+      );
+
+  /// Styles for a [ToastModel]. An info toast has the [accent] colour.
+  ToastStyles get toastStyles => ToastStyles(
+        info: _box(accent),
+        success: _box(success),
+        warning: _box(warning),
+        error: _box(error),
+      );
+
+  /// Styles for a [CommandPaletteModel].
+  ///
+  /// The selected row is in reverse video. Styles that are drawn on top of it
+  /// have the [accent] colour or none, so that the row stays one block.
+  CommandPaletteStyles get commandPaletteStyles => CommandPaletteStyles(
+        prompt: _accentBold,
+        query: _text,
+        placeholder: muted.italic(),
+        rule: muted,
+        group: accent.unsetBold(),
+        title: _text,
+        selected: _selected,
+        disabled: muted.italic(),
+        match: _accentBold.underline(),
+        description: muted,
+        noResults: muted,
+      );
+
+  /// Styles for a [StatusBarModel]: a row with the [highlight].
+  ///
+  /// The parts have no colour of their own, because the accent is hard to read
+  /// on the highlight of some themes.
+  StatusBarStyles get statusBarStyles => StatusBarStyles(
+        bar: highlight.inherit(_text),
+        left: const Style(isBold: true),
+        hints: const HelpStyles(key: Style(isBold: true)),
+      );
+
+  /// Styles for a [ScrollbarModel].
+  ScrollbarStyles get scrollbarStyles => ScrollbarStyles(
+        thumb: muted,
+        activeThumb: accent.unsetBold(),
+        track: _line,
+      );
+
+  /// Styles for a [SplitPaneModel].
+  SplitPaneStyles get splitPaneStyles => SplitPaneStyles(
+        divider: _line,
+        activeDivider: accent.unsetBold(),
+      );
+
   /// Styles for a `Form`. For a form that is already on screen, use
   /// `Form.withStyles`.
   FormStyles get formStyles => FormStyles(
@@ -720,6 +789,21 @@ final class Theme {
       isDim: style.isDim,
       isItalic: style.isItalic,
       profile: style.profile,
+    );
+  }
+
+  // A box over the app, with its border in the colour of [role].
+  Style _box(Style role) {
+    final color = _foregroundOnly(role, useBorderFallback: true);
+    final index = color.foreground256;
+    return Style(
+      border: border.border.enabled ? border.border : Border.rounded,
+      borderForeground:
+          color.foregroundRgb ?? (index == null ? null : _ansi256ToRgb(index)),
+      borderForegroundComplete: color.foregroundComplete,
+      adaptiveBorderForeground: color.adaptiveForeground,
+      padding: const EdgeInsets.symmetric(horizontal: 1),
+      profile: color.profile,
     );
   }
 

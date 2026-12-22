@@ -107,11 +107,12 @@ final class ModalModel extends Model {
         _size = null,
         _closedBy = null;
 
-  ModalModel._(ModalModel from, this._content, this._size, this._closedBy)
+  ModalModel._(ModalModel from, this._content, this._size, this._closedBy,
+      [ModalStyles? styles])
       : dim = from.dim,
         fillScreen = from.fillScreen,
         passKeys = from.passKeys,
-        styles = from.styles;
+        styles = styles ?? from.styles;
 
   /// Whether the view behind takes [ModalStyles.backdrop]. Default true.
   final bool dim;
@@ -388,6 +389,13 @@ final class ModalModel extends Model {
           : behind.mouseMode,
     );
   }
+
+  /// This modal with other [styles], for example after a change of theme.
+  ///
+  /// It keeps the size of the terminal, and an open modal stays open. Its
+  /// content keeps its own styles until you open it again.
+  ModalModel withStyles(ModalStyles styles) =>
+      ModalModel._(this, _content, _size, _closedBy, styles);
 
   /// The box on its own. Draw it over the app with [over].
   @override
@@ -854,7 +862,8 @@ final class ToastModel extends Model {
     }
   }
 
-  ToastModel._(ToastModel from, List<Toast> toasts, this._size)
+  ToastModel._(ToastModel from, List<Toast> toasts, this._size,
+      [ToastStyles? styles])
       : toasts = List.unmodifiable(toasts),
         maxVisible = from.maxVisible,
         duration = from.duration,
@@ -862,7 +871,7 @@ final class ToastModel extends Model {
         align = from.align,
         alignVertical = from.alignVertical,
         fillScreen = from.fillScreen,
-        styles = from.styles;
+        styles = styles ?? from.styles;
 
   /// The toasts on show, oldest first.
   final List<Toast> toasts;
@@ -910,6 +919,11 @@ final class ToastModel extends Model {
     return (ToastModel._(this, all.sublist(extra), _size), expire);
   }
 
+  /// These toasts with other [styles], for example after a change of theme.
+  /// The ones on show stay, and go away at the same time as before.
+  ToastModel withStyles(ToastStyles styles) =>
+      ToastModel._(this, toasts, _size, styles);
+
   /// Removes every toast.
   ToastModel clear() => ToastModel._(this, const [], _size);
 
@@ -949,7 +963,7 @@ final class ToastModel extends Model {
       final fitting = math.max(0, toasts.length - maxHeight);
       blocks = [
         for (final toast in toasts.skip(fitting))
-          Style(foregroundRgb: styles._of(toast.level).borderForeground)
+          _borderColor(styles._of(toast.level))
               .withInline(true)
               .withTabWidth(0)
               .render(_fit('${toast.level.label}: ${toast.text}', width)),
@@ -1035,6 +1049,14 @@ final class ToastModel extends Model {
     ].join('\n'));
   }
 }
+
+/// The border colour of [style], as a text colour.
+Style _borderColor(Style style) => Style(
+      foregroundRgb: style.borderForeground,
+      foregroundComplete: style.borderForegroundComplete,
+      adaptiveForeground: style.adaptiveBorderForeground,
+      profile: style.profile,
+    );
 
 // ── Shared layout ────────────────────────────────────────────────────────────
 

@@ -73,6 +73,35 @@ void main() {
     }
   });
 
+  test(
+      'modal, dialog, toasts, palette, status bar, scrollbar and split pane '
+      'keep the contrast in the older dark themes', () {
+    // Roles of these themes that are below the limits on their own background.
+    // People know the colours, so they stay.
+    final known = {
+      Theme.catppuccin: [Theme.catppuccin.border],
+      Theme.nord: [Theme.nord.muted, Theme.nord.border, Theme.nord.error],
+      Theme.dracula: [Theme.dracula.muted],
+    };
+    for (final MapEntry(key: theme, value: weak) in known.entries) {
+      final colors = {for (final style in weak) style.foregroundRgb};
+      final background = theme.base.backgroundRgb!;
+      _overlays(theme).forEach((component, view) {
+        final cells = _cells(view, theme, background, true).toList();
+        expect(cells, isNotEmpty, reason: component);
+        for (final cell in cells) {
+          if (colors.contains(cell.foreground)) continue;
+          expect(
+            _contrast(cell.foreground, cell.background),
+            greaterThanOrEqualTo(_isLine(cell.char) ? 3.0 : 4.5),
+            reason: '${theme.name}, $component: "${cell.char}" is '
+                '${_hex(cell.foreground)} on ${_hex(cell.background)}',
+          );
+        }
+      });
+    }
+  });
+
   test('256 colours never use the 16 that a terminal can repaint', () {
     Style.defaultProfile = ColorProfile.ansi256;
     for (final theme in _checked) {
@@ -251,6 +280,34 @@ void main() {
             expect(lineWith(component, other), isNot(contains('\x1b[7m')),
                 reason: component);
           }
+          for (final (component, selected, other) in [
+            ('modal with a dialog', 'Y', 'N'),
+            ('palette', 'f', 'r'),
+          ]) {
+            final cells = _cellsOf(views[component]!);
+            _RawCell cell(String char) => component == 'palette'
+                ? _cellsOf(lineWith(
+                        component, char == 'f' ? 'open file' : 'open recent'))
+                    .firstWhere((c) => c.char == 'o')
+                : cells.firstWhere((c) => c.char == char);
+            expect(cell(selected).reverse, isTrue, reason: component);
+            expect(cell(other).reverse, isFalse, reason: component);
+          }
+          expect(stripAnsi(views['modal with a dialog']!),
+              allOf(contains('[ Yes ]'), isNot(contains('[ No'))));
+          expect(stripAnsi(lineWith('palette', 'open file')), startsWith('›'));
+          // The selected row is one block: matches and hints don't break it.
+          final row = _cellsOf(lineWith('palette search', '›'));
+          expect({for (final c in row) (c.foreground, c.background, c.reverse)},
+              hasLength(1));
+          expect(row.firstWhere((c) => c.char == 'o').underline, isTrue);
+          expect(
+              _cellsOf(lineWith('palette search', 'open recent'))
+                  .firstWhere((c) => c.char == 'o')
+                  .underline,
+              isTrue);
+          expect(stripAnsi(views['dragged split pane']!),
+              isNot(stripAnsi(views['split pane']!)));
           expect(stripAnsi(lineWith('multi select', 'one')), startsWith('›'));
           expect(
               _cellsOf(lineWith('multi select', '[x]'))
@@ -401,6 +458,28 @@ void main() {
       await t.waitFor((screen) => screen.contains('two'));
       expect(t.styledScreen, contains('38;2;76;79;105'));
       await t.quit();
+    });
+
+    test('restyles overlays that are already open', () {
+      for (final component in _overlays(Theme.auto).keys) {
+        Style.hasDarkBackground = true;
+        final dark = _overlays(Theme.auto)[component]!;
+        Style.hasDarkBackground = false;
+        expect(_overlays(Theme.auto)[component], isNot(dark),
+            reason: component);
+      }
+      // Styles that are made on a dark background follow a light one.
+      Style.hasDarkBackground = true;
+      final (toasts, _) =
+          ToastModel(styles: Theme.auto.toastStyles).show('text');
+      final (modal, _) = ModalModel(styles: Theme.auto.modalStyles)
+          .open(DialogModel(buttons: const [('Yes', 1)]));
+      expect(toasts.view().content, contains('38;2;203;166;247'));
+      Style.hasDarkBackground = false;
+      expect(toasts.view().content, contains('38;2;136;46;239'));
+      expect(toasts.update(WindowSizeMsg(40, 1)).$1.view().content,
+          contains('38;2;136;46;239'));
+      expect(modal.view().content, contains('38;2;136;46;239'));
     });
 
     test('a pane has the colour for the current background', () {
@@ -1138,6 +1217,80 @@ Iterable<(RgbColor, bool)> _backgrounds(Theme theme) sync* {
 }
 
 /// Every component, in the states that have their own style.
+/// The components that lie over an app or frame it, in the states that have
+/// their own style. Their boxes on their own: what is behind a modal is faint
+/// on purpose.
+Map<String, String> _overlays(Theme theme) {
+  const size = CellRect(0, 0, 30, 9);
+  final split = SplitPaneModel(rect: size, styles: theme.splitPaneStyles);
+  final bar = ScrollbarModel(
+      total: 90,
+      visible: 30,
+      offset: 30,
+      rect: const CellRect(0, 0, 1, 9),
+      styles: theme.scrollbarStyles);
+  Mouse at(int x, int y) => Mouse(x: x, y: y, button: MouseButton.left);
+  final (modal, _) =
+      ModalModel(styles: theme.modalStyles).update(WindowSizeMsg(60, 20));
+  var toasts = ToastModel(maxVisible: 4, styles: theme.toastStyles)
+      .update(WindowSizeMsg(40, 20))
+      .$1;
+  for (final level in ToastLevel.values) {
+    toasts = toasts.show('text', level: level).$1;
+  }
+  final palette = CommandPaletteModel<int>(
+    commands: const [
+      PaletteCommand('open file',
+          group: 'Files', keyHint: 'ctrl+o', description: 'about'),
+      PaletteCommand('open recent', group: 'Files', keyHint: 'ctrl+r'),
+      PaletteCommand('off', group: 'Files', keyHint: 'x', enabled: false),
+    ],
+    styles: theme.commandPaletteStyles,
+  );
+  String typed(String query) {
+    Model model = palette;
+    for (final char in query.split('')) {
+      model = model.update(keyPressFor(char)).$1;
+    }
+    return model.view().content;
+  }
+
+  return {
+    'modal with a dialog': modal
+        .open(
+            DialogModel(
+                title: 'Title',
+                text: 'text',
+                buttons: const [('Yes', 1), ('No', 2)],
+                styles: theme.dialogStyles),
+            title: 'Box')
+        .$1
+        .view()
+        .content,
+    'toasts': toasts.view().content,
+    'toasts in one line each':
+        toasts.update(WindowSizeMsg(40, 4)).$1.view().content,
+    'palette': palette.view().content,
+    'palette search': typed('open'),
+    'palette without results': typed('zz'),
+    'status bar': StatusBarModel(
+            left: 'left',
+            center: 'center',
+            right: 'right',
+            hints: const [
+              (key: 'q', description: 'quit'),
+              (key: 'h', description: 'help')
+            ],
+            styles: theme.statusBarStyles)
+        .render(60),
+    'scrollbar': bar.view().content,
+    'dragged scrollbar': bar.update(MouseClickMsg(at(0, 4))).$1.view().content,
+    'split pane': split.view().content,
+    'dragged split pane':
+        split.update(MouseClickMsg(at(15, 4))).$1.view().content,
+  };
+}
+
 Map<String, String> _views(Theme theme) {
   String view(Model model) => model.view().content;
   const items = [
@@ -1149,6 +1302,7 @@ Map<String, String> _views(Theme theme) {
         Group([Field.input(key: 'next', title: 'Next')], title: 'Page 2'),
       ], styles: theme.formStyles);
   return {
+    ..._overlays(theme),
     'roles': [
       for (final style in [
         theme.base,

@@ -504,6 +504,205 @@ void main() {
       expect(second.update(pending).$2, isNull);
     });
 
+    Mouse mouse(int x, int y, [MouseButton button = MouseButton.left]) =>
+        Mouse(x: x, y: y, button: button);
+
+    test('SplitPaneModel, in the middle of a drag', () {
+      var split = SplitPaneModel(
+        id: 'mine',
+        ratio: 0.5,
+        minFirst: 3,
+        minSecond: 4,
+        step: 5,
+        rect: const CellRect(0, 0, 20, 3),
+      );
+      split = split.update(MouseClickMsg(mouse(10, 1))).$1;
+      split = split.update(MouseMotionMsg(mouse(12, 1))).$1;
+      expect(split.isDragging, isTrue);
+      final restyled =
+          split.withStyles(const SplitPaneStyles(activeDivider: marked));
+      check(
+          split,
+          restyled,
+          (m) => (
+                m.id,
+                m.ratio,
+                m.stacked,
+                m.minFirst,
+                m.minSecond,
+                m.step,
+                m.shrink,
+                m.grow,
+                m.ascii,
+                m.rect,
+                m.isDragging
+              ));
+
+      // The drag goes on, and ends.
+      final moved = restyled.update(MouseMotionMsg(mouse(6, 1))).$1;
+      expect(moved.ratio, split.update(MouseMotionMsg(mouse(6, 1))).$1.ratio);
+      expect(moved.ratio, isNot(split.ratio));
+      expect(moved.styles, same(restyled.styles));
+      expect(moved.update(MouseReleaseMsg(mouse(6, 1))).$1.isDragging, isFalse);
+    });
+
+    test('ScrollbarModel, in the middle of a drag', () {
+      var bar = ScrollbarModel(
+        total: 100,
+        visible: 20,
+        offset: 40,
+        ascii: true,
+        rect: const CellRect(5, 0, 1, 10),
+      );
+      // Hold the lower cell of the thumb, so the grip matters.
+      bar = bar.update(MouseClickMsg(mouse(5, 5))).$1;
+      expect(bar.isDragging, isTrue);
+      final restyled =
+          bar.withStyles(const ScrollbarStyles(activeThumb: marked));
+      check(
+          bar,
+          restyled,
+          (m) => (
+                m.total,
+                m.visible,
+                m.offset,
+                m.horizontal,
+                m.ascii,
+                m.rect,
+                m.isDragging
+              ));
+
+      final drag = MouseMotionMsg(mouse(5, 8));
+      final moved = restyled.update(drag).$1;
+      expect(moved.offset, bar.update(drag).$1.offset);
+      expect(moved.offset, isNot(bar.offset));
+      expect(moved.styles, same(restyled.styles));
+      expect(moved.update(MouseReleaseMsg(mouse(5, 8))).$1.isDragging, isFalse);
+    });
+
+    test('ToastModel, with toasts on show', () async {
+      final (sized, _) = ToastModel(
+        maxVisible: 2,
+        duration: const Duration(milliseconds: 1),
+        maxWidth: 12,
+        align: Align.left,
+        alignVertical: AlignVertical.bottom,
+      ).update(WindowSizeMsg(40, 12));
+      final (one, expireOne) = sized.show('first');
+      final (two, expireTwo) = one.show('second', level: ToastLevel.error);
+      final restyled = two.withStyles(const ToastStyles(
+        info: Style(border: Border.rounded, isUnderline: true),
+        error: Style(border: Border.rounded, isUnderline: true),
+      ));
+      expect(restyled.toasts, two.toasts);
+      expect(restyled.rects, isNotEmpty);
+      expect(
+        (
+          restyled.maxVisible,
+          restyled.duration,
+          restyled.maxWidth,
+          restyled.align,
+          restyled.alignVertical,
+          restyled.fillScreen
+        ),
+        (
+          two.maxVisible,
+          two.duration,
+          two.maxWidth,
+          two.align,
+          two.alignVertical,
+          two.fillScreen
+        ),
+      );
+
+      // The timers from before the change still remove their own toast.
+      final (left, _) = restyled.update(await expireOne!() as Msg);
+      expect([for (final t in left.toasts) t.text], ['second']);
+      expect(left.styles, same(restyled.styles));
+      final (none, _) = left.update(await expireTwo!() as Msg);
+      expect(none.toasts, isEmpty);
+    });
+
+    group('ModalModel', () {
+      const box = Style(
+          border: Border.rounded,
+          borderForeground: RgbColor(1, 2, 3),
+          padding: EdgeInsets.symmetric(horizontal: 1));
+      const styles = ModalStyles(box: box);
+      final screen = newView(List.filled(12, '.' * 50).join('\n'));
+      final dialog = DialogModel(
+          text: 'Go?', buttons: const [('Yes', 'yes'), ('No', 'no')]);
+
+      test('opened after a change: the right place, and the mouse', () {
+        final (sized, _) = ModalModel(dim: false, passKeys: const {'f1'})
+            .update(WindowSizeMsg(50, 12));
+        final restyled = sized.withStyles(styles);
+        expect((restyled.dim, restyled.fillScreen, restyled.passKeys),
+            (sized.dim, sized.fillScreen, sized.passKeys));
+        final (open, _) = restyled.open(dialog);
+        expect(open.rect, sized.open(dialog).$1.rect);
+        expect(open.rect, isNotNull);
+        expect(open.over(screen).content, contains('38;2;1;2;3'));
+
+        // A click on "No", without a new WindowSizeMsg.
+        final content = open.contentRect!;
+        final line = stripAnsi(dialog.view().content).split('\n').last;
+        final (closed, cmd) = open.update(MouseClickMsg(
+            mouse(content.x + line.indexOf('No'), content.bottom - 1)));
+        expect(closed.isOpen, isFalse);
+        expect(cmd, isNotNull);
+      });
+
+      test('changed while open: the content and its state stay', () {
+        final (sized, _) = ModalModel().update(WindowSizeMsg(50, 12));
+        final (opened, _) = sized.open(dialog, id: 'ask', title: 'Title');
+        final (moved, _) = opened.update(key('right'));
+        final restyled = moved.withStyles(styles);
+        expect(restyled.isOpen, isTrue);
+        expect(restyled.id, 'ask');
+        expect(restyled.child, same(moved.child));
+        expect((restyled.child! as DialogModel).focused, 1);
+        expect(restyled.rect, moved.rect);
+        expect(stripAnsi(restyled.over(screen).content),
+            stripAnsi(moved.over(screen).content));
+        expect(restyled.over(screen).content, contains('38;2;1;2;3'));
+      });
+
+      test('changed by the key that closes it: its release stays captured', () {
+        final (sized, _) = ModalModel().update(WindowSizeMsg(50, 12));
+        final (closed, _) = sized.open(dialog).$1.update(key('enter'));
+        final release = KeyReleaseMsg(key('enter').keyEvent);
+        expect(closed.captures(release), isTrue);
+        expect(closed.withStyles(styles).captures(release), isTrue);
+      });
+    });
+
+    test('a palette command changes the theme while it closes the modal',
+        () async {
+      final t = TuiTester(_PaletteApp(),
+          width: 60, height: 16, profile: ColorProfile.trueColor);
+      addTearDown(t.dispose);
+      await t.press('ctrl+k');
+      await t.type('light');
+      expect((t.model! as _PaletteApp).modal.isOpen, isTrue);
+      final before = (t.model! as _PaletteApp).modal.rect;
+      await t.press('enter');
+      await t.waitFor((screen) => screen.contains('closed: github-light'));
+      var app = t.model! as _PaletteApp;
+      expect(app.modal.isOpen, isFalse);
+      expect(app.theme, same(Theme.githubLight));
+
+      await t.press('ctrl+k');
+      app = t.model! as _PaletteApp;
+      expect(app.modal.isOpen, isTrue);
+      expect(app.modal.rect!.width, before!.width);
+      expect(app.modal.rect!.x, before.x);
+      // The border and the prompt have the accent of the new theme.
+      expect(t.styledScreen, contains('38;2;5;80;174m╭'));
+      expect(t.styledScreen, contains('38;2;5;80;174m>'));
+      expect(t.styledScreen, isNot(contains('38;2;203;166;247')));
+    });
+
     test('ProgressModel', () {
       final bar = ProgressModel(
           fraction: 0.5,
@@ -781,4 +980,57 @@ List<_Cell> _parseCells(String line) {
     ));
   }
   return cells;
+}
+
+/// Opens a palette of themes, and changes the theme in the same update that
+/// closes the modal.
+final class _PaletteApp extends Model {
+  _PaletteApp({
+    this.theme = Theme.catppuccin,
+    ModalModel? modal,
+    this.status = '',
+  }) : modal = modal ?? ModalModel(styles: theme.modalStyles);
+
+  final Theme theme;
+  final ModalModel modal;
+  final String status;
+
+  @override
+  (Model, Cmd?) update(Msg msg) {
+    if (msg is ModalClosedMsg) {
+      final chosen = msg.value! as PaletteCommand<Theme>;
+      return (
+        _PaletteApp(
+            theme: theme,
+            modal: modal,
+            status: 'closed: ${chosen.value!.name}'),
+        null
+      );
+    }
+    if (msg is KeyMsg && msg.key == 'ctrl+k' && !modal.isOpen) {
+      final (opened, cmd) = modal.open(CommandPaletteModel<Theme>(
+        styles: theme.commandPaletteStyles,
+        commands: [
+          for (final theme in Theme.builtIn)
+            PaletteCommand(theme.name, value: theme),
+        ],
+      ));
+      return (_PaletteApp(theme: theme, modal: opened, status: status), cmd);
+    }
+    final child = modal.child;
+    final (next, cmd) = modal.update(msg);
+    if (modal.isOpen && !next.isOpen && child is CommandPaletteModel<Theme>) {
+      final (done, _) = child.update(msg);
+      final to = done.outcome!.value!;
+      return (
+        _PaletteApp(
+            theme: to, modal: next.withStyles(to.modalStyles), status: status),
+        cmd
+      );
+    }
+    return (_PaletteApp(theme: theme, modal: next, status: status), cmd);
+  }
+
+  @override
+  View view() => modal.over(newView(status));
 }
