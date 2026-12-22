@@ -125,7 +125,7 @@ jobs:
           sudo install "vhs_${VHS_VERSION}_Linux_x86_64/vhs" /usr/local/bin/vhs
       - run: vhs validate example/tapes/*.tape apps/*/tape/*.tape
       # A path activation prints the folder of the checkout into the GIF.
-      - run: "! grep -nE '(/Users|/home)/|--source path' example/tapes/*.tape apps/*/tape/*"
+      - run: rc=0; grep -nE '(/Users|/home)/|--source path' example/tapes/*.tape apps/*/tape/* || rc=$?; [ "$rc" -eq 1 ]
 
   website:
     runs-on: ubuntu-latest
