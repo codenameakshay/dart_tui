@@ -55,8 +55,8 @@ No public signature changed, but these change what you see:
   Terminals draw them in one cell, so text and borders after them were off by
   one. If you added spaces to make up for that, remove them. The same symbol
   followed by U+FE0F (⚠️) is still two cells, and so are emoji such as ✅ and
-  ⚡. `getWidth`, `truncate`, borders, tables and every component use the new
-  widths, which follow Unicode 16.
+  ⚡. `getWidth`, `truncate`, borders, tables, text fields, the viewport and the
+  renderers use the new widths, which follow Unicode 16.
 - **On the alternate screen, a view taller than the terminal is cut.** It shows
   its first rows. Inline programs still show the last rows.
 - **Null clears a setting.** `Style.withWidth`, `withHeight`, `withMaxWidth`,
