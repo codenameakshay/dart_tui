@@ -7,6 +7,9 @@ String plain(String s) => stripAnsi(s);
 List<String> lines(String s) => s.split('\n');
 
 void main() {
+  final profile = Style.defaultProfile;
+  tearDown(() => Style.defaultProfile = profile);
+
   group('Canvas basics', () {
     test('canvas renders blank cells when nothing is painted', () {
       final c = Canvas(5, 3);
@@ -142,6 +145,109 @@ void main() {
       final out = c.render();
       expect(out, contains('\x1b[38;2;255;0;0m'));
       expect(out, contains('\x1b[38;2;0;0;255m'));
+    });
+  });
+
+  group('Canvas keeps what a layer does not cover', () {
+    const link = '\x1b]8;;https://dart.dev\x1b\\';
+    const unlink = '\x1b]8;;\x1b\\';
+
+    String row(int width, String below, [int x = 0, String above = '']) {
+      final c = Canvas(width, 1)..paint(0, 0, below);
+      if (above.isNotEmpty) c.paint(x, 0, above, zIndex: 1);
+      final out = c.render();
+      expect(getWidth(out), width, reason: 'row width of ${plain(out)}');
+      return out;
+    }
+
+    test('text after a hyperlink that ends with ST', () {
+      expect(row(8, 'a${link}bc${unlink}d'), 'a${link}bc${unlink}d    ');
+    });
+
+    test('a hyperlink that ends with BEL', () {
+      expect(row(3, '\x1b]8;;u\x07ab\x1b]8;;\x07c'),
+          '\x1b]8;;u\x07ab\x1b]8;;\x1b\\c');
+    });
+
+    test('both sides of a hyperlink with a layer in the middle', () {
+      expect(row(5, '${link}abcde$unlink', 2, 'X'),
+          '${link}ab${unlink}X${link}de$unlink');
+    });
+
+    test('both sides of a styled run with a layer in the middle', () {
+      expect(row(5, '\x1b[1;31mabcde\x1b[0m', 2, 'X'),
+          '\x1b[1;31mab\x1b[0mX\x1b[1;31mde\x1b[0m');
+    });
+
+    test('the second half of a wide character becomes a styled blank', () {
+      expect(row(4, '\x1b[41m你好\x1b[0m', 0, 'X'), 'X\x1b[41m 好\x1b[0m');
+    });
+
+    test('the first half of a wide character becomes a styled blank', () {
+      expect(row(4, '\x1b[41m你好\x1b[0m', 1, 'X'),
+          '\x1b[41m \x1b[0mX\x1b[41m好\x1b[0m');
+    });
+
+    test('a wide character over the halves of two others', () {
+      expect(row(4, '你好', 1, '界'), ' 界 ');
+    });
+
+    test('emoji made of several code points', () {
+      expect(row(4, '👩‍💻ab', 2, 'X'), '👩‍💻Xb');
+      expect(row(4, '👩‍💻ab', 1, 'X'), ' Xab');
+    });
+  });
+
+  group('Canvas text handling', () {
+    String render(int width, String text, {int x = 0, int height = 1}) =>
+        (Canvas(width, height)..paint(x, 0, text)).render();
+
+    test('a wide character cut by either edge becomes a blank', () {
+      expect(render(3, 'ab你'), 'ab ');
+      expect(render(3, '你ab', x: -1), ' ab');
+    });
+
+    test('combining marks stay on their character across a style change', () {
+      expect(render(3, 'e\u0301x'), 'e\u0301x ');
+      expect(render(3, 'e\x1b[1m\u0301x\x1b[0m'), 'e\u0301\x1b[1mx\x1b[0m ');
+    });
+
+    test('underline styles with a colon are escape codes, not text', () {
+      expect(render(2, '\x1b[4:3ma\x1b[0mb'), '\x1b[4:3ma\x1b[0mb');
+    });
+
+    test('a combined reset clears the style before it', () {
+      expect(render(2, '\x1b[1ma\x1b[0;31mb'),
+          '\x1b[1ma\x1b[0m\x1b[0;31mb\x1b[0m');
+    });
+
+    test('styles carry on to the next row and close at each row end', () {
+      expect(render(1, '\x1b[31ma\nb\x1b[0m', height: 2),
+          '\x1b[31ma\x1b[0m\n\x1b[31mb\x1b[0m');
+    });
+
+    test('a colour change between attributes keeps their order', () {
+      expect(render(2, '\x1b[31m\x1b[38;5;9ma\x1b[39mb'),
+          '\x1b[31m\x1b[38;5;9ma\x1b[0m\x1b[31m\x1b[38;5;9m\x1b[39mb\x1b[0m');
+    });
+
+    test('control characters and cursor codes do not reach the output', () {
+      expect(render(4, 'a\rb\x1b[2K\x1b[Hc\x07'), 'abc ');
+      expect(render(10, 'a\tb'), 'a       b ');
+    });
+
+    test('a broken escape sequence keeps the row width', () {
+      expect(render(4, 'ab\x1b'), 'ab  ');
+      expect(getWidth(render(6, '\x1b]8;;x\ny')), 6);
+    });
+
+    test('a gradient does not grow with its length', () {
+      Style.defaultProfile = ColorProfile.trueColor;
+      final line = gradientText('x' * 200, const [
+        RgbColor(0, 0, 0),
+        RgbColor(255, 255, 255),
+      ]);
+      expect(render(200, line).length, lessThan(line.length * 2));
     });
   });
 }
