@@ -98,6 +98,7 @@ No public signature changed, but these change what you see:
   answer both.
 - `Program` stops reading before it leaves raw mode.
 <!-- PENDING 3.4.0: a key pressed right after a Program ended; echo after Ctrl+C, SIGTERM or an error in a hidden prompt (macOS, Linux) -->
+<!-- PENDING 3.4.0: Esc pressed at the same moment as other input; Alt+arrow sent as ESC ESC [ A -->
 <!-- PENDING 3.4.0: dart_tui dev: a save right after lib/ was replaced (macOS); the alternate screen after exit() -->
 
 On Windows:
