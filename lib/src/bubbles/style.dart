@@ -94,16 +94,16 @@ final class Style {
   final RgbColor? foregroundRgb;
   final RgbColor? backgroundRgb;
 
-  /// A [CompleteColor] lets you specify different color values for each
-  /// terminal color profile (trueColor, ansi256, ansi16). When set, takes
-  /// precedence over [foregroundRgb] and [foreground256].
-  ///
-  /// With only [CompleteColor.ansi], it belongs to the text colour next to it:
-  /// [copyWith] and the setters drop it when they replace that colour.
+  /// A [CompleteColor] for each terminal colour profile (trueColor, ansi256,
+  /// ansi). Takes precedence over [adaptiveForeground], [foregroundRgb] and
+  /// [foreground256]. With only [CompleteColor.ansi], it belongs to the text
+  /// colour next to it: [copyWith] and the setters drop it on replacement.
   final CompleteColor? foregroundComplete;
 
-  /// A [CompleteColor] for the background. With only [CompleteColor.ansi], it
-  /// goes when the background is replaced, like [foregroundComplete].
+  /// A [CompleteColor] for the background. Takes precedence over
+  /// [adaptiveBackground], [backgroundRgb] and [background256]. With only
+  /// [CompleteColor.ansi], it goes when the background is replaced, like
+  /// [foregroundComplete].
   final CompleteColor? backgroundComplete;
 
   final AdaptiveColor? adaptiveForeground;
@@ -1913,9 +1913,9 @@ final class RgbColor {
   int get hashCode => Object.hash(r, g, b);
 }
 
-/// A color that explicitly specifies values for each terminal color-profile
-/// tier. When used in a [Style], the value matching the active [ColorProfile]
-/// is selected, falling back to lower tiers if the exact tier is not set.
+/// Colour values per terminal [ColorProfile]. A [Style] picks the field for
+/// the active profile; when that field is null, it falls back to the style's
+/// adaptive, RGB or 256 colour (or no colour if none is set).
 final class CompleteColor {
   const CompleteColor({
     this.trueColor,

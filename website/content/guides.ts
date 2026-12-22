@@ -514,7 +514,7 @@ Border.hidden   // space-padded (preserves geometry)
 Border.none     // no border
 
 // Draw only specific sides
-style.withBorderSides(top: true, bottom: true);
+style.withBorderSides(showLeft: false, showRight: false);
 Border.rounded.topOnly;
 Border.rounded.sidesOnly;`,
       },

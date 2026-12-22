@@ -81,18 +81,22 @@ No existing call breaks, but these change what you see:
   and Dracula themes no longer draw coloured text faint as well, which many
   terminals show at half brightness. Descriptions, placeholders, inactive tabs
   and status lines look brighter, and Nord's muted colour is now `#7B88A1`.
-  Without colour, a placeholder or a disabled command is still faint. For the old
-  look, add `.dim()` to a style, for example
-  `HelpStyles(description: HelpStyles.defaults.description.dim())`, and give the
-  other fields too. For Nord, make a `Theme` with
+  Without colour, a placeholder or a disabled command is faint. For faint text
+  again, add `.dim()` to a style, for example
+  `HelpStyles(description: HelpStyles.defaults.description.dim())` with the other
+  fields from `HelpStyles.defaults` (at 16 colours it keeps the new dark-grey
+  slot). For Nord's old muted style, make a `Theme` with the other fields from
+  `Theme.nord` and
   `muted: Style(foregroundRgb: RgbColor(76, 86, 106), isDim: true)`.
 - **The classic Windows console gets true colour** from Windows 10 build 14931,
   and 256 colours from build 10586. It had 16, because it does not set `TERM`.
   Images show there as half blocks now.
-- **A new colour replaces the old one at 16 colours too.** When you change the
-  colour of a style whose `CompleteColor` only has `ansi`, that `ansi` value is
-  dropped. Before, terminals with 16 colours kept showing it. To keep it, set
-  `foregroundComplete`, `backgroundComplete` or `borderForegroundComplete` again.
+- **A new colour replaces the old one at 16 colours too.** When you replace the
+  colour of a style that also has a `CompleteColor` with only `ansi`, that `ansi`
+  value is dropped. Before, terminals with 16 colours kept showing it. A style
+  with only `CompleteColor(ansi: ...)` keeps it when you add another colour. To
+  keep it on a change, set `foregroundComplete`, `backgroundComplete` or
+  `borderForegroundComplete` again.
 - **Tree labels all have the terminal's own text colour.** Labels without children
   were a light grey that is hard to read on white. Set `TreeStyles.label` for the
   old colour.
@@ -121,10 +125,10 @@ No existing call breaks, but these change what you see:
 - Forms: confirm, file and multi-select fields show their error, text fields show
   the cursor, errors stay after a resize, and a file field no longer stays on
   "Loading..." after opening a directory.
-- In terminals with 16 colours, chart series and the status colours of the dark
-  themes keep their hue instead of turning white or grey. Muted text in the
-  default styles and in Catppuccin has another colour than normal text, and the
-  selected row of the default command palette is blue, not light grey on grey.
+- In terminals with 16 colours, chart series and the accent and status colours of
+  the dark themes keep their hue instead of turning white or grey. Muted text in
+  the default styles and in Catppuccin has another colour than normal text, and
+  the selected row of the default command palette is blue, not light grey on grey.
 - A border title with a style of its own no longer ends the colour of the border
   after it, and a wide title that is cut, such as `日本語`, no longer moves the
   corner one cell to the left.

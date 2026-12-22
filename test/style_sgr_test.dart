@@ -381,22 +381,39 @@ void main() {
           style.withBorderBackground(red),
           style.withBorderTitle('T'),
           style.withBorder(Border.thick),
+          style.unsetBold(),
           style.withWidth(3),
+          style.withWidth(null),
           style.copyWith(borderForeground: red, borderForegroundComplete: slot),
+          const Style(isItalic: true).inherit(style),
         ]) {
           expect(next.borderForegroundComplete, same(slot));
         }
       }
       expect(edge(rgb.withBorderForeground(red)), '\x1b[91m');
       expect(edge(rgb.copyWith(borderForeground: red)), '\x1b[91m');
+      expect(
+        edge(rgb.copyWith(
+          borderForeground: const RgbColor(0, 0, 255),
+          adaptiveBorderForeground: adaptive,
+        )),
+        '\x1b[91m',
+      );
 
       // There was no colour that it could belong to, or it has more profiles.
       const alone =
           Style(border: Border.rounded, borderForegroundComplete: slot);
       expect(edge(alone.withBorderForeground(red)), '\x1b[90m');
-      const both = CompleteColor(ansi256: 146, ansi: 8);
-      final full = rgb.withBorderForegroundComplete(both);
-      expect(full.withBorderForeground(red).borderForegroundComplete, both);
+      expect(edge(alone.withAdaptiveBorderForeground(adaptive)), '\x1b[90m');
+      for (final complete in const [
+        CompleteColor(trueColor: grey, ansi: 8),
+        CompleteColor(ansi256: 146, ansi: 8),
+        CompleteColor(),
+      ]) {
+        final full = rgb.withBorderForegroundComplete(complete);
+        expect(full.withBorderForeground(red).borderForegroundComplete,
+            same(complete));
+      }
     });
 
     test('the boxes of a theme take another border colour', () {
