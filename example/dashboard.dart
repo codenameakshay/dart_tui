@@ -23,8 +23,7 @@ Future<void> main() async {
 
 const _samples = 1000;
 
-/// Generated once with a fixed seed, so every run shows the same data.
-final _random = Random(7);
+/// Generated once, with fixed seeds.
 final _requests = _walk(1200, 90, low: 300);
 final _errors = _walk(0.8, 0.12, low: 0);
 final _regions = {
@@ -44,12 +43,15 @@ final _routes = {
   '/images': _walk(95, 10),
 };
 
-/// A random walk that stays around [mean].
+/// A random walk that stays around [mean]. Each one has its own seed: these
+/// lists are built on first use, so a shared one would depend on what the
+/// window has room for.
 List<double> _walk(double mean, double step,
     {double low = 0, double high = double.infinity, bool spikes = false}) {
+  final random = Random(mean.round());
   var value = mean;
   return List.generate(_samples, (i) {
-    value += (mean - value) * 0.08 + (_random.nextDouble() - 0.5) * 2 * step;
+    value += (mean - value) * 0.08 + (random.nextDouble() - 0.5) * 2 * step;
     final spike = spikes && i % 70 > 66 ? mean * 1.6 : 0;
     return (value + spike).clamp(low, high);
   });

@@ -67,4 +67,15 @@ void main() {
   test('has a text form', () {
     expect(DashboardModel().plainText(), contains('us-east: latest '));
   });
+
+  test('shows the same data whatever was drawn first', () {
+    DashboardModel(width: 20, height: 5).view();
+    expect(
+      DashboardModel().plainText(),
+      allOf(
+        contains('Requests per second: 1128'),
+        contains('us-east: latest 26, min 21, max 74, 90 values'),
+      ),
+    );
+  });
 }
