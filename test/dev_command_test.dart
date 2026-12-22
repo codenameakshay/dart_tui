@@ -310,12 +310,19 @@ void main() {
       final runner = DartTuiRunner(
         logger: Logger(stdout: out, stderr: err),
       );
+      final outer = Zone.current;
+      String resolve(String path) =>
+          path.isEmpty ? path : p.join(dir.path, path);
       try {
         // Not `Directory.current = dir`: that moves the whole process, and
         // other test files run in it at the same time and start subprocesses.
+        // `getCurrentDirectory` alone does not redirect relative File/Directory
+        // paths (`DevCommand.run` checks `File(target).existsSync()`).
         return await IOOverrides.runZoned(
           () => runner.run(args),
           getCurrentDirectory: () => dir,
+          createFile: (path) => outer.run(() => File(resolve(path))),
+          createDirectory: (path) => outer.run(() => Directory(resolve(path))),
         );
       } on UsageException catch (e) {
         err.write(e.message);
@@ -337,6 +344,12 @@ void main() {
     test('a missing file exits 66', () async {
       expect(await run(['dev', 'bin/nope.dart']), 66);
       expect(err.text, contains('does not exist'));
+    });
+
+    test('a relative file present only in the repo still exits 66', () async {
+      expect(File('bin/dart_tui.dart').existsSync(), isTrue);
+      expect(await run(['dev', 'bin/dart_tui.dart']), 66);
+      expect(err.text, contains('bin/dart_tui.dart does not exist'));
     });
 
     test('two files before -- is a usage error', () async {
