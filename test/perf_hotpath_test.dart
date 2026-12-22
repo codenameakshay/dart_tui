@@ -1,4 +1,7 @@
+import 'dart:math' show min;
+
 import 'package:dart_tui/dart_tui.dart';
+import 'package:dart_tui/src/ansi_state.dart' show tokenizeAnsi;
 import 'package:dart_tui/src/renderer.dart';
 import 'package:test/test.dart';
 import 'package:dart_tui/testing.dart' show CaptureSink;
@@ -122,26 +125,83 @@ void main() {
 }
 
 void rendererTests() {
+  group('strings that never end', () {
+    for (final (name, start) in [
+      ('OSC', '\x1b]'),
+      ('DCS', '\x1bP'),
+      ('OSC and DCS', '\x1b]\x1bP'),
+      ('OSC after a DCS', '\x1bP\x1b]0;t\x07'),
+    ]) {
+      for (final (reader, read) in <(String, void Function(String))>[
+        ('stripAnsi', stripAnsi),
+        ('getWidth', getWidth),
+        ('tokenizeAnsi', tokenizeAnsi),
+      ]) {
+        test('$reader reads many $name starts in linear time', () {
+          int time(String text, int times) {
+            final stopwatch = Stopwatch()..start();
+            for (var i = 0; i < times; i++) {
+              read(text);
+            }
+            return stopwatch.elapsedMicroseconds;
+          }
+
+          // The same amount of text, in many short pieces and in one. In turns,
+          // and only the fastest runs count, so a busy machine slows both. A
+          // few runs can all meet a pause, so a slow result gets more of them.
+          const pieces = 60;
+          final short = start * 300;
+          final long = short * pieces;
+          time(short, pieces); // Warm up.
+          var shortest = time(short, pieces);
+          var longest = time(long, 1);
+          for (var i = 0; i < 4 && longest >= shortest * 12; i++) {
+            shortest = min(shortest, time(short, pieces));
+            longest = min(longest, time(long, 1));
+          }
+          expect(
+            longest / shortest,
+            lessThan(12),
+            reason: 'about 1 is expected, and about 60 if every start scans '
+                'to the end',
+          );
+        });
+      }
+    }
+  });
+
   group('CellRenderer identical-frame guard (Task 3)', () {
-    test('large rows are parsed within a linear rendering budget', () {
-      final buf = StringBuffer();
-      final renderer = CellRenderer(
-        output: CaptureSink(buf),
-        defaultAltScreen: false,
-        defaultHideCursor: false,
-      );
-      final row = 'x' * 200000;
-      final stopwatch = Stopwatch()..start();
+    test('one long row takes about as long as the same text in short rows', () {
+      int render(String row, int times) {
+        final stopwatch = Stopwatch()..start();
+        for (var i = 0; i < times; i++) {
+          CellRenderer(
+            output: CaptureSink(StringBuffer()),
+            defaultAltScreen: false,
+            defaultHideCursor: false,
+          ).render(View(content: row));
+        }
+        return stopwatch.elapsedMicroseconds;
+      }
 
-      renderer.render(View(content: row));
-
-      stopwatch.stop();
+      // Both sides do the same amount of work, in turns, and only their fastest
+      // runs count, so a busy machine slows both alike.
+      const rows = 60;
+      final short = 'x' * 1000;
+      final long = short * rows;
+      render(short, rows); // Warm up.
+      final times = [
+        for (var i = 0; i < 3; i++) (render(short, rows), render(long, 1)),
+      ];
+      final shortest = times.map((time) => time.$1).reduce(min);
+      final longest = times.map((time) => time.$2).reduce(min);
       expect(
-        stopwatch.elapsed,
-        lessThan(const Duration(milliseconds: 500)),
-        reason: 'a row must not rescan every remaining suffix',
+        longest / shortest,
+        lessThan(15),
+        reason: 'about 1 is expected; a row that rescans every remaining '
+            'suffix takes many times as long',
       );
-    }, timeout: const Timeout(Duration(seconds: 5)));
+    });
 
     test('second identical render emits no new output', () {
       final buf = StringBuffer();

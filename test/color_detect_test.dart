@@ -331,8 +331,8 @@ void main() {
   group('CompleteColor adaptive contrast', () {
     for (final (profile, foreground) in [
       (_trueColor, _darkFg),
-      (_ansi256, '\x1b[38;5;15m'),
-      (_ansi, '\x1b[37m'),
+      (_ansi256, '\x1b[38;5;231m'),
+      (_ansi, '\x1b[97m'),
     ]) {
       for (final rawBackground in [null, const RgbColor(255, 255, 255)]) {
         test('$profile complete background wins with raw $rawBackground', () {
@@ -399,9 +399,9 @@ void main() {
       expect(out256, isNot(contains(';2;')));
       Style.defaultProfile = _ansi;
       final out16 = boxed.render('x');
-      expect(out16, contains('\x1b[31m'));
-      expect(out16, contains('\x1b[41m'));
-      expect(out16, contains('\x1b[58;5;1m'));
+      expect(out16, contains('\x1b[91m'));
+      expect(out16, contains('\x1b[101m'));
+      expect(out16, contains('\x1b[58;5;9m'));
       expect(out16, isNot(contains(';2;')));
     });
 
@@ -434,8 +434,8 @@ void main() {
         styles: ProgressStyles(filled: const Style().withProfile(_ansi256)),
       );
       final output = progress.view().content;
-      expect(output, contains('\x1b[38;5;9m█'));
-      expect(output, contains('\x1b[38;5;12m█'));
+      expect(output, contains('\x1b[38;5;196m█'));
+      expect(output, contains('\x1b[38;5;21m█'));
       expect(output, isNot(contains(';2;')));
     });
   });
@@ -453,24 +453,21 @@ void main() {
           .underline()
           .withUnderlineColor(red);
 
-      // Captured from e3a004a: keep exact bytes, including reset placement.
-      expect(
-        style.render('x'),
-        '\x1b[4m\x1b[58;2;255;0;0m\x1b[48;2;255;0;0m     '
-        '\x1b[0m\x1b[59m\x1b[0m\n'
-        '\x1b[4m\x1b[58;2;255;0;0m\x1b[48;2;255;0;0m '
-        '\x1b[0m\x1b[38;2;255;0;0m\x1b[48;2;255;0;0m+-+'
-        '\x1b[0m\x1b[48;2;255;0;0m \x1b[0m\x1b[59m\x1b[0m\n'
-        '\x1b[4m\x1b[58;2;255;0;0m\x1b[48;2;255;0;0m '
-        '\x1b[0m\x1b[38;2;255;0;0m\x1b[48;2;255;0;0m|\x1b[0m'
-        'x\x1b[38;2;255;0;0m\x1b[48;2;255;0;0m|\x1b[0m'
-        '\x1b[48;2;255;0;0m \x1b[0m\x1b[59m\x1b[0m\n'
-        '\x1b[4m\x1b[58;2;255;0;0m\x1b[48;2;255;0;0m '
-        '\x1b[0m\x1b[38;2;255;0;0m\x1b[48;2;255;0;0m+-+'
-        '\x1b[0m\x1b[48;2;255;0;0m \x1b[0m\x1b[59m\x1b[0m\n'
-        '\x1b[4m\x1b[58;2;255;0;0m\x1b[48;2;255;0;0m     '
-        '\x1b[0m\x1b[59m\x1b[0m',
-      );
+      // Keep exact bytes, including reset placement. The outer style starts
+      // again after each reset of the margin and border.
+      const outer = '\x1b[4m\x1b[58;2;255;0;0m';
+      const edge = '\x1b[38;2;255;0;0m\x1b[48;2;255;0;0m';
+      const margin = '\x1b[48;2;255;0;0m';
+      const reset = '\x1b[0m';
+      const end = '\x1b[59m\x1b[0m';
+      const right = '$reset$outer$reset$margin $reset$end';
+      expect(style.render('x').split('\n'), [
+        '$outer$margin     $reset$end',
+        '$outer$margin $reset$outer$edge+-+$right',
+        '$outer$margin $reset$outer$edge|$reset${outer}x$edge|$right',
+        '$outer$margin $reset$outer$edge+-+$right',
+        '$outer$margin     $reset$end',
+      ]);
       expect(
         gradientText('ab', const [red, RgbColor(0, 0, 255)]),
         '\x1b[38;2;255;0;0ma\x1b[38;2;0;0;255mb\x1b[0m',
@@ -490,10 +487,10 @@ void main() {
       String render(Style foreground) =>
           gradientBackground('a', colors, foreground: foreground);
       Style.defaultProfile = _ansi;
-      expect(gradientBackground('a', colors), '\x1b[41ma\x1b[0m');
+      expect(gradientBackground('a', colors), '\x1b[101ma\x1b[0m');
       expect(
         render(const Style().foregroundColor256(46)),
-        '\x1b[41m\x1b[32ma\x1b[0m',
+        '\x1b[101m\x1b[92ma\x1b[0m',
       );
       Style.defaultProfile = _noColor;
       expect(render(const Style().bold()), '\x1b[1ma\x1b[0m');
@@ -587,10 +584,10 @@ void main() {
       expect(copied.foregroundColorRgb(255, 0, 0).profile, _ansi256);
       expect(inherited.foregroundColorRgb(255, 0, 0).profile, _ansi256);
       for (final rendered in [copied.render('x'), inherited.render('x')]) {
-        expect(rendered, contains('\x1b[38;5;9m'));
-        expect(rendered, contains('\x1b[48;5;12m'));
-        expect(rendered, contains('\x1b[48;5;10m'));
-        expect(rendered, contains('\x1b[58;5;11m'));
+        expect(rendered, contains('\x1b[38;5;196m'));
+        expect(rendered, contains('\x1b[48;5;21m'));
+        expect(rendered, contains('\x1b[48;5;46m'));
+        expect(rendered, contains('\x1b[58;5;226m'));
         expect(rendered, isNot(contains(';2;')));
       }
       expect(
@@ -598,7 +595,7 @@ void main() {
             .foregroundColorRgb(255, 0, 0)
             .withProfile(_ansi)
             .render('x'),
-        '\x1b[31mx\x1b[0m',
+        '\x1b[91mx\x1b[0m',
       );
     });
   });

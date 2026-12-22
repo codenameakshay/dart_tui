@@ -1,0 +1,12 @@
+dart_tui devtools  ● connected  LoginModel
+ 1 Messages │ 2 Commands │ 3 Frames │ 4 Model
+  Time            Render  view() · written
+  03:04:05.600    420 µs  view 80 µs · 1.2 kB
+  03:04:05.600   21.0 ms  view 80 µs · 90 B
+
+
+
+
+
+
+tab next · ↑↓ select · enter details · / filter · p pause · c clear · q quit

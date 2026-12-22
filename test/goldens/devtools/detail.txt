@@ -1,0 +1,16 @@
+dart_tui devtools  ● connected  LoginModel
+ 1 Messages │ 2 Commands │ 3 Frames │ 4 Model
+Details
+Message    KeyPressMsg
+Value      enter
+Update     1.8 ms
+Time       03:04:05.003
+Program    1
+
+Commands:
+  301.2 ms  → BatchMsg 2 commands
+  301.2 ms  → error: SocketException [hidden]
+
+
+
+esc back · ↑↓ scroll · q quit

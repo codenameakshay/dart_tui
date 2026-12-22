@@ -1,5 +1,6 @@
-/// A minimal Dart VM service client for `dart_tui dev`: JSON-RPC 2.0 over a
-/// dart:io WebSocket, with only the calls a hot reload needs.
+/// A minimal Dart VM service client for `dart_tui dev` and `dart_tui
+/// devtools`: JSON-RPC 2.0 over a dart:io WebSocket, with only the calls that
+/// a hot reload and the inspector need.
 ///
 /// Internal. Not exported.
 library;
@@ -67,6 +68,9 @@ Uri webSocketUri(Uri serviceUri) {
   );
 }
 
+/// An event that the app sent with `postEvent` from dart:developer.
+typedef ExtensionEvent = ({String kind, Map<String, Object?> data});
+
 /// A JSON-RPC client for one VM service connection.
 final class VmServiceClient {
   VmServiceClient(this._socket, {this.timeout = const Duration(seconds: 30)}) {
@@ -82,11 +86,30 @@ final class VmServiceClient {
   static Future<VmServiceClient> connect(
     Uri serviceUri, {
     Duration timeout = const Duration(seconds: 30),
-  }) async =>
-      VmServiceClient(
-        await WebSocket.connect('${webSocketUri(serviceUri)}'),
-        timeout: timeout,
-      );
+    Duration? connectTimeout,
+  }) async {
+    final url = '${webSocketUri(serviceUri)}';
+    if (connectTimeout == null) {
+      return VmServiceClient(await WebSocket.connect(url), timeout: timeout);
+    }
+    final http = HttpClient()..connectionTimeout = connectTimeout;
+    var timedOut = false;
+    try {
+      final future = WebSocket.connect(url, customClient: http);
+      final socket = await future.timeout(connectTimeout, onTimeout: () {
+        timedOut = true;
+        http.close(force: true);
+        unawaited(future.then(
+          (ws) => ws.close().catchError((Object _) {}),
+          onError: (Object _) {},
+        ));
+        throw TimeoutException('connect timed out', connectTimeout);
+      });
+      return VmServiceClient(socket, timeout: timeout);
+    } finally {
+      if (!timedOut) http.close();
+    }
+  }
 
   /// How long a call waits for its reply before it throws
   /// [TimeoutException], for example when the app hangs.
@@ -95,6 +118,8 @@ final class VmServiceClient {
   final WebSocket _socket;
   final Map<String, Completer<Object?>> _pending = {};
   final Completer<void> _done = Completer<void>();
+  final StreamController<ExtensionEvent> _events =
+      StreamController<ExtensionEvent>.broadcast();
   var _nextId = 0;
 
   /// Completes when the connection closes.
@@ -131,8 +156,11 @@ final class VmServiceClient {
   /// system isolate. Null when there is none.
   Future<String?> mainIsolateId() async {
     final vm = await call('getVM');
+    if (vm is! Map) return null;
+    final rawIsolates = vm['isolates'];
+    if (rawIsolates is! List) return null;
     final isolates = [
-      for (final isolate in (vm as Map)['isolates'] as List? ?? const [])
+      for (final isolate in rawIsolates)
         if (isolate is Map &&
             isolate['id'] is String &&
             isolate['isSystemIsolate'] != true)
@@ -172,9 +200,23 @@ final class VmServiceClient {
   ]) =>
       call(method, {'isolateId': isolateId, ...params});
 
+  /// The events of the `Extension` stream, once [streamListen] asked for
+  /// them. Ends when the connection closes.
+  Stream<ExtensionEvent> get extensionEvents => _events.stream;
+
+  /// Subscribes this connection to the VM service stream [streamId], such as
+  /// `Extension`.
+  Future<void> streamListen(String streamId) =>
+      call('streamListen', {'streamId': streamId});
+
   Future<void> close() async {
-    await _socket.close();
-    _close();
+    try {
+      await _socket.close();
+    } on Object {
+      // Already closed or broken.
+    } finally {
+      _close();
+    }
   }
 
   void _onMessage(Object? data) {
@@ -185,12 +227,26 @@ final class VmServiceClient {
     } on FormatException {
       return;
     }
-    if (message is! Map || message['id'] == null) return; // an event
+    if (message
+        case {
+          'method': 'streamNotify',
+          'params': {
+            'event': {
+              'extensionKind': final String kind,
+              'extensionData': final Map<String, Object?> data,
+            },
+          },
+        } when !_events.isClosed) {
+      _events.add((kind: kind, data: data));
+      return;
+    }
+    if (message is! Map || message['id'] == null) return; // another event
     final reply = _pending.remove('${message['id']}');
     if (reply == null) return;
     if (message['error'] case final Map<Object?, Object?> error) {
+      final code = error['code'];
       reply.completeError(RpcException(
-        error['code'] as int? ?? 0,
+        code is int ? code : 0,
         '${error['message'] ?? 'unknown error'}',
       ));
     } else {
@@ -201,6 +257,7 @@ final class VmServiceClient {
   void _close() {
     if (_done.isCompleted) return;
     _done.complete();
+    unawaited(_events.close());
     final pending = [..._pending.values];
     _pending.clear();
     for (final reply in pending) {

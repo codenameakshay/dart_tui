@@ -4,13 +4,18 @@ import '../forms/form_styles.dart';
 import '../msg.dart' show ColorProfile;
 import '../view.dart';
 import 'chart.dart';
+import 'command_palette.dart';
 import 'cursor.dart';
 import 'help.dart';
 import 'list.dart';
 import 'multi_select.dart';
+import 'overlay.dart';
 import 'progress.dart';
+import 'scrollbar.dart';
 import 'select_list.dart';
 import 'spinner.dart';
+import 'split_pane.dart';
+import 'status_bar.dart';
 import 'style.dart';
 import 'table.dart';
 import 'tabs.dart';
@@ -36,9 +41,12 @@ import 'tree.dart';
 ///     theme.pane(focused: true).render(list.view().content)));
 /// ```
 ///
-/// A component keeps the styles it was made with, so after a switch to another
-/// theme, make the components again with the new styles. [auto] needs no
-/// switch: its colours follow the terminal background on every render.
+/// A component keeps the styles it was made with. To switch to another theme,
+/// give each one its new styles with `withStyles`, for example
+/// `list.withStyles(next.listStyles)`. It keeps the rest of the component, such
+/// as the cursor. [TextInputModel], [TextAreaModel] and [TableModel] have
+/// `copyWith(styles: ...)` for this instead. [auto] needs no switch: its
+/// colours follow the terminal background on every render.
 ///
 /// In true colour, the themes other than [catppuccin], [nord] and [dracula]
 /// have a contrast of at least 4.5:1 for text (7:1 in the high-contrast
@@ -108,20 +116,31 @@ final class Theme {
     ),
     accent: Style(
       foregroundRgb: RgbColor(203, 166, 247), // #CBA6F7 Mauve
+      foregroundComplete: CompleteColor(ansi: 13),
       isBold: true,
     ),
     highlight: Style(
       backgroundRgb: RgbColor(49, 50, 68), // #313244 Surface0
     ),
-    success: Style(foregroundRgb: RgbColor(166, 227, 161)), // #A6E3A1 Green
-    warning: Style(foregroundRgb: RgbColor(249, 226, 175)), // #F9E2AF Yellow
-    error: Style(foregroundRgb: RgbColor(243, 139, 168)), // #F38BA8 Red
+    success: Style(
+      foregroundRgb: RgbColor(166, 227, 161), // #A6E3A1 Green
+      foregroundComplete: CompleteColor(ansi: 10),
+    ),
+    warning: Style(
+      foregroundRgb: RgbColor(249, 226, 175), // #F9E2AF Yellow
+      foregroundComplete: CompleteColor(ansi: 11),
+    ),
+    error: Style(
+      foregroundRgb: RgbColor(243, 139, 168), // #F38BA8 Red
+      foregroundComplete: CompleteColor(ansi: 9),
+    ),
     border: Style(
       foregroundRgb: RgbColor(88, 91, 112), // #585B70 Surface2
       border: Border.rounded,
     ),
     focusBorder: Style(
       foregroundRgb: RgbColor(203, 166, 247), // #CBA6F7 Mauve
+      foregroundComplete: CompleteColor(ansi: 13),
       border: Border.rounded,
     ),
   );
@@ -139,20 +158,31 @@ final class Theme {
     ),
     accent: Style(
       foregroundRgb: RgbColor(136, 192, 208), // #88C0D0 Nord8 Frost
+      foregroundComplete: CompleteColor(ansi: 14),
       isBold: true,
     ),
     highlight: Style(
       backgroundRgb: RgbColor(59, 66, 82), // #3B4252 Nord1
     ),
-    success: Style(foregroundRgb: RgbColor(163, 190, 140)), // #A3BE8C Nord14
-    warning: Style(foregroundRgb: RgbColor(235, 203, 139)), // #EBCB8B Nord13
-    error: Style(foregroundRgb: RgbColor(191, 97, 106)), // #BF616A Nord11
+    success: Style(
+      foregroundRgb: RgbColor(163, 190, 140), // #A3BE8C Nord14
+      foregroundComplete: CompleteColor(ansi: 10),
+    ),
+    warning: Style(
+      foregroundRgb: RgbColor(235, 203, 139), // #EBCB8B Nord13
+      foregroundComplete: CompleteColor(ansi: 11),
+    ),
+    error: Style(
+      foregroundRgb: RgbColor(191, 97, 106), // #BF616A Nord11
+      foregroundComplete: CompleteColor(ansi: 9),
+    ),
     border: Style(
       foregroundRgb: RgbColor(76, 86, 106), // #4C566A Nord3
       border: Border.box,
     ),
     focusBorder: Style(
       foregroundRgb: RgbColor(136, 192, 208), // #88C0D0 Nord8
+      foregroundComplete: CompleteColor(ansi: 14),
       border: Border.box,
     ),
   );
@@ -170,20 +200,30 @@ final class Theme {
     ),
     accent: Style(
       foregroundRgb: RgbColor(189, 147, 249), // #BD93F9 Purple
+      foregroundComplete: CompleteColor(ansi: 13),
       isBold: true,
     ),
     highlight: Style(
       backgroundRgb: RgbColor(68, 71, 90), // #44475A Current Line
     ),
-    success: Style(foregroundRgb: RgbColor(80, 250, 123)), // #50FA7B Green
-    warning: Style(foregroundRgb: RgbColor(255, 184, 108)), // #FFB86C Orange
-    error: Style(foregroundRgb: RgbColor(255, 85, 85)), // #FF5555 Red
+    success: Style(
+      foregroundRgb: RgbColor(80, 250, 123), // #50FA7B Green
+      foregroundComplete: CompleteColor(ansi: 10),
+    ),
+    warning: Style(
+      foregroundRgb: RgbColor(255, 184, 108), // #FFB86C Orange
+      foregroundComplete: CompleteColor(ansi: 11),
+    ),
+    error: Style(
+      foregroundRgb: RgbColor(255, 85, 85), // #FF5555 Red
+    ),
     border: Style(
       foregroundRgb: RgbColor(98, 114, 164), // #6272A4 Comment
       border: Border.rounded,
     ),
     focusBorder: Style(
       foregroundRgb: RgbColor(189, 147, 249), // #BD93F9 Purple
+      foregroundComplete: CompleteColor(ansi: 13),
       border: Border.rounded,
     ),
   );
@@ -200,6 +240,8 @@ final class Theme {
     muted: Style(foregroundRgb: RgbColor(92, 95, 119)), // #5C5F77 Subtext1
     accent: Style(
       foregroundRgb: RgbColor(136, 46, 239), // Mauve, darker
+      // The nearest slot, named: `base` names one, which Style.inherit takes.
+      foregroundComplete: CompleteColor(ansi: 5),
       isBold: true,
     ),
     highlight: Style(
@@ -224,7 +266,6 @@ final class Theme {
     base: Style(
       foregroundRgb: RgbColor(31, 35, 40), // #1F2328
       backgroundRgb: RgbColor(255, 255, 255),
-      backgroundComplete: CompleteColor(ansi256: 231),
     ),
     muted: Style(foregroundRgb: RgbColor(89, 99, 110)), // #59636E
     accent: Style(
@@ -254,14 +295,11 @@ final class Theme {
     name: 'high-contrast-dark',
     base: Style(
       foregroundRgb: RgbColor(255, 255, 255),
-      foregroundComplete: CompleteColor(ansi256: 231, ansi: 15),
       backgroundRgb: RgbColor(0, 0, 0),
-      backgroundComplete: CompleteColor(ansi256: 16),
     ),
     muted: Style(foregroundRgb: RgbColor(208, 208, 208)),
     accent: Style(
       foregroundRgb: RgbColor(86, 214, 255),
-      foregroundComplete: CompleteColor(ansi: 14),
       isBold: true,
     ),
     highlight: Style(isReverse: true),
@@ -271,7 +309,6 @@ final class Theme {
     ),
     warning: Style(
       foregroundRgb: RgbColor(255, 215, 0),
-      foregroundComplete: CompleteColor(ansi: 11),
     ),
     error: Style(
       foregroundRgb: RgbColor(255, 160, 160),
@@ -283,7 +320,6 @@ final class Theme {
     ),
     focusBorder: Style(
       foregroundRgb: RgbColor(86, 214, 255),
-      foregroundComplete: CompleteColor(ansi: 14),
       border: Border.thick,
     ),
   );
@@ -294,9 +330,7 @@ final class Theme {
     name: 'high-contrast-light',
     base: Style(
       foregroundRgb: RgbColor(0, 0, 0),
-      foregroundComplete: CompleteColor(ansi256: 16),
       backgroundRgb: RgbColor(255, 255, 255),
-      backgroundComplete: CompleteColor(ansi256: 231, ansi: 15),
     ),
     muted: Style(foregroundRgb: RgbColor(60, 60, 60)),
     accent: Style(foregroundRgb: RgbColor(0, 0, 160), isBold: true),
@@ -381,19 +415,24 @@ final class Theme {
       ),
     ),
     warning: Style(
+      foregroundComplete: CompleteColor(ansi: 3),
       adaptiveForeground: AdaptiveColor(
         light: RgbColor(142, 85, 8),
         dark: RgbColor(249, 226, 175),
       ),
     ),
     error: Style(
+      foregroundComplete: CompleteColor(ansi: 9),
       adaptiveForeground: AdaptiveColor(
         light: RgbColor(210, 15, 57),
         dark: RgbColor(243, 139, 168),
       ),
     ),
     border: Style(
-      adaptiveForeground: _autoBorder,
+      adaptiveForeground: AdaptiveColor(
+        light: RgbColor(124, 127, 147),
+        dark: RgbColor(127, 132, 156),
+      ),
       border: Border.rounded,
     ),
     focusBorder: Style(
@@ -403,12 +442,6 @@ final class Theme {
       ),
       border: Border.thick,
     ),
-  );
-
-  // A darker grey becomes black, on a black background, at 16 colours.
-  static const _autoBorder = AdaptiveColor(
-    light: RgbColor(124, 127, 147),
-    dark: RgbColor(148, 154, 180),
   );
 
   /// Alias for [catppuccin] — the default theme applied to all component styles.
@@ -476,14 +509,21 @@ final class Theme {
                 ? Border.double
                 : Border.thick)
             : focusedShape;
+    final fg = _fgRgb(
+      style,
+      onBackground: _fixedBgRgb(base),
+      profile: style.profile ?? Style.defaultProfile,
+    );
+    final resolved =
+        fg == null ? _adaptiveOnBase(style.adaptiveBorderForeground) : null;
     return Style(
       border: shape,
-      borderForeground: _fgRgb(
-            style,
-            onBackground: _fixedBgRgb(base),
-            profile: style.profile ?? Style.defaultProfile,
-          ) ??
-          style.borderForeground,
+      borderForeground: fg ?? resolved ?? style.borderForeground,
+      borderForegroundComplete:
+          fg == null ? style.borderForegroundComplete : null,
+      adaptiveBorderForeground: fg == null && resolved == null
+          ? style.adaptiveBorderForeground
+          : null,
       profile: style.profile,
     );
   }
@@ -596,10 +636,16 @@ final class Theme {
       return ChartStyles(
         series: [
           accent.unsetBold(),
-          for (final color in _series)
+          for (final (color, ansi) in _series)
             if (first == null ||
                 _distance(first, dark ? color.dark : color.light) > 60)
-              Style(foregroundRgb: dark ? color.dark : color.light),
+              Style(
+                foregroundRgb: dark ? color.dark : color.light,
+                // The bright slots are pale on a light background.
+                foregroundComplete: ansi == null
+                    ? null
+                    : CompleteColor(ansi: dark ? ansi : ansi % 8),
+              ),
         ],
         axis: _line,
         label: muted,
@@ -614,16 +660,84 @@ final class Theme {
     return ChartStyles(
       series: [
         accent.unsetBold(),
-        for (final color in _series)
+        for (final (color, ansi) in _series)
           if ((firstLight == null || _distance(firstLight, color.light) > 60) &&
               (firstDark == null || _distance(firstDark, color.dark) > 60))
-            Style(adaptiveForeground: color),
+            Style(
+              adaptiveForeground: color,
+              foregroundComplete:
+                  ansi == null ? null : CompleteColor(ansi: ansi),
+            ),
       ],
       axis: _line,
       label: muted,
       value: _text,
     );
   }
+
+  /// Styles for a [ModalModel]: the box has the colour of [focusBorder]. The
+  /// view behind turns faint, as in [ModalStyles.defaults].
+  ModalStyles get modalStyles => ModalStyles(
+        box: _box(focusBorder),
+        backdrop: ModalStyles.defaults.backdrop,
+      );
+
+  /// Styles for a [DialogModel].
+  DialogStyles get dialogStyles => DialogStyles(
+        title: _accentBold,
+        text: _text,
+        button: _text,
+        focusedButton: _selected,
+      );
+
+  /// Styles for a [ToastModel]. An info toast has the [accent] colour.
+  ToastStyles get toastStyles => ToastStyles(
+        info: _box(accent),
+        success: _box(success),
+        warning: _box(warning),
+        error: _box(error),
+      );
+
+  /// Styles for a [CommandPaletteModel].
+  ///
+  /// The selected row is in reverse video. Styles that are drawn on top of it
+  /// have the [accent] colour or none, so that the row stays one block.
+  CommandPaletteStyles get commandPaletteStyles => CommandPaletteStyles(
+        prompt: _accentBold,
+        query: _text,
+        placeholder: muted.italic(),
+        rule: muted,
+        group: accent.unsetBold().unsetReverse(),
+        title: _text,
+        selected: _selected,
+        disabled: muted.italic(),
+        match: _accentBold.underline().unsetReverse(),
+        description: _text,
+        noResults: muted,
+      );
+
+  /// Styles for a [StatusBarModel]: a row with the [highlight].
+  ///
+  /// The parts have no colour of their own, because the accent is hard to read
+  /// on the highlight of some themes.
+  StatusBarStyles get statusBarStyles => StatusBarStyles(
+        bar: highlight.inherit(_text),
+        left: const Style(isBold: true),
+        hints: const HelpStyles(key: Style(isBold: true)),
+      );
+
+  /// Styles for a [ScrollbarModel].
+  ScrollbarStyles get scrollbarStyles => ScrollbarStyles(
+        thumb: muted,
+        activeThumb: accent.unsetBold(),
+        track: _line,
+      );
+
+  /// Styles for a [SplitPaneModel].
+  SplitPaneStyles get splitPaneStyles => SplitPaneStyles(
+        divider: _line,
+        activeDivider: accent.unsetBold(),
+      );
 
   /// Styles for a `Form`. For a form that is already on screen, use
   /// `Form.withStyles`.
@@ -643,33 +757,11 @@ final class Theme {
         textArea: textAreaStyles,
       );
 
-  // The series of [ChartStyles.defaults]. The dark magenta is lighter, because
-  // the original becomes black, on a black background, at 16 colours.
-  static const _series = [
-    AdaptiveColor(
-      light: RgbColor(122, 76, 232), // Violet
-      dark: RgbColor(163, 132, 245),
-    ),
-    AdaptiveColor(
-      light: RgbColor(200, 80, 0), // Orange
-      dark: RgbColor(236, 122, 51),
-    ),
-    AdaptiveColor(
-      light: RgbColor(0, 132, 106), // Aqua
-      dark: RgbColor(0, 176, 146),
-    ),
-    AdaptiveColor(
-      light: RgbColor(154, 112, 0), // Gold
-      dark: RgbColor(201, 143, 16),
-    ),
-    AdaptiveColor(
-      light: RgbColor(37, 125, 224), // Blue
-      dark: RgbColor(74, 155, 240),
-    ),
-    AdaptiveColor(
-      light: RgbColor(201, 58, 120), // Magenta
-      dark: RgbColor(238, 116, 164),
-    ),
+  // The series of [ChartStyles.defaults]: the colour, and its slot at 16
+  // colours.
+  static final _series = [
+    for (final style in ChartStyles.defaults.series)
+      (style.adaptiveForeground!, style.foregroundComplete?.ansi),
   ];
 
   // [base] without its background or layout, which [paint] gives to the view.
@@ -681,27 +773,46 @@ final class Theme {
 
   Style get _accentBold => accent.isBold == null ? accent.bold() : accent;
 
-  Style get _line =>
-      _foregroundOnly(border, fallbackRgb: border.borderForeground);
+  Style get _line => _foregroundOnly(border, useBorderFallback: true);
 
-  Style _foregroundOnly(Style style, {RgbColor? fallbackRgb}) {
-    final bg = _fixedBgRgb(base);
-    final resolvedAdaptive = bg != null && style.adaptiveForeground != null
-        ? (isDarkRgb(_packed(bg))
-            ? style.adaptiveForeground!.dark
-            : style.adaptiveForeground!.light)
-        : null;
+  Style _foregroundOnly(Style style, {bool useBorderFallback = false}) {
+    final fallback = useBorderFallback && _fgRgb(style) == null;
+    final adaptive =
+        fallback ? style.adaptiveBorderForeground : style.adaptiveForeground;
+    final resolved = _adaptiveOnBase(adaptive);
     return Style(
       foreground256: style.foreground256,
-      foregroundRgb: resolvedAdaptive ?? style.foregroundRgb ?? fallbackRgb,
-      foregroundComplete: style.foregroundComplete,
-      adaptiveForeground:
-          resolvedAdaptive == null ? style.adaptiveForeground : null,
+      foregroundRgb:
+          resolved ?? (fallback ? style.borderForeground : style.foregroundRgb),
+      foregroundComplete:
+          fallback ? style.borderForegroundComplete : style.foregroundComplete,
+      adaptiveForeground: resolved == null ? adaptive : null,
       isBold: style.isBold,
       isDim: style.isDim,
       isItalic: style.isItalic,
       profile: style.profile,
     );
+  }
+
+  // A box over the app, with its border in the colour of [role].
+  Style _box(Style role) {
+    final color = _foregroundOnly(role, useBorderFallback: true);
+    final index = color.foreground256;
+    return Style(
+      border: border.border.enabled ? border.border : Border.rounded,
+      borderForeground:
+          color.foregroundRgb ?? (index == null ? null : _ansi256ToRgb(index)),
+      borderForegroundComplete: color.foregroundComplete,
+      adaptiveBorderForeground: color.adaptiveForeground,
+      padding: const EdgeInsets.symmetric(horizontal: 1),
+      profile: color.profile,
+    );
+  }
+
+  RgbColor? _adaptiveOnBase(AdaptiveColor? color) {
+    final bg = _fixedBgRgb(base);
+    if (bg == null || color == null) return null;
+    return isDarkRgb(_packed(bg)) ? color.dark : color.light;
   }
 
   static int _packed(RgbColor c) => c.r << 16 | c.g << 8 | c.b;

@@ -182,4 +182,26 @@ export const examples: DocEntry[] = [
     gif: "prompts_chain.gif",
     related: ["prompts", "forms"],
   },
+  {
+    slug: "layout",
+    name: "Rows and columns",
+    category: "examples",
+    order: 17,
+    tagline: "Panes that reflow, with click to focus.",
+    description:
+      "Splits the window with `Layout`: fixed, percent and fill sizes in nested rows and columns. The arrow keys squeeze the layout so you can watch it reflow. Tab or a click moves the focus.",
+    gif: "layout.gif",
+    related: ["text-and-layout", "window-size"],
+  },
+  {
+    slug: "dashboard",
+    name: "Dashboard",
+    category: "examples",
+    order: 18,
+    tagline: "Live sparklines, a line chart and bar charts.",
+    description:
+      "A live dashboard that follows the window size. Space pauses, `a` switches to ASCII, `q` quits. In a pipe it prints the numbers as text.",
+    gif: "dashboard.gif",
+    related: ["charts", "layout"],
+  },
 ];

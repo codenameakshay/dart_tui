@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 
 import 'package:dart_tui/cli.dart';
 import 'package:dart_tui/dart_tui.dart';
+import 'package:dart_tui/src/posix_terminal.dart';
+import 'package:ffi/ffi.dart';
 
 import '../example/cli_logger.dart' show createProject;
 
@@ -20,11 +23,142 @@ final class _FailingSink implements IOSink {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+final class _ThrowingSecretSink implements IOSink {
+  @override
+  void write(Object? object) {
+    if ('$object'.contains('SECRET:')) throw StateError('broken stdout');
+  }
+
+  @override
+  void writeln([Object? object = '']) => write('$object\n');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _ExecSettleModel implements Model {
+  const _ExecSettleModel([this.round = 0]);
+  final int round;
+
+  Cmd _spawn() => execProcess(
+        '/bin/sh',
+        ['-c', r'printf "EXEC_SETTLE_CHILD\n"'],
+        onExit: (code) => _ExecDoneMsg(code),
+      );
+
+  @override
+  Cmd? init() => _spawn();
+
+  @override
+  (Model, Cmd?) update(Msg msg) {
+    if (msg is _ExecDoneMsg) {
+      return round < 2
+          ? (_ExecSettleModel(round + 1), _spawn())
+          : (this, () => quit());
+    }
+    return (this, null);
+  }
+
+  @override
+  View view() => View(content: 'EXEC_SETTLE_READY', altScreen: true);
+}
+
+final class _QuitSoonModel implements Model {
+  const _QuitSoonModel(this.delay);
+  final Duration delay;
+
+  @override
+  Cmd? init() => () async {
+        await Future<void>.delayed(delay);
+        return QuitMsg();
+      };
+
+  @override
+  (Model, Cmd?) update(Msg msg) => (this, null);
+
+  @override
+  View view() => newView('SETTLE_BYSTANDER');
+}
+
+/// Stdout that takes 250 ms to draw a prompt, so a test can type before the
+/// prompt reads.
+final class _SlowSink implements IOSink {
+  @override
+  void write(Object? object) {
+    stdout.write(object);
+    if ('$object'.contains('NEXT')) sleep(const Duration(milliseconds: 250));
+  }
+
+  @override
+  void writeln([Object? object = '']) => write('$object\n');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Quits on `q`, Esc and Ctrl+C, and throws on `t`.
+final class _EndingModel extends Model {
+  @override
+  Cmd? init() => null;
+
+  @override
+  (Model, Cmd?) update(Msg msg) {
+    if (msg is! KeyMsg) return (this, null);
+    if (msg.key == 't') throw StateError('model failed');
+    return (
+      this,
+      {'q', 'esc', 'ctrl+c'}.contains(msg.key) ? () => quit() : null
+    );
+  }
+
+  @override
+  View view() => newView('ENDING_READY');
+}
+
+/// Runs a program and then [readers], one after the other. Before each one
+/// `GAP<n>` is written and nothing reads for 250 ms.
+Future<void> _next(List<String> readers) async {
+  final program = Program();
+  try {
+    if (readers.first == 'wait') {
+      unawaited(program.run(_EndingModel()));
+      await program.wait();
+    } else {
+      await program.run(_EndingModel());
+    }
+  } on StateError catch (error) {
+    stdout.writeln('ENDED_BY=${error.message}');
+  }
+  final plain = [withPlainMode(), withEnvironment(const {})];
+  for (final (n, reader) in readers.where((r) => r != 'wait').indexed) {
+    stdout.writeln('GAP$n');
+    await stdout.flush();
+    sleep(const Duration(milliseconds: 250));
+    final got = switch (reader) {
+      'async' => await promptInput('NEXT$n'),
+      'sync' => promptInputSync('NEXT$n'),
+      'late' => promptInputSync('NEXT$n', options: [withOutput(_SlowSink())]),
+      'plain' => await promptInput('NEXT$n', options: plain),
+      'syncplain' => promptInputSync('NEXT$n', options: plain),
+      'child' => await (await Process.start(
+              '/bin/sh', ['-c', 'read line; echo "GOT$n=[\$line]"'],
+              mode: ProcessStartMode.inheritStdio))
+          .exitCode,
+      _ => throw StateError('unknown reader: $reader'),
+    };
+    if (reader != 'child') stdout.writeln('GOT$n=[$got]');
+  }
+  stdout.writeln('NEXT_DONE');
+}
+
 Future<void> main(List<String> arguments) async {
   if (!Platform.isLinux && !Platform.isMacOS) {
     stderr.writeln('PTY program probe requires a Unix host');
     exitCode = 64;
     return;
+  }
+  if (arguments.length == 1 && arguments.single.startsWith('next-')) {
+    return _next(arguments.single.split('-').sublist(1));
   }
   if (arguments.length != 1 || !_scenarios.contains(arguments.single)) {
     stderr.writeln('usage: pty_program_probe.dart <${_scenarios.join('|')}>');
@@ -33,6 +167,12 @@ Future<void> main(List<String> arguments) async {
   }
 
   final scenario = arguments.single;
+  if (scenario.startsWith('alt-tall')) {
+    final cell = scenario.endsWith('-cell');
+    await Program(options: [if (cell) withCellRenderer()])
+        .run(const _AltTallModel(24));
+    return;
+  }
   if (scenario.startsWith('inline')) {
     // Normal-screen programs (#18): each draws where the cursor is.
     final cell = scenario.endsWith('-cell');
@@ -244,6 +384,147 @@ Future<void> main(List<String> arguments) async {
     stdout.writeln('ANSWERS=$first|$second|$third');
     return;
   }
+  if (scenario.startsWith('hidden-')) {
+    final plain = [withPlainMode(), withEnvironment(const {})];
+    if (scenario == 'hidden-double-stop') {
+      final hidden = HiddenPosixInput.start();
+      if (hidden == null) throw StateError('expected HiddenPosixInput');
+      hidden.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      final blocks = [
+        for (var i = 0; i < 2048; i++) calloc<Uint8>(1)..value = 0x42,
+      ];
+      try {
+        hidden.stop();
+        for (final block in blocks) {
+          if (block.value != 0x42) {
+            throw StateError(
+                'double stop clobbered allocation: ${block.value}');
+          }
+        }
+      } finally {
+        for (final block in blocks) {
+          calloc.free(block);
+        }
+      }
+      stdout.writeln('DOUBLE_STOP_OK');
+      return;
+    }
+    if (scenario == 'hidden-bare-throw') {
+      final hidden = HiddenPosixInput.start();
+      if (hidden == null) throw StateError('expected HiddenPosixInput');
+      stdout.writeln('BARE_HIDDEN_READY');
+      throw StateError('uncaught bare while hidden');
+    }
+    if (scenario == 'hidden-worker-async') {
+      final result = await Isolate.run(() async {
+        try {
+          await promptInput('SECRET:',
+              hidden: true,
+              options: [withPlainMode(), withEnvironment(const {})]);
+          return 'UNEXPECTED_OK';
+        } on StateError catch (error) {
+          return 'WORKER_ASYNC_REFUSED=${error.message}';
+        }
+      });
+      stdout.writeln(result);
+      return;
+    }
+    if (scenario == 'hidden-write-throws-async' ||
+        scenario == 'hidden-write-throws-sync') {
+      final options = [...plain, withOutput(_ThrowingSecretSink())];
+      try {
+        if (scenario == 'hidden-write-throws-sync') {
+          promptInputSync('SECRET:', hidden: true, options: options);
+        } else {
+          await promptInput('SECRET:', hidden: true, options: options);
+        }
+        throw StateError('expected broken stdout');
+      } on StateError catch (error) {
+        if (error.message != 'broken stdout') rethrow;
+        stdout.writeln('WRITE_THROW_CAUGHT');
+      }
+      return;
+    }
+    if (scenario == 'hidden-two-async' || scenario == 'hidden-two-sync') {
+      final first = scenario == 'hidden-two-sync'
+          ? promptInputSync('SECRET1:', hidden: true, options: plain)
+          : await promptInput('SECRET1:', hidden: true, options: plain);
+      stdout.writeln('P1_DONE=[$first]');
+      await stdout.flush();
+      final second = scenario == 'hidden-two-sync'
+          ? promptInputSync('SECRET2:', hidden: true, options: plain)
+          : await promptInput('SECRET2:', hidden: true, options: plain);
+      stdout.writeln('P2_DONE=[$second]');
+      return;
+    }
+    if (scenario == 'hidden-throw') {
+      // When the test has seen the hidden prompt, not after a fixed time.
+      ProcessSignal.sigusr1
+          .watch()
+          .listen((_) => throw StateError('uncaught while hidden'));
+    }
+    if (scenario == 'hidden-handled-once') {
+      unawaited(ProcessSignal.sigint.watch().first.then((_) async {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        exit(7);
+      }));
+    }
+    if (scenario == 'hidden-handled') {
+      ProcessSignal.sigint.watch().listen((_) async {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        exit(7);
+      });
+    }
+    final answer = scenario == 'hidden-sync'
+        ? promptInputSync('SECRET:', hidden: true, options: plain)
+        : await promptInput('SECRET:', hidden: true, options: plain);
+    stdout.writeln('HIDDEN_ANSWER=[$answer]');
+    return;
+  }
+  if (scenario == 'exec-settle-race') {
+    var done = false;
+    RandomAccessFile? held;
+    final churn = Timer.periodic(const Duration(milliseconds: 1), (_) {
+      final open = held;
+      if (open != null) {
+        held = null;
+        open.closeSync();
+        return;
+      }
+      if (!done) {
+        try {
+          held = File('/dev/null').openSync();
+        } on FileSystemException {
+          // Best-effort fd 0 contention.
+        }
+      }
+    });
+    final execProgram = Program(options: [withAltScreen(), withHideCursor()]);
+    try {
+      final execRun = execProgram.run(const _ExecSettleModel());
+      await Future.wait([
+        for (var i = 0; i < 6; i++)
+          () async {
+            final bystander = Program(options: [withoutRenderer()]);
+            await bystander.run(_QuitSoonModel(Duration(milliseconds: i * 10)));
+            if (!stdin.hasTerminal) {
+              throw StateError('stdin lost terminal after settle (round $i)');
+            }
+            if (stdin.echoMode != stdin.echoMode) {
+              throw StateError('echoMode changed unexpectedly');
+            }
+          }(),
+      ]);
+      await execRun;
+    } finally {
+      done = true;
+      churn.cancel();
+      held?.closeSync();
+    }
+    stdout.writeln('EXEC_SETTLE_RACE_OK');
+    return;
+  }
   if (scenario == 'plain-password-echo') {
     stdin.echoMode = false;
     try {
@@ -356,6 +637,8 @@ Future<void> main(List<String> arguments) async {
 }
 
 final _scenarios = {
+  'alt-tall',
+  'alt-tall-cell',
   for (final kind in ['confirm', 'select', 'multi', 'input'])
     for (final suffix in ['', '-ctrl-c']) 'sync-tui-$kind$suffix',
   'sync-exit',
@@ -380,6 +663,19 @@ final _scenarios = {
   'plain-then-tui',
   'plain-chain',
   'plain-password-echo',
+  'hidden-async',
+  'hidden-sync',
+  'hidden-double-stop',
+  'hidden-two-async',
+  'hidden-two-sync',
+  'hidden-worker-async',
+  'hidden-write-throws-async',
+  'hidden-write-throws-sync',
+  'hidden-bare-throw',
+  'hidden-throw',
+  'hidden-handled',
+  'hidden-handled-once',
+  'exec-settle-race',
   'kill',
   'cancel',
   'resize',
@@ -405,6 +701,36 @@ final _scenarios = {
   'inline-chain',
   'inline-chain-cell',
 };
+
+/// An alternate-screen view as tall as the terminal, which it takes to have
+/// [rows] rows until the first [WindowSizeMsg]. `q` quits.
+final class _AltTallModel implements Model {
+  const _AltTallModel(this.rows, [this.version = 0]);
+
+  final int rows;
+  final int version;
+
+  @override
+  Cmd? init() => null;
+
+  @override
+  (Model, Cmd?) update(Msg msg) => switch (msg) {
+        WindowSizeMsg(:final height) => (
+            _AltTallModel(height, version + 1),
+            null,
+          ),
+        KeyMsg(key: 'q') => (this, () => quit()),
+        _ => (this, null),
+      };
+
+  @override
+  View view() => View(
+        altScreen: true,
+        content: [
+          for (var row = 1; row <= rows; row++) 'ALT_ROW_$row of $rows',
+        ].join('\n'),
+      );
+}
 
 /// A normal-screen view: `g` grows it, `s` shrinks it, `t` makes it taller
 /// than the terminal (and redraws it again on every later `t`), `p` prints a
