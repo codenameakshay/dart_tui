@@ -123,6 +123,8 @@ void main() {
         final rows = text.view().content.split('\n');
         expect(rows.map(stripAnsi).join('\n'), same.view().content,
             reason: reason);
+        expect(rows.map(getWidth), everyElement(lessThanOrEqualTo(width)),
+            reason: reason);
         expect(rows.where(_leaks), isEmpty, reason: reason);
         // Each row alone, because that is how Layout and Canvas place it.
         expect(_visible(rows.expand((row) => _draw(row).single)), wanted,
@@ -137,27 +139,28 @@ void main() {
   });
 
   test('a search marks the same letters in styled and in plain text', () {
-    String marks(String content) => ViewportModel(
+    List<String> search(String content) => ViewportModel(
           content: content,
           width: 12,
           height: 200,
           wordWrap: true,
           highlightStyle: const Style(isReverse: true),
-        )
-            .withSearch('Layout')
-            .view()
-            .content
-            .split('\n')
-            .map((row) => [
-                  for (final (_, style) in _draw(row).single)
-                    style.split(RegExp('[ |]')).contains('7') ? '^' : '.',
-                ].join())
-            .join('\n');
+        ).withSearch('Layout').view().content.split('\n');
+    final seven = RegExp(r'(?:^| )7(?=[ |])(?=[^|]*\|)');
+    String markRow(String r) =>
+        _draw(r).single.map((c) => seven.hasMatch(c.$2) ? '^' : '.').join();
+    _Cell unmark(_Cell c) => (c.$1, c.$2.replaceFirst(seven, '').trimLeft());
     var marked = 0;
     for (var seed = 0; seed < 30; seed++) {
       final (:plain, :styled) = _randomText(seed);
-      expect(marks(styled), marks(plain), reason: 'seed $seed');
-      marked += '^'.allMatches(marks(plain)).length;
+      final rows = search(styled);
+      final expected = search(plain).map(markRow).join('\n');
+      expect(rows.map(markRow).join('\n'), expected, reason: 'seed $seed');
+      expect(rows.where(_leaks), isEmpty, reason: 'seed $seed');
+      expect(_visible(rows.expand((r) => _draw(r).single)).map(unmark),
+          _visible(_draw(styled).expand((row) => row)),
+          reason: 'seed $seed');
+      marked += '^'.allMatches(expected).length;
     }
     expect(marked, greaterThan(0));
   });
@@ -182,8 +185,8 @@ void main() {
                   border: Border.rounded,
                   borderForeground: const RgbColor(90, 90, 200),
                   isBold: true,
-                  width: w,
-                  height: h - 2,
+                  width: max(0, w - 2),
+                  height: max(0, h - 2),
                 ).render(
                     text.resize(max(1, w - 2), max(1, h - 2)).view().content)),
             Layout(
@@ -204,6 +207,14 @@ void main() {
       for (final (width, height) in [(80, 24), (25, 8), (1, 1)]) {
         final frame = screen.render(width, height);
         final behind = _draw(frame);
+        if (width == 80) {
+          final r = behind[1], left = r.indexWhere((c) => c.$1 == '│') + 1;
+          final inner = _visible(
+              r.sublist(left + 1, r.indexWhere((c) => c.$1 == '│', left + 1)));
+          expect(r[left].$1 == '│' && inner.isNotEmpty, isTrue);
+          expect(inner.map((c) => c.$2.split('|').first.split(' ')),
+              everyElement(contains('1')));
+        }
         for (final (child, dim) in [
           (DialogModel.confirm('Delete 日本語 ✓?'), false),
           (DialogModel.confirm('Delete 日本語 ✓?'), true),
@@ -220,24 +231,27 @@ void main() {
           final rect = modal.rect!;
           final view = modal.over(newView(frame));
           final toasts = ToastModel().update(size).$1;
-          for (final shown in [
-            view,
-            toasts.show('Saved ✓ 日本').$1.over(view),
-          ]) {
+          final withToast = toasts.show('Saved ✓ 日本').$1.over(view);
+          for (final shown in [view, withToast]) {
             final rows = shown.content.split('\n');
             final reason = '$width x $height, dim $dim, ${child.runtimeType}';
             expect(rows, hasLength(height), reason: reason);
             expect(rows.map(getWidth), everyElement(width), reason: reason);
             expect(rows.where(_leaks), isEmpty, reason: reason);
           }
+          if (width >= 25) {
+            expect(stripAnsi(view.content),
+                contains(child is DialogModel ? 'Delete' : 'Command'));
+            expect(stripAnsi(withToast.content), contains('Saved ✓ 日本'));
+          }
 
-          // Rows without the modal are the same, character by character.
+          // Rows without the modal keep their text and styles (or turn dim).
           final drawn = _draw(view.content);
           for (var y = 0; y < height; y++) {
             if (y >= rect.y && y < rect.bottom) continue;
-            expect(drawn[y].map((cell) => cell.$1),
-                behind[y].map((cell) => cell.$1),
-                reason: '$width x $height, row $y');
+            expect(drawn[y],
+                dim ? [for (final (ch, _) in behind[y]) (ch, '2|')] : behind[y],
+                reason: '$width x $height, row $y, dim $dim');
             compared++;
           }
 
