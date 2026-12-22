@@ -324,20 +324,25 @@ void main() {
     }
   });
 
-  test('wraps a long space-less ASCII line in linear time', () {
-    ViewportModel(content: 'a' * 200, width: 80, height: 5, wordWrap: true);
+  test('one long line without spaces wraps as fast as many short ones', () {
+    // Relative, so that a busy machine does not fail it: both have the same
+    // number of characters and rows.
+    const rows = 2500;
+    int best(String content) {
+      var micros = 1 << 62;
+      for (var i = 0; i < 5; i++) {
+        final watch = Stopwatch()..start();
+        final view = _view(content, 80);
+        micros = min(micros, watch.elapsedMicroseconds);
+        expect(view.totalLines, rows);
+      }
+      return micros;
+    }
 
-    final sw = Stopwatch()..start();
-    final v = ViewportModel(
-      content: 'a' * 300000,
-      width: 80,
-      height: 5,
-      wordWrap: true,
-    );
-    sw.stop();
-
-    expect(v.totalLines, 3750);
-    expect(sw.elapsedMilliseconds, lessThan(500));
+    final short = best(List.filled(rows, 'a' * 80).join('\n'));
+    final long = best('a' * 80 * rows);
+    // About 0.4 now, and 300 when every row searches the whole line again.
+    expect(long, lessThan(short * 10));
   });
 
   test('random text: loses nothing, fits, and breaks only where it should', () {
