@@ -298,18 +298,12 @@ void main() {
     late CaptureSink out;
     late CaptureSink err;
     late Directory dir;
-    late Directory previous;
 
     setUp(() {
       out = CaptureSink();
       err = CaptureSink();
       dir = Directory.systemTemp.createTempSync('dart_tui_dev');
-      previous = Directory.current;
-      Directory.current = dir;
-      addTearDown(() {
-        Directory.current = previous;
-        dir.deleteSync(recursive: true);
-      });
+      addTearDown(() => dir.deleteSync(recursive: true));
     });
 
     Future<int?> run(List<String> args) async {
@@ -317,12 +311,23 @@ void main() {
         logger: Logger(stdout: out, stderr: err),
       );
       try {
-        return await runner.run(args);
+        // Not `Directory.current = dir`: that moves the whole process, and
+        // other test files run in it at the same time and start subprocesses.
+        return await IOOverrides.runZoned(
+          () => runner.run(args),
+          getCurrentDirectory: () => dir,
+        );
       } on UsageException catch (e) {
         err.write(e.message);
         return 64;
       }
     }
+
+    test('these tests do not move the whole process', () async {
+      await run(['dev']);
+      expect(Directory.current.resolveSymbolicLinksSync(),
+          isNot(dir.resolveSymbolicLinksSync()));
+    });
 
     test('without a file or a pubspec, says what to give', () async {
       expect(await run(['dev']), 64);
