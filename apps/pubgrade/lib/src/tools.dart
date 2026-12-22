@@ -285,7 +285,8 @@ Future<bool> isRunning(int pid, String arguments, {String? tool}) async {
 
 /// Stops [pid] and every process below it, and waits until they are gone.
 /// `flutter pub get` runs pub in a child process that outlives its parent.
-Future<void> killTree(int pid) async {
+Future<void> killTree(int pid,
+    {Future<ProcessResult> Function() ps = _ps}) async {
   if (pid == io.pid) return;
   if (Platform.isWindows) {
     try {
@@ -295,62 +296,81 @@ Future<void> killTree(int pid) async {
     }
     return;
   }
+  // A process can start another one between the list and its own end. That one
+  // has a new parent then, and is never found. So first freeze them all, and
+  // list again until nothing is new. A frozen process also dies without running
+  // its SIGTERM handler: flutter starts pub in there.
+  Process.killPid(pid, ProcessSignal.sigstop);
   var tree = {pid};
+  final frozen = {pid};
+  var isFrozen = false;
+  var failures = 0;
   final clock = Stopwatch()..start();
-  final signalled = <int>{};
   while (true) {
-    final processes = <int, int>{};
-    final ProcessResult ps;
+    ProcessResult? list;
     try {
-      ps = await Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
+      list = await ps();
     } on ProcessException {
-      Process.killPid(pid, ProcessSignal.sigkill);
+      // Tried again below.
+    }
+    if (list == null || list.exitCode != 0) {
+      if (++failures < 5) {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        continue;
+      }
+      for (final id in tree) {
+        Process.killPid(id, ProcessSignal.sigkill);
+      }
       return;
     }
-    if (ps.exitCode != 0) {
-      Process.killPid(pid, ProcessSignal.sigkill);
-      return;
-    }
-    for (final line in const LineSplitter().convert('${ps.stdout}')) {
+    final processes = <int, ({int parent, String stat})>{};
+    for (final line in const LineSplitter().convert('${list.stdout}')) {
       final parts = line.trim().split(RegExp(r'\s+'));
       if (parts.length < 3) continue;
       final id = int.tryParse(parts[0]);
       final parent = int.tryParse(parts[1]);
-      final stat = parts[2];
       // A zombie has ended; only its exit code is left.
-      if (id != null && parent != null && !stat.startsWith('Z')) {
-        processes[id] = parent;
+      if (id != null && parent != null && !parts[2].startsWith('Z')) {
+        processes[id] = (parent: parent, stat: parts[2]);
       }
     }
-    for (var before = -1; before != tree.length;) {
-      before = tree.length;
+    for (var size = -1; size != tree.length;) {
+      size = tree.length;
       tree = {
         ...tree,
-        for (final MapEntry(key: id, value: parent) in processes.entries)
-          if (tree.contains(parent) && id != io.pid) id,
+        for (final MapEntry(key: id, value: process) in processes.entries)
+          if (tree.contains(process.parent) && id != io.pid) id,
       };
     }
-    final alive = [
+    // Drop dead PIDs so a reused PID cannot be pulled into the tree.
+    tree = {
       for (final id in tree)
         if (id != io.pid && processes.containsKey(id)) id,
-    ];
-    if (alive.isEmpty) return;
-    // Drop dead PIDs so a reused PID cannot be pulled into the tree.
-    tree = alive.toSet();
-    final force = clock.elapsed > const Duration(seconds: 3);
-    for (final id in alive) {
-      if (force) {
-        Process.killPid(id, ProcessSignal.sigkill);
-      } else if (signalled.add(id)) {
-        Process.killPid(id);
+    };
+    if (tree.isEmpty) return;
+    if (!isFrozen) {
+      final fresh = tree.where(frozen.add).toList();
+      for (final id in fresh) {
+        Process.killPid(id, ProcessSignal.sigstop);
       }
+      // One that is busy in the kernel stops a little later, or never.
+      isFrozen = clock.elapsed > const Duration(seconds: 1) ||
+          fresh.isEmpty &&
+              tree.every((id) => processes[id]!.stat.startsWith('T'));
+      if (!isFrozen) continue;
+    }
+    for (final id in tree) {
+      Process.killPid(id, ProcessSignal.sigkill);
     }
     // ponytail: a process stuck in the kernel ignores even SIGKILL; stop
     // waiting for it.
     if (clock.elapsed > const Duration(seconds: 6)) return;
-    await Future<void>.delayed(const Duration(milliseconds: 40));
+    await Future<void>.delayed(const Duration(milliseconds: 10));
   }
 }
+
+Future<ProcessResult> _ps() =>
+    Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
 
 /// The `dart` or `flutter` to run for the project in [root].
 String sdkTool(String root, {required bool flutter}) {

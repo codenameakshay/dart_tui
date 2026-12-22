@@ -38,6 +38,9 @@ app.
 | `enter` | review the diff, then apply it |
 | `ctrl+c` | stop, and roll back if files were changed |
 
+`ctrl+c` ends pub and your tests at once, so tests cannot clean up temporary
+files or containers.
+
 In the review, `t` turns the test run on or off, and `c` opens the changelogs
 of the selected packages, the breaking ones first.
 

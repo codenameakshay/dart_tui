@@ -237,6 +237,91 @@ void main() {
     expect(File(p.join(root, 'ran.txt')).existsSync(), isFalse);
   }, testOn: '!windows');
 
+  group('stopping leaves nothing behind that still writes:', () {
+    test('a child that starts another one after ps listed them', () async {
+      final root = makeProject({
+        'tool.sh': 'sh child.sh & echo go; wait',
+        'child.sh': 'while [ ! -e start ]; do sleep 0.02; done\n'
+            '(echo x > started; sleep 1; echo x > late) & wait',
+      });
+      bool exists(String name) => File(p.join(root, name)).existsSync();
+      final tool =
+          await Process.start('sh', ['tool.sh'], workingDirectory: root);
+      await tool.stdout.first;
+      await killTree(tool.pid, ps: () async {
+        final list = await Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
+        File(p.join(root, 'start')).writeAsStringSync('');
+        // Frozen before it could start one is fine too.
+        for (var i = 0; i < 25 && !exists('started'); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        return list;
+      });
+      expect(exists('started'), isTrue);
+      await tool.exitCode;
+      await Future<void>.delayed(const Duration(milliseconds: 1300));
+      expect(exists('late'), isFalse);
+    });
+
+    test('a SIGTERM handler that starts a job, like the one of flutter',
+        () async {
+      final root = makeProject({
+        'tool.sh': 'trap "(sleep 1; echo x > late) & exit" TERM\n'
+            'echo go; while :; do sleep 0.05; done',
+      });
+      final cancel = Cancel();
+      final result = await runTool('sh', ['tool.sh'],
+          workingDirectory: root,
+          onLine: (_) => cancel.request(),
+          cancel: cancel);
+      expect(result.exitCode, ExitCode.cancelled);
+      await Future<void>.delayed(const Duration(milliseconds: 1300));
+      expect(File(p.join(root, 'late')).existsSync(), isFalse);
+    });
+
+    test('when ps fails at first', () async {
+      final root = makeProject({
+        'tool.sh': 'sh -c "echo go; sleep 1; echo x > late" & wait',
+      });
+      final tool =
+          await Process.start('sh', ['tool.sh'], workingDirectory: root);
+      await tool.stdout.first;
+      var calls = 0;
+      await killTree(tool.pid, ps: () async {
+        calls++;
+        if (calls == 1) throw const ProcessException('ps', []);
+        if (calls == 2) return ProcessResult(0, 1, '', '');
+        return Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
+      });
+      expect(calls, greaterThan(2));
+      await tool.exitCode;
+      await Future<void>.delayed(const Duration(milliseconds: 1300));
+      expect(File(p.join(root, 'late')).existsSync(), isFalse);
+    });
+
+    test('when ps never works, the tool itself still ends', () async {
+      final tool = await Process.start('sleep', ['20']);
+      await killTree(tool.pid, ps: () async => ProcessResult(0, 1, '', ''));
+      expect(await tool.exitCode, isNot(0));
+    });
+
+    test('a tool that an earlier run left frozen', () async {
+      final root = makeProject({
+        'pubspec.yaml': 'name: x\n',
+        'tool.sh': 'echo go; sleep 1; echo x > late',
+      });
+      final tool =
+          await Process.start('sh', ['tool.sh'], workingDirectory: root);
+      await tool.stdout.first;
+      Process.killPid(tool.pid, ProcessSignal.sigstop);
+      Backup.create(root, ['pubspec.yaml'])
+          .toolStarted(tool.pid, 'tool.sh', tool: 'sh');
+      await Backup.find(root)!.stopLeftoverTool();
+      expect(await tool.exitCode, isNot(0));
+      expect(File(p.join(root, 'late')).existsSync(), isFalse);
+    });
+  }, testOn: '!windows');
+
   test('runTool stops the child if onStart throws', () async {
     final root = makeProject({
       'tool.sh': '#!/bin/sh\nsleep 1; echo orphan > orphan.txt\n',
