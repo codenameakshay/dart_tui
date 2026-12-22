@@ -2,11 +2,9 @@
 /// app's VM service is.
 ///
 /// The URI holds the service's auth token, and whoever has it can run code
-/// in the app. So on POSIX the file is readable only by its owner. Windows
-/// has no such mode: there the file inherits the access rules of the project
-/// directory. Inside the user's profile folder those are private to the user.
-/// On a shared drive, or in a folder made at the root of a drive (`C:\src`),
-/// every user of the machine can read the file.
+/// in the app. So only the user who runs the app can open the file: mode 600
+/// on POSIX, an access list with that one user on Windows. Where that is not
+/// possible, such as on a FAT drive, there is no file.
 ///
 /// Internal. Not exported.
 library;
@@ -60,11 +58,23 @@ ServiceFile? readServiceFile(String root) {
   }
 }
 
+/// Runs a system tool and returns its result.
+typedef RunTool = Future<ProcessResult> Function(
+    String tool, List<String> arguments);
+
 /// One `dart_tui dev` run's hold on the service file. Two runs in a project
 /// share the file: the last one to write it owns it, and only the owner
 /// deletes it.
 final class ServiceFileWriter {
-  ServiceFileWriter(this.root);
+  /// [run] starts the system's tools, `chmod` or `icacls`; for tests.
+  ServiceFileWriter(this.root, {RunTool run = _runTool}) : _run = run;
+
+  static Future<ProcessResult> _runTool(String tool, List<String> arguments) =>
+      // latin1 reads any output: the tools write in the console's code page.
+      Process.run(tool, arguments,
+          stdoutEncoding: latin1, stderrEncoding: latin1);
+
+  final RunTool _run;
 
   static int _nextSession = 0;
 
@@ -85,22 +95,24 @@ final class ServiceFileWriter {
     try {
       final file = File(serviceFilePath(root));
       file.parent.createSync(recursive: true);
-      // A temporary directory is private to the user (mkdtemp), so nobody
-      // can open the file before chmod runs. It is on the same disk as the
-      // target, so the rename replaces that in one step.
+      // It is on the same disk as the target, so the rename replaces that in
+      // one step.
       temp = file.parent.createTempSync('.service');
-      final next = File(p.join(temp.path, 'service.json'))
-        ..writeAsStringSync(
-            jsonEncode({'session': _session, 'uri': uri?.toString()}));
+      final next = File(p.join(temp.path, 'service.json'));
+      if (Platform.isWindows && !await _createPrivate(temp, next)) return;
+      next.writeAsStringSync(
+          jsonEncode({'session': _session, 'uri': uri?.toString()}));
       if (!Platform.isWindows) {
-        final chmod = await Process.run('chmod', ['600', next.path]);
+        // The temporary directory is private to the user (mkdtemp), so nobody
+        // can open the file before this runs.
+        final chmod = await _run('chmod', ['600', next.path]);
         if (chmod.exitCode != 0) return;
       }
       await _whileOpen(() {
         if (!_closed) next.renameSync(file.path);
       });
     } on IOException {
-      // Read-only project, no chmod, ...
+      // Read-only project, no chmod or icacls, ...
     } finally {
       try {
         temp?.deleteSync(recursive: true);
@@ -109,6 +121,51 @@ final class ServiceFileWriter {
       }
     }
   }
+
+  /// Creates [file] in [dir], both open to this user only. Returns false when
+  /// that is not possible, or not needed any more. Windows only.
+  Future<bool> _createPrivate(Directory dir, File file) async {
+    final sid = await _sid;
+    if (sid == null || _closed) return false;
+    // The directory first: it comes with the access rules of the project, so
+    // others could open the file before its own rules are set, and read the
+    // token through that handle later.
+    if (!await _icacls(
+        [dir.path, '/inheritance:r', '/grant:r', '*$sid:(OI)(CI)F'])) {
+      return false;
+    }
+    file.createSync(exclusive: true);
+    // Its own rules, not inherited ones: those are replaced when the access
+    // rules of the project change after the rename.
+    if (!await _icacls([file.path, '/inheritance:r', '/grant:r', '*$sid:F'])) {
+      return false;
+    }
+    // Windows can report success on a disk that has no access rules, so read
+    // them back: protected from inheritance (P), with one entry for full
+    // access (FA). The file is UTF-16.
+    final saved = File(p.join(dir.path, 'access'));
+    if (!await _icacls([file.path, '/save', saved.path])) return false;
+    final rules = String.fromCharCodes(
+        saved.readAsBytesSync().where((byte) => byte != 0));
+    return RegExp(r'\bD:P[A-Z]*\(A;;FA;;;[^;()]+\)\s*$').hasMatch(rules);
+  }
+
+  Future<bool> _icacls(List<String> arguments) async =>
+      !_closed && (await _run(_system32('icacls'), arguments)).exitCode == 0;
+
+  /// The current user's security identifier. Names are localized and can hold
+  /// spaces and a domain.
+  late final Future<String?> _sid = () async {
+    final result =
+        await _run(_system32('whoami'), ['/user', '/fo', 'csv', '/nh']);
+    return RegExp(r'"(S-1-[0-9-]+)"\s*$').firstMatch('${result.stdout}')?[1];
+  }();
+
+  /// A tool of Windows by its full path, so that PATH cannot replace it.
+  static String _system32(String tool) => p.join(
+      Platform.environment['SystemRoot'] ?? r'C:\Windows',
+      'System32',
+      '$tool.exe');
 
   /// Runs [change], and on Windows tries again for 200 ms: there a file cannot
   /// be replaced or deleted while `dart_tui devtools` has it open to read it.
