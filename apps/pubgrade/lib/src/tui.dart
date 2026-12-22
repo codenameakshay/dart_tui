@@ -971,9 +971,9 @@ final class UpgraderModel extends Model {
     final breaking =
         candidates.where((c) => c.isBreaking(_versionOf(c))).length;
     return (
-      '${_dim.render('${count(candidates.length, 'upgrade')}, '
-              '$breaking breaking')}  '
-          '${_accent.render('${_selected.length} selected')}',
+      '${_accent.render('${_selected.length} selected')}  '
+          '${_dim.render('${count(candidates.length, 'upgrade')}, '
+              '$breaking breaking')}',
       !_hasDetails
           ? Layout(_list)
           : Layout.row(gap: 1, [

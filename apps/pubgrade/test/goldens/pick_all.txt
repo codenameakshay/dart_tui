@@ -1,4 +1,4 @@
-pubgrade  my_app  7 upgrades, 3 breaking  5 selected
+pubgrade  my_app  5 selected  7 upgrades, 3 breaking
 
 dependencies                                                │ http
   [x] collection    1.17.0 → 1.19.1  minor                  │
