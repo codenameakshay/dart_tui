@@ -81,7 +81,7 @@ final class _FakeVmService {
             if (fake.holdGetVm) await fake.releaseGetVm.future;
             result = {
               'isolates': [
-                {'id': 'isolates/main', 'name': 'main'},
+                if (!fake.noIsolates) {'id': 'isolates/main', 'name': 'main'},
               ],
             };
           case 'reloadSources':
@@ -149,6 +149,7 @@ final class _FakeVmService {
   final Completer<void> connectionClosed = Completer<void>();
   final List<String> methods = [];
   final List<String> bannerTexts = [];
+  bool noIsolates = false;
   int connections = 0;
   int getVmCalls = 0;
   int reloadCalls = 0;
@@ -159,33 +160,55 @@ final class _FakeVmService {
   Future<void> close() => server.close(force: true);
 }
 
-/// Ends the first [left] watchers of the directory [name] at once, as macOS
-/// does with the watcher of a directory that was just renamed.
-final class _EndingWatches extends IOOverrides {
-  _EndingWatches(this.name, this.left);
+/// Replaces the watcher of each directory that [watch] returns a stream for.
+final class _ScriptedWatches extends IOOverrides {
+  _ScriptedWatches(this.watch);
 
-  final String name;
-  int left;
-  int ended = 0;
+  final Stream<FileSystemEvent>? Function(String path) watch;
 
   @override
-  Stream<FileSystemEvent> fsWatch(String path, int events, bool recursive) {
-    if (left == 0 || p.basename(path) != name) {
-      return super.fsWatch(path, events, recursive);
-    }
-    left--;
-    ended++;
-    return Stream.value(FileSystemDeleteEvent(path, false));
-  }
+  Stream<FileSystemEvent> fsWatch(String path, int events, bool recursive) =>
+      watch(path) ?? super.fsWatch(path, events, recursive);
+}
+
+/// Wraps a stream so cancelling its subscription waits on [onCancel].
+Stream<T> _withAsyncCancel<T>(
+  Stream<T> source,
+  Future<void> Function() onCancel,
+) {
+  late StreamController<T> controller;
+  StreamSubscription<T>? inner;
+  controller = StreamController<T>(
+    onListen: () {
+      inner = source.listen(
+        controller.add,
+        onError: controller.addError,
+        onDone: controller.close,
+      );
+    },
+    onCancel: () async {
+      await onCancel();
+      await inner?.cancel();
+    },
+  );
+  return controller.stream;
+}
+
+/// Tells the session where its fake VM service is.
+void _writeServiceInfo(List<String> args, _FakeVmService service) {
+  final info =
+      args.singleWhere((arg) => arg.startsWith('--write-service-info='));
+  File.fromUri(Uri.parse(info.split('=').last))
+      .writeAsStringSync(jsonEncode({'uri': service.uri.toString()}));
 }
 
 /// A session whose first child rejected a reload, so that a second one runs,
-/// with the given fake service.
+/// with the given fake service. `save` reports a saved source.
 Future<
     ({
       List<_FakeProcess> processes,
       List<_FakeVmService> services,
-      File source,
+      void Function() save,
     })> _restartedSession({
   bool bannerMissing = false,
   bool holdReload = false,
@@ -194,39 +217,41 @@ Future<
   final root = Directory.systemTemp.createTempSync('dart_tui_dev_banner');
   addTearDown(() => root.deleteSync(recursive: true));
   final lib = Directory('${root.path}/lib')..createSync();
-  final source = File('${lib.path}/source.dart')..writeAsStringSync('one');
+  final events = StreamController<FileSystemEvent>();
+  void save() =>
+      events.add(FileSystemModifyEvent('${lib.path}/a.dart', false, true));
   final processes = <_FakeProcess>[];
   final services = <_FakeVmService>[];
-  final running = DevSession(
-    root: root.path,
-    file: 'lib/app.dart',
-    debounce: const Duration(milliseconds: 15),
-    processStarter: (_, args,
-        {required workingDirectory, required mode}) async {
-      final first = processes.isEmpty;
-      final process = _FakeProcess();
-      final service = await _FakeVmService.start(
-        processes.length + 1,
-        rejectReload: first,
-        bannerMissing: !first && bannerMissing,
-        holdReload: !first && holdReload,
-        holdGetVm: !first && holdGetVm,
-      );
-      processes.add(process);
-      services.add(service);
-      final infoArg =
-          args.singleWhere((arg) => arg.startsWith('--write-service-info='));
-      File.fromUri(Uri.parse(infoArg.split('=').last))
-          .writeAsStringSync(jsonEncode({'uri': service.uri.toString()}));
-      return process;
-    },
-    vmServiceConnector: holdGetVm
-        ? (uri) => VmServiceClient.connect(
-              uri,
-              timeout: const Duration(milliseconds: 200),
-            )
-        : null,
-  ).run();
+  final running = IOOverrides.runWithIOOverrides(
+      () => DevSession(
+            root: root.path,
+            file: 'lib/app.dart',
+            debounce: const Duration(milliseconds: 15),
+            processStarter: (_, args,
+                {required workingDirectory, required mode}) async {
+              final first = processes.isEmpty;
+              final process = _FakeProcess();
+              final service = await _FakeVmService.start(
+                processes.length + 1,
+                rejectReload: first,
+                bannerMissing: !first && bannerMissing,
+                holdReload: !first && holdReload,
+                holdGetVm: !first && holdGetVm,
+              );
+              processes.add(process);
+              services.add(service);
+              _writeServiceInfo(args, service);
+              return process;
+            },
+            vmServiceConnector: holdGetVm
+                ? (uri) => VmServiceClient.connect(
+                      uri,
+                      timeout: const Duration(milliseconds: 200),
+                    )
+                : null,
+          ).run(),
+      _ScriptedWatches(
+          (path) => path == lib.path ? events.stream : const Stream.empty()));
   addTearDown(() async {
     processes.last.exit(0);
     await running.timeout(const Duration(seconds: 5));
@@ -236,9 +261,9 @@ Future<
       await service.close();
     }
   });
-  source.writeAsStringSync('two');
+  save();
   await _waitUntil(() => services.length == 2);
-  return (processes: processes, services: services, source: source);
+  return (processes: processes, services: services, save: save);
 }
 
 void main() {
@@ -500,13 +525,12 @@ void main() {
       addTearDown(() => root.deleteSync(recursive: true));
       Directory('${root.path}/lib').createSync();
       Directory('${root.path}/bin').createSync();
-      final dir = Directory('${root.path}/$name');
-      final source = File('${dir.path}/source.dart')..writeAsStringSync('one');
-      // Let the events of this setup pass.
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      final source = File('${root.path}/$name/source.dart')
+        ..writeAsStringSync('one');
+      final events = StreamController<FileSystemEvent>();
       final child = _FakeProcess();
       final service = await _FakeVmService.start(1);
-      final watches = _EndingWatches(name, 2);
+      var watches = 0;
       final running = IOOverrides.runWithIOOverrides(
         () => DevSession(
           root: root.path,
@@ -514,15 +538,17 @@ void main() {
           debounce: const Duration(milliseconds: 15),
           processStarter: (_, args,
               {required workingDirectory, required mode}) async {
-            final infoArg = args.singleWhere(
-              (arg) => arg.startsWith('--write-service-info='),
-            );
-            File.fromUri(Uri.parse(infoArg.split('=').last))
-                .writeAsStringSync(jsonEncode({'uri': service.uri.toString()}));
+            _writeServiceInfo(args, service);
             return child;
           },
         ).run(),
-        watches,
+        _ScriptedWatches((path) {
+          if (p.basename(path) != name) return const Stream.empty();
+          // As macOS does for a directory that was just renamed.
+          return ++watches < 3
+              ? Stream.value(FileSystemDeleteEvent(path, false))
+              : events.stream;
+        }),
       );
       addTearDown(() async {
         child.exit(0);
@@ -530,27 +556,50 @@ void main() {
         await service.close();
       });
 
-      // No watcher sees this save: the first one ended, the next is not there.
-      await _waitUntil(() => watches.ended == 1);
+      // No watcher sees this save: the first ended, the next is not there yet.
+      await _waitUntil(() => watches == 1);
       source.writeAsStringSync('two');
-      await _waitUntil(() => service.reloadCalls > 0);
-      await _waitUntil(() => watches.ended == 2);
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      final reloads = service.reloadCalls;
+      await _waitUntil(() => service.reloadCalls == 1);
       // A new watcher alone is no reason to reload.
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      expect(service.reloadCalls, reloads);
+      await _waitUntil(() => watches == 3);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(service.reloadCalls, 1);
 
-      source.writeAsStringSync('three');
-      await _waitUntil(() => service.reloadCalls > reloads);
+      events.add(FileSystemModifyEvent(source.path, false, true));
+      await _waitUntil(() => service.reloadCalls == 2);
     });
   }
 
+  test('a watcher that failed is not tried again and again', () async {
+    final root = Directory.systemTemp.createTempSync('dart_tui_dev_failed');
+    addTearDown(() => root.deleteSync(recursive: true));
+    Directory('${root.path}/lib').createSync();
+    final child = _FakeProcess();
+    var watches = 0;
+    final running = IOOverrides.runWithIOOverrides(
+      () => DevSession(
+        root: root.path,
+        file: 'lib/app.dart',
+        processStarter:
+            (_, __, {required workingDirectory, required mode}) async => child,
+      ).run(),
+      _ScriptedWatches((path) {
+        if (p.basename(path) != 'lib') return const Stream.empty();
+        watches++;
+        return Stream.error(const FileSystemException('no watches left'));
+      }),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(watches, 1);
+    child.exit(0);
+    expect(await running.timeout(const Duration(seconds: 5)), 0);
+  });
+
   test('a banner the app cannot show yet leaves a running reload alone',
       () async {
-    final (:processes, :services, :source) =
+    final (:processes, :services, :save) =
         await _restartedSession(bannerMissing: true, holdReload: true);
-    source.writeAsStringSync('three');
+    save();
     final restarted = services.last;
     await restarted.firstReloadRequested.future
         .timeout(const Duration(seconds: 5));
@@ -563,15 +612,144 @@ void main() {
     expect(processes, hasLength(2));
   });
 
+  test('banner retry keeps the reload connection when getVM returns no isolate',
+      () async {
+    final (:processes, :services, :save) =
+        await _restartedSession(bannerMissing: true, holdReload: true);
+    save();
+    final restarted = services.last;
+    await restarted.firstReloadRequested.future
+        .timeout(const Duration(seconds: 5));
+    restarted.noIsolates = true;
+    final vmCalls = restarted.getVmCalls;
+    await _waitUntil(() => restarted.getVmCalls >= vmCalls + 2);
+    restarted.noIsolates = false;
+    restarted.releaseReload.complete();
+    await _waitUntil(
+        () => restarted.methods.contains('ext.dart_tui.reassemble'));
+    expect(restarted.connections, 1);
+    expect(restarted.closedConnections, 0);
+    expect(processes, hasLength(2));
+  });
+
+  test('watcher events during shutdown cannot corrupt _subs iteration',
+      () async {
+    final root = Directory.systemTemp.createTempSync('dart_tui_dev_subs');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final lib = Directory('${root.path}/lib')..createSync();
+    Directory('${root.path}/bin').createSync();
+    final child = _FakeProcess();
+    final rootEvents = StreamController<FileSystemEvent>.broadcast();
+    final cancelStarted = Completer<void>();
+    final releaseCancel = Completer<void>();
+    var activeLibSubs = 0;
+
+    final overrides = _ScriptedWatches((path) {
+      final normalized = p.normalize(p.absolute(path));
+      if (normalized == p.normalize(p.absolute(root.path))) {
+        return rootEvents.stream;
+      }
+      if (normalized == p.normalize(p.absolute(lib.path))) {
+        final controller = StreamController<FileSystemEvent>(
+          onListen: () => activeLibSubs++,
+          onCancel: () => activeLibSubs--,
+        );
+        return controller.stream;
+      }
+      return null;
+    });
+
+    final signals = StreamController<ProcessSignal>.broadcast();
+    final running = IOOverrides.runWithIOOverrides(
+      () => DevSession(
+        root: root.path,
+        file: 'bin/app.dart',
+        signalStream: (_) => _withAsyncCancel(
+          signals.stream,
+          () async {
+            if (!cancelStarted.isCompleted) cancelStarted.complete();
+            await releaseCancel.future;
+          },
+        ),
+        processStarter: (_, __, {required workingDirectory, required mode}) =>
+            Future.value(child),
+      ).run(),
+      overrides,
+    );
+    addTearDown(() async {
+      if (!releaseCancel.isCompleted) releaseCancel.complete();
+      child.exit(0);
+      await signals.close();
+      await rootEvents.close();
+    });
+
+    await _waitUntil(() => activeLibSubs == 1);
+    child.exit(0);
+    await cancelStarted.future.timeout(const Duration(seconds: 5));
+    // Delete lib/ while finally is mid-way through cancelling _subs.
+    lib.deleteSync(recursive: true);
+    rootEvents.add(FileSystemDeleteEvent(lib.path, true));
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    releaseCancel.complete();
+
+    expect(await running.timeout(const Duration(seconds: 5)), 0);
+    expect(activeLibSubs, 0);
+  });
+
   test('a slow first answer after a restart does not lose the banner',
       () async {
-    final (processes: _, :services, source: _) =
+    final (processes: _, :services, save: _) =
         await _restartedSession(holdGetVm: true);
     final restarted = services.last;
     await _waitUntil(() => restarted.getVmCalls > 1);
     restarted.releaseGetVm.complete();
     await _waitUntil(
         () => restarted.bannerTexts.contains('restarted: Class shape changed'));
+  });
+
+  test('a reload covers the changes reported before it reads', () async {
+    final root = Directory.systemTemp.createTempSync('dart_tui_dev_covered');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final lib = Directory('${root.path}/lib')..createSync();
+    final events = StreamController<FileSystemEvent>();
+    void save() =>
+        events.add(FileSystemModifyEvent('${lib.path}/a.dart', false, true));
+    final child = _FakeProcess();
+    final service = await _FakeVmService.start(1, holdReload: true);
+    final running = IOOverrides.runWithIOOverrides(
+      () => DevSession(
+        root: root.path,
+        file: 'lib/app.dart',
+        debounce: const Duration(milliseconds: 300),
+        processStarter: (_, args,
+            {required workingDirectory, required mode}) async {
+          _writeServiceInfo(args, service);
+          return child;
+        },
+      ).run(),
+      _ScriptedWatches(
+          (path) => path == lib.path ? events.stream : const Stream.empty()),
+    );
+    addTearDown(() async {
+      child.exit(0);
+      await running.timeout(const Duration(seconds: 5));
+      await service.close();
+      unawaited(events.close());
+    });
+
+    save();
+    await service.firstReloadRequested.future
+        .timeout(const Duration(seconds: 5));
+    save(); // Asks for a second reload once the debounce ends.
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    save(); // Its debounce still runs when the second reload starts.
+    service.releaseReload.complete();
+    await _waitUntil(() => service.reloadCalls == 2);
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    expect(service.reloadCalls, 2);
+
+    save();
+    await _waitUntil(() => service.reloadCalls == 3);
   });
 
   for (final timesOut in [false, true]) {

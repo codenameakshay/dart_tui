@@ -388,6 +388,56 @@ class DevPtyTest(unittest.TestCase):
     def test_sigkill_escalation_leaves_the_alt_screen(self) -> None:
         self.check_sigkill_escalation(r"\x1b[?1049h\x1b[H")
 
+    def test_restart_after_sigkill_resets_inline_screen(self) -> None:
+        self.check_restart_after_sigkill(alt_screen=False)
+
+    def test_restart_after_sigkill_leaves_and_reenters_alt_screen(self) -> None:
+        self.check_restart_after_sigkill(alt_screen=True)
+
+    def check_restart_after_sigkill(self, *, alt_screen: bool) -> None:
+        enter = r"\x1b[?1049h\x1b[H" if alt_screen else ""
+        self.write("""import 'dart:async';
+import 'dart:io';
+enum Mode { a, b }
+void main() {
+  ProcessSignal.sigterm.watch().listen((_) {});
+  stdin.echoMode = false;
+  stdin.lineMode = false;
+  stdout.write('""" + enter + """VIEW-ONE count=0 ${Mode.a.name}');
+  Timer.periodic(const Duration(seconds: 1), (_) {});
+}
+""")
+        session = self.start()
+        if alt_screen:
+            self.assertIsNotNone(session.screen.normal)
+        replacement = APP.replace(
+            "enum Mode { a, b }",
+            "class Mode {\n  static const a = Mode();\n  const Mode();\n"
+            "  String get name => 'a';\n}",
+        ).replace("VIEW-ONE", "VIEW-TWO")
+        if alt_screen:
+            replacement = replacement.replace(
+                "Program()", "Program(options: [withAltScreen()])"
+            )
+        self.write(replacement)
+        screen = session.wait_screen(r"restarted: .*Mode")
+        self.assertRegex(screen, r"VIEW-TWO count=0")
+        if alt_screen:
+            self.assertIsNotNone(session.screen.normal)
+        session.send(b"\x03")
+        self.assertEqual(session.exit_code(), 0)
+        self.assert_restored(session)
+        self.assertEqual(bytes(session.data).count(DEV_RESET), 1)
+        if alt_screen:
+            self.assert_shell(session)
+        else:
+            lines = session.screen.text().rstrip().split("\n")
+            self.assertEqual(lines[0], "SHELL")
+            self.assertEqual(lines[1], "VIEW-ONE count=0 a")
+            self.assertIn("VIEW-TWO count=0 a", lines[2])
+            session.screen.feed(b"PROMPT")
+            self.assertEqual(session.screen.text().rstrip().split("\n")[-1], "PROMPT")
+
     def check_sigkill_escalation(self, enter: str, *app_lines: str) -> None:
         self.write("""import 'dart:async';
 import 'dart:io';

@@ -246,7 +246,8 @@ final class DevSession {
       if (child != null) await child.exitCode;
       await _serviceFile.close();
       _changes.cancel();
-      for (final sub in _subs) {
+      // A copy: an event can still drop a directory's watcher meanwhile.
+      for (final sub in _subs.toList()) {
         await sub.cancel();
       }
       await _client?.close();
@@ -421,12 +422,18 @@ final class DevSession {
   /// Watches [dir] and every directory below it. Linux has no recursive
   /// watch, so there each directory gets its own.
   void _watchTree(Directory dir) {
-    if (!dir.existsSync() || !shouldWatchDirectory(dir.path)) return;
+    if (_stopping || !dir.existsSync()) return;
+    if (!shouldWatchDirectory(dir.path)) return;
     final path = p.normalize(p.absolute(dir.path));
     if (!_watchedDirs.add(path)) return;
     final native = !Platform.isLinux;
+    var failed = false;
     try {
       final sub = dir.watch(recursive: native).listen((event) {
+        // The end of [dir] itself: the stream closes next.
+        if (event is FileSystemDeleteEvent && p.equals(event.path, path)) {
+          return;
+        }
         // A directory of sources created or moved in is a change everywhere.
         if (event is FileSystemCreateEvent &&
             event.isDirectory &&
@@ -459,7 +466,12 @@ final class DevSession {
         ]) {
           if (isWatchedChange(p.relative(path, from: root))) _changes();
         }
-      }, onError: (Object _) {}, onDone: () => _watchEnded(path));
+      }, onError: (Object _) {
+        failed = true;
+      }, onDone: () {
+        // One that failed, as when Linux has no watches left, fails again.
+        if (!failed) _watchEnded(path);
+      });
       _dirWatchSubs[path] = sub;
       _subs.add(sub);
     } on FileSystemException {
@@ -560,6 +572,9 @@ final class DevSession {
       final (client, isolate) = connection;
       activeClient = client;
       _sourcesReadAt = DateTime.now();
+      // This reload reads every change that was reported so far.
+      _changes.cancel();
+      _again = false;
       final result = await client.reloadSources(isolate);
       if (generation != _generation || _stopping) return;
       switch (result) {
@@ -658,7 +673,9 @@ final class DevSession {
             // The app answered, so keep the connection: a reload may be
             // using it. Only the isolate can be the wrong one.
             final current = await client.mainIsolateId();
-            if (identical(_client, client)) _isolateId = current;
+            if (current != null && identical(_client, client)) {
+              _isolateId = current;
+            }
           }
         } else if (await _serviceUri == null) {
           return; // the app exited
