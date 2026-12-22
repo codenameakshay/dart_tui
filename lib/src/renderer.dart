@@ -340,6 +340,11 @@ final class AnsiRenderer implements TeaRenderer {
       ? null
       : (row, column) => _frame.place(_output, row - _clippedRows, column);
 
+  /// Whether the last frame was cut and the terminal has grown since, so that
+  /// the same content now shows more than those [shown] rows.
+  bool _showsMoreThan(int shown) =>
+      _clippedRows > 0 && _terminalLines() > shown;
+
   @override
   void render(View view) {
     final wantsAlt = _modes.effectiveAltScreen(view);
@@ -353,7 +358,9 @@ final class AnsiRenderer implements TeaRenderer {
     if (view.windowTitle.isNotEmpty) {
       _output.write(windowTitleSequence(view.windowTitle));
     }
-    if (_hasRenderedFrame && view.content == _lastContent) {
+    if (_hasRenderedFrame &&
+        view.content == _lastContent &&
+        !_showsMoreThan(_lastLines.length)) {
       _cursorState.apply(
         _output,
         view.cursor,
@@ -368,12 +375,14 @@ final class AnsiRenderer implements TeaRenderer {
     }
     final terminalLines = _terminalLines();
     var nextLines = view.content.split('\n');
+    final contentRows = nextLines.length;
     if (terminalLines > 0 && nextLines.length > terminalLines) {
       // Balanced, because the rows left out may close a style.
       nextLines =
           balanceAnsiState(_fitRows(nextLines, terminalLines).join('\n'))
               .split('\n');
     }
+    _clippedRows = contentRows - nextLines.length;
     // The terminal may have shrunk since the last frame.
     _lastLines = _fitRows(_lastLines, terminalLines);
 
@@ -644,6 +653,11 @@ final class CellRenderer implements TeaRenderer {
       ? null
       : (row, column) => _frame.place(_output, row - _clippedRows, column);
 
+  /// Whether the last frame was cut and the terminal has grown since, so that
+  /// the same content now shows more than those [shown] rows.
+  bool _showsMoreThan(int shown) =>
+      _clippedRows > 0 && _terminalLines() > shown;
+
   @override
   void render(View view) {
     final wantsAlt = _modes.effectiveAltScreen(view);
@@ -656,7 +670,9 @@ final class CellRenderer implements TeaRenderer {
     if (view.windowTitle.isNotEmpty) {
       _output.write(windowTitleSequence(view.windowTitle));
     }
-    if (_lastGrid != null && _lastContent == view.content) {
+    if (_lastGrid != null &&
+        _lastContent == view.content &&
+        !_showsMoreThan(_lastGrid!.length)) {
       _cursorState.apply(
         _output,
         view.cursor,
@@ -672,6 +688,7 @@ final class CellRenderer implements TeaRenderer {
     }
     final terminalLines = _terminalLines();
     final nextGrid = _fitRows(builtGrid, terminalLines);
+    _clippedRows = builtGrid.length - nextGrid.length;
     // The terminal may have shrunk since the last frame.
     if (_lastGrid case final last?) _lastGrid = _fitRows(last, terminalLines);
     if (_lastGrid == null) {

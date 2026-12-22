@@ -691,6 +691,20 @@ void main() {
         expect(buf.toString(), '\x1b[3;1Hz');
       });
 
+      test('$name shows the rows left out once the terminal grows', () {
+        final renderer = create()..render(newView('a\nb\nc\nd\ne'));
+        rows = 4;
+        buf.clear();
+        renderer.render(newView('a\nb\nc\nd\ne'));
+        expect(buf.toString(), '\x1b[4;1Hd');
+        rows = 9;
+        buf.clear();
+        renderer
+          ..render(newView('a\nb\nc\nd\ne'))
+          ..render(newView('a\nb\nc\nd\ne'));
+        expect(buf.toString(), '\x1b[5;1He');
+      });
+
       test('$name closes a style that ends in the rows left out', () {
         create().render(newView('a\nb\n\x1b[31mc\nd\x1b[0m'));
         expect(buf.toString(), endsWith('\x1b[31mc\x1b[0m'));
