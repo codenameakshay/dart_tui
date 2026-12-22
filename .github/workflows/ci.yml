@@ -43,6 +43,9 @@ jobs:
         run: python3 tool/pty_examples_smoke.py
       - if: runner.os != 'Windows'
         run: python3 tool/pty_program_runtime_test.py
+      # Pictures: what is sent to the terminal, and that nothing is left behind.
+      - if: runner.os != 'Windows'
+        run: python3 tool/pty_image_test.py
       # The split pane, scrollbar and status bar example, driven with mouse events.
       - if: runner.os != 'Windows'
         run: python3 tool/pty_app_chrome_test.py
@@ -121,6 +124,8 @@ jobs:
           tar -xzf "${tarball}"
           sudo install "vhs_${VHS_VERSION}_Linux_x86_64/vhs" /usr/local/bin/vhs
       - run: vhs validate example/tapes/*.tape apps/*/tape/*.tape
+      # A path activation prints the folder of the checkout into the GIF.
+      - run: "! grep -nE '(/Users|/home)/|--source path' example/tapes/*.tape apps/*/tape/*"
 
   website:
     runs-on: ubuntu-latest

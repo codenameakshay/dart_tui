@@ -777,7 +777,7 @@ await Program(options: [
       {
         type: "code",
         lang: "bash",
-        code: `printf '2\\ny\\nAkshay\\n' | dart run example/prompts_chain.dart
+        code: `printf '2\\ny\\nAda\\n' | dart run example/prompts_chain.dart
 
 # stdout is a pipe: the form is plain, and you type the answers
 dart run example/form.dart | cat`,

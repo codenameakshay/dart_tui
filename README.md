@@ -6,7 +6,7 @@
 
 Elm-style terminal UI framework for Dart, inspired by [Bubble Tea](https://github.com/charmbracelet/bubbletea).
 
-Build rich, interactive CLI applications with a clean **Model–Update–View** architecture, a full component library, and Lipgloss-quality styling — all in pure Dart.
+Build command-line tools and full-screen terminal apps in pure Dart: a **Model–Update–View** architecture, 28 components, prompts and forms, and styling in the manner of [Lipgloss](https://github.com/charmbracelet/lipgloss).
 
 **📖 [Documentation & component gallery](https://dart-tui.vercel.app)** — browse every component, block and guide with live previews.
 
@@ -102,27 +102,19 @@ final class CounterModel extends Model {
   final int count;
 
   @override
-  Cmd? init() => tick(const Duration(seconds: 1), (_) => _TickMsg());
+  (Model, Cmd?) update(Msg msg) => switch (msg) {
+        KeyPressMsg(key: 'up') => (CounterModel(count: count + 1), null),
+        KeyPressMsg(key: 'down') => (CounterModel(count: count - 1), null),
+        KeyPressMsg(key: 'q' || 'ctrl+c') => (this, () => quit()),
+        _ => (this, null),
+      };
 
   @override
-  (Model, Cmd?) update(Msg msg) {
-    if (msg is _TickMsg) {
-      if (count >= 5) return (this, () => quit());
-      return (CounterModel(count: count + 1),
-          tick(const Duration(seconds: 1), (_) => _TickMsg()));
-    }
-    if (msg is KeyMsg && (msg.key == 'q' || msg.key == 'ctrl+c')) {
-      return (this, () => quit());
-    }
-    return (this, null);
-  }
-
-  @override
-  View view() => newView('Count: $count\n\nPress q to quit.');
+  View view() => newView('Count: $count\n\n↑/↓ change it, q quits.');
 }
-
-final class _TickMsg extends Msg {}
 ```
+
+`update` gets every key as a message and returns the next model. The second value is a command, such as `quit()`, a timer or a request: see [Commands](#commands).
 
 ---
 
@@ -867,7 +859,7 @@ See the [guide](https://dart-tui.vercel.app/guides/cli-commands) for the global 
 In plain mode, every one-shot helper and `Form.run` ask plain line questions (`1. a`, `Enter a number: `) and write no escape codes. It is on when you pass `withPlainMode()`, when `DART_TUI_ACCESSIBLE` or `ACCESSIBLE` is set to a true value, or when the helper uses the real stdin and stdout and either is not a terminal (or `TERM=dumb`). `withPlainMode(false)` turns it off. A helper with `withInput` or `withOutput` keeps the terminal UI unless you force plain mode.
 
 ```bash
-printf '2\ny\nAkshay\n' | dart run example/prompts_chain.dart
+printf '2\ny\nAda\n' | dart run example/prompts_chain.dart
 ```
 
 End of input cancels: the helper returns `null`, like `Esc`. A custom `Program` in plain mode draws nothing while it runs and writes its final frame once, as plain text. In tests, use `withPlainMode()` with `withInput` and `withOutput`.
@@ -877,19 +869,25 @@ End of input cancels: the helper returns `null`, like `Esc`. A custom `Program` 
 `package:dart_tui/testing.dart` runs your model in a real `Program`, headless, at a fixed size (80x24 by default) with a pinned colour profile. It does not import a test framework, so it works with `package:test` or any runner.
 
 ```dart
+// test/counter_test.dart, for the counter from the quick start in lib/counter.dart
 import 'package:dart_tui/testing.dart';
+import 'package:my_app/counter.dart';
 import 'package:test/test.dart';
 
-test('counter goes up', () async {
-  final t = TuiTester(CounterModel());
-  addTearDown(t.dispose);
-  await t.press('up');                      // same KeyPressMsg as a keyboard
-  await t.waitFor((screen) => screen.contains('Count: 1'));
-  expectScreen(t.screen, 'test/goldens/counter.txt');
-  final result = await t.quit();            // final model and screen
-  expect((result.model! as CounterModel).count, 1);
-});
+void main() {
+  test('counter goes up', () async {
+    final t = TuiTester(CounterModel());
+    addTearDown(t.dispose);
+    await t.press('up'); // the same KeyPressMsg as from a keyboard
+    await t.waitFor((screen) => screen.contains('Count: 1'));
+    expectScreen(t.screen, 'test/goldens/counter.txt');
+    final result = await t.quit(); // the final model and screen
+    expect((result.model! as CounterModel).count, 1);
+  });
+}
 ```
+
+The first run fails, because there is no golden file yet: `DART_TUI_UPDATE_GOLDENS=1 dart test` writes it.
 
 `TuiTester.run(() => promptSelect([...]))` drives helpers and `Form.run` the same way. Construct programs inside the body, rather than passing a program created earlier. `(await t.done()).value` holds their return value. A golden mismatch throws with the first differing line; run `DART_TUI_UPDATE_GOLDENS=1 dart test` to accept new screens. There is no fake clock: test timers with a short `withTickInterval` and `waitFor`. `CaptureSink` is an in-memory `IOSink` for `withOutput`.
 

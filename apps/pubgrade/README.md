@@ -6,7 +6,7 @@ it breaks something.** For Dart and Flutter projects.
 ![pubgrade: read the changelog of a breaking upgrade, apply it, see the tests fail, roll back, and take the safe upgrades](https://raw.githubusercontent.com/codenameakshay/dart_tui/main/website/public/gifs/pubgrade.gif)
 
 ```sh
-dart pub global activate --source path apps/pubgrade   # from a checkout of dart_tui
+dart pub global activate --source git https://github.com/codenameakshay/dart_tui --git-path apps/pubgrade
 ```
 
 Run `pubgrade` in the folder with your `pubspec.yaml`. Three keys are enough:
@@ -17,10 +17,12 @@ Run `pubgrade` in the folder with your `pubspec.yaml`. Three keys are enough:
 | `c` | read what changed between your version and the new one |
 | `enter` | see the diff, and `enter` again to apply it |
 
-No file changes before the second `enter`. When `pub get` or your tests fail,
+In this screen, no file changes before the second `enter`. The flags `--safe`,
+`--all` and `--package` apply at once and do not ask: add `--dry-run` to see the
+diff only. When `pub get` or your tests fail,
 `r` puts every file back, byte for byte. `?` shows help.
 
-It is not on pub.dev yet. It is built with
+It is not on pub.dev, and its name may still change. It is built with
 [dart_tui](https://pub.dev/packages/dart_tui) and is also its largest example
 app.
 
