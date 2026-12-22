@@ -211,11 +211,84 @@ void main() {
     for (final (name, env, isTerminal, expected) in cases) {
       test(name, () {
         expect(
-          detectColorProfile(environment: env, isTerminal: isTerminal),
+          colorProfileOn('linux', '6.8.0',
+              environment: env, isTerminal: isTerminal),
           expected,
         );
       });
     }
+  });
+
+  group('colorProfileOn Windows', () {
+    // What Platform.operatingSystemVersion says there, by build.
+    String version(int build) => '"Windows 10 Pro" 10.0 (Build $build)';
+    final now = version(26300);
+
+    final cases = <(String, String, Map<String, String>, bool, ColorProfile)>[
+      ('old console', now, {}, true, _trueColor),
+      ('empty TERM is unset', now, {'TERM': ''}, true, _trueColor),
+      ('first build with 24-bit colour', version(14931), {}, true, _trueColor),
+      ('last build without', version(14930), {}, true, _ansi256),
+      ('Windows Server 2016', version(14393), {}, true, _ansi256),
+      ('first build with 256 colours', version(10586), {}, true, _ansi256),
+      ('last build without', version(10585), {}, true, _ansi),
+      ('Windows 8.1', '"Windows 8.1 Pro" 6.3 (Build 9600)', {}, true, _ansi),
+      // Version text that names no build.
+      for (final text in [
+        '',
+        'garbage',
+        'Windows 10',
+        '10.0.26300',
+        '(Build )',
+        '(Build x26300)',
+        '(Build -26300)',
+      ])
+        ('version "$text"', text, {}, true, _ansi),
+      // The earlier rules win.
+      ('Windows Terminal', version(1), {'WT_SESSION': 'x'}, true, _trueColor),
+      ('Git Bash', now, {'TERM': 'xterm-256color'}, true, _ansi256),
+      ('a plain TERM', now, {'TERM': 'xterm'}, true, _ansi),
+      ('TERM=dumb', now, {'TERM': 'dumb'}, true, _noColor),
+      ('COLORTERM', now, {'COLORTERM': 'yes'}, true, _ansi),
+      ('NO_COLOR', now, {'NO_COLOR': '1'}, true, _noColor),
+      ('a pipe', now, {}, false, _noColor),
+      ('FORCE_COLOR=1 to a pipe', now, {'FORCE_COLOR': '1'}, false, _ansi),
+      (
+        'CLICOLOR_FORCE=1 to a pipe',
+        now,
+        {'CLICOLOR_FORCE': '1'},
+        false,
+        _ansi
+      ),
+      // They ask for "at least", so they do not take colours away.
+      ('FORCE_COLOR=1', now, {'FORCE_COLOR': '1'}, true, _trueColor),
+      ('CLICOLOR_FORCE=1', now, {'CLICOLOR_FORCE': '1'}, true, _trueColor),
+    ];
+    for (final (name, version, env, isTerminal, expected) in cases) {
+      test('$name ($version)', () {
+        expect(
+          colorProfileOn('windows', version,
+              environment: env, isTerminal: isTerminal),
+          expected,
+        );
+      });
+    }
+
+    test('only there', () {
+      for (final system in ['linux', 'macos', 'android']) {
+        expect(
+          colorProfileOn(system, now, environment: {}, isTerminal: true),
+          _ansi,
+        );
+      }
+    });
+
+    test('detectColorProfile uses this system', () {
+      expect(
+        detectColorProfile(environment: {}, isTerminal: true),
+        Platform.isWindows ? _trueColor : _ansi,
+      );
+    });
   });
 
   group('environment defaults', () {

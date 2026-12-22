@@ -64,6 +64,10 @@ Future<void> main(List<String> args) async {
           _ => throw ArgumentError(kind),
         }}');
       }
+    case 'colour':
+      // A Logger line in the colours it finds. The log has what they are.
+      log('profile:${detectColorProfile().name}');
+      Logger().success('COLOURED');
     case 'end':
       final program = Program();
       if (rest[0] == 'kill') {

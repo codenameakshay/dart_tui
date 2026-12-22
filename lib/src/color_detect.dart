@@ -6,7 +6,8 @@ import 'msg.dart';
 /// Detects the [ColorProfile] of the terminal from environment variables.
 ///
 /// [environment] defaults to [Platform.environment] and [isTerminal] to
-/// [stdoutIsTerminal]. Pass both to get a pure, repeatable result.
+/// [stdoutIsTerminal]. Pass both to get a pure result, which then depends only
+/// on them and, by rule 7, on the version of Windows.
 ///
 /// The rules, first match wins:
 ///
@@ -24,7 +25,11 @@ import 'msg.dart';
 ///    Terminal), give [ColorProfile.trueColor].
 /// 6. A `TERM` ending in `256color`, tmux, GNU screen and Apple Terminal give
 ///    [ColorProfile.ansi256].
-/// 7. Anything else gives [ColorProfile.ansi].
+/// 7. A Windows console, which sets neither `TERM` nor `COLORTERM`, gives
+///    [ColorProfile.trueColor] from Windows 10 build 14931 on, and
+///    [ColorProfile.ansi256] from build 10586 on. Git Bash and SSH set `TERM`,
+///    so there this rule does not apply.
+/// 8. Anything else gives [ColorProfile.ansi].
 ///
 /// Mirrors the env rules of charmbracelet/colorprofile `env.go`
 /// (https://github.com/charmbracelet/colorprofile/blob/main/env.go), with
@@ -35,16 +40,48 @@ ColorProfile detectColorProfile({
   Map<String, String>? environment,
   bool? isTerminal,
 }) {
-  final env = environment ?? Platform.environment;
+  return colorProfileOn(
+    Platform.operatingSystem,
+    Platform.operatingSystemVersion,
+    environment: environment ?? Platform.environment,
+    isTerminal: isTerminal ?? stdoutIsTerminal(),
+  );
+}
+
+/// Internal: [detectColorProfile] on [system], a [Platform.operatingSystem],
+/// with [version], its [Platform.operatingSystemVersion].
+ColorProfile colorProfileOn(
+  String system,
+  String version, {
+  required Map<String, String> environment,
+  required bool isTerminal,
+}) {
+  final env = environment;
+  final console = system == 'windows' && isTerminal
+      ? _windowsConsoleProfile(version)
+      : null;
   final forced = _forcedProfile(env['FORCE_COLOR']);
-  if (forced != null) return _max(forced, _terminalProfile(env));
+  if (forced != null) return _max(forced, _terminalProfile(env, console));
   if (_isSet(env['NO_COLOR'])) return ColorProfile.noColor;
   final cliForced = _forcedProfile(env['CLICOLOR_FORCE']);
-  if (cliForced != null) return _max(cliForced, _terminalProfile(env));
-  if (isPlainOutput(env, isTerminal ?? stdoutIsTerminal())) {
-    return ColorProfile.noColor;
-  }
-  return _terminalProfile(env);
+  if (cliForced != null) return _max(cliForced, _terminalProfile(env, console));
+  if (isPlainOutput(env, isTerminal)) return ColorProfile.noColor;
+  return _terminalProfile(env, console);
+}
+
+/// What the console of Windows [version] can show, or null when the text, such
+/// as `"Windows 10 Pro" 10.0 (Build 19045)`, names no build.
+///
+/// The numbers are those of termenv
+/// (https://github.com/muesli/termenv/blob/master/termenv_windows.go).
+ColorProfile? _windowsConsoleProfile(String version) {
+  final build = RegExp(r'\(Build (\d+)\)').firstMatch(version)?[1];
+  return switch (int.tryParse(build ?? '')) {
+    null => null,
+    >= 14931 => ColorProfile.trueColor,
+    >= 10586 => ColorProfile.ansi256,
+    _ => null,
+  };
 }
 
 /// Whether stdout is a terminal.
@@ -111,7 +148,8 @@ const _trueColorTerms = [
 const _trueColorPrograms = {'iTerm.app', 'WezTerm', 'ghostty', 'vscode'};
 
 /// The profile the terminal type supports, ignoring NO_COLOR and isatty.
-ColorProfile _terminalProfile(Map<String, String> env) {
+/// [console] is what the Windows console supports, if that can be it.
+ColorProfile _terminalProfile(Map<String, String> env, ColorProfile? console) {
   final term = (env['TERM'] ?? '').toLowerCase();
   final program = env['TERM_PROGRAM'] ?? '';
   final colorTerm = (env['COLORTERM'] ?? '').toLowerCase();
@@ -129,6 +167,7 @@ ColorProfile _terminalProfile(Map<String, String> env) {
       program == 'Apple_Terminal') {
     return ColorProfile.ansi256;
   }
+  if (console != null && term.isEmpty && colorTerm.isEmpty) return console;
   return ColorProfile.ansi;
 }
 

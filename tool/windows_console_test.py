@@ -82,9 +82,10 @@ class App:
         self.log = Path(tempfile.mkdtemp(dir=TMP)) / "log.txt"
         self.before = self.console.modes()
 
-    def run(self, command: list[str], cwd: Path = ROOT) -> None:
+    def run(self, command: list[str], cwd: Path = ROOT, **env: str) -> None:
         path = f"{Path(DART).parent}{os.pathsep}{os.environ['PATH']}"
-        self.console.run(command, str(cwd), {**ENVIRONMENT, "PATH": path})
+        self.console.run(
+            command, str(cwd), {**ENVIRONMENT, "PATH": path, **env})
 
     def lines(self) -> list[str]:
         try:
@@ -298,6 +299,37 @@ class _ProgramTests:
         app.console.type("q")
         app.finish()
         self.assertNotIn("\x1b", app.console.text())
+
+    def test_colours_of_a_console(self) -> None:
+        # A console sets no TERM, so the build of Windows decides.
+        command = build("tool/windows_console_probe.dart", self.runtime)
+        for env, profile in [
+            ({}, "trueColor"), ({"TERM": "xterm"},
+                                "trueColor" if HOST == "wt" else "ansi"),
+            ({"NO_COLOR": "1"}, "noColor"),
+        ]:
+            with self.subTest(env=env):
+                app = App(self)
+                app.run([*command, str(app.log), "colour"], **env)
+                app.finish()
+                self.assertEqual(app.lines(), [f"profile:{profile}"])
+                self.assertIn("COLOURED", app.console.text())
+                self.assertNotIn("[", app.console.text())
+
+    def test_output_to_a_file_has_no_colours(self) -> None:
+        app = App(self)
+        command = build("tool/windows_console_probe.dart", self.runtime)
+        probe = [Path(command[0]).name, os.path.relpath(
+            command[-1], app.log.parent)] if len(command) == 2 else [
+                os.path.relpath(command[0], app.log.parent)]
+        app.run(["cmd", "/d", "/c", *probe, app.log.name, "colour",
+                 ">", "out.txt"], app.log.parent)
+        # Not finish(): cmd.exe leaves its own console mode.
+        self.assertEqual(app.console.wait_exit(), 0, app.console.text())
+        self.assertEqual(app.lines(), ["profile:noColor"])
+        output = (app.log.parent / "out.txt").read_bytes()
+        self.assertIn(b"COLOURED", output)
+        self.assertNotIn(b"\x1b", output)
 
     def test_exec_child_gets_all_its_input(self) -> None:
         app = self.ready("program", "--child", *CHILD, "read-line")
