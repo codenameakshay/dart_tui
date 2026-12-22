@@ -604,7 +604,7 @@ final class ViewportModel extends Model {
             isSoftWrap: start > 0,
             open: end > start ? open : '',
             close: end > start ? close : ''));
-        _dropEndedStyles(state);
+        state.dropEndedStyles();
       }
 
       final tokens = tokenizeAnsi(line);
@@ -693,56 +693,6 @@ final class ViewportModel extends Model {
     return breaks;
   }
 
-  static final _sgrRe = RegExp('\x1b\\[([0-9;:]*)m');
-
-  /// Rewrites the SGR sequences of [state] as what they add up to.
-  ///
-  /// The tracker only forgets on a full reset. A document that ends its
-  /// colours with `ESC[39m` would give each row all sequences before it.
-  static void _dropEndedStyles(AnsiStateTracker state) {
-    if (state.sgrOpenSequence.isEmpty) return;
-    final active = <int, String>{}; // By the first code that sets it.
-    for (final match in _sgrRe.allMatches(state.sgrOpenSequence)) {
-      final parts = match[1]!.split(';');
-      for (var i = 0; i < parts.length;) {
-        final code = int.tryParse(parts[i].split(':').first) ?? 0;
-        var end = i + 1;
-        if ((code == 38 || code == 48 || code == 58) && parts[i] == '$code') {
-          final mode = end < parts.length ? parts[end] : '';
-          end = math.min(i + (mode == '2' ? 5 : 3), parts.length);
-        }
-        final value = parts.sublist(i, end).join(';');
-        i = end;
-        switch (code) {
-          case 0:
-            active.clear();
-          case 22:
-            active
-              ..remove(1)
-              ..remove(2);
-          case 23 || 24 || 25 || 27 || 28 || 29:
-            active.remove(code - 20);
-          case 39 || 49 || 59:
-            active.remove(code - 1);
-          case 55:
-            active.remove(53);
-          case >= 30 && <= 37 || >= 90 && <= 97:
-            active[38] = value;
-          case >= 40 && <= 47 || >= 100 && <= 107:
-            active[48] = value;
-          case 6:
-            active[5] = value;
-          case 21:
-            active[4] = value;
-          default:
-            active[code] = value;
-        }
-      }
-    }
-    state.accept('\x1b[0m');
-    if (active.isNotEmpty) state.accept('\x1b[${active.values.join(';')}m');
-  }
-
   /// Whether every code unit of [text] is one grapheme of one cell, so that
   /// the many plain lines need no tokens.
   static bool _isAscii(String text) {
@@ -754,15 +704,8 @@ final class ViewportModel extends Model {
   }
 
   /// An escape sequence without its end, which would swallow what comes next.
-  static bool _isCutEscape(AnsiToken token) {
-    final value = token.value;
-    if (value == '\x1b') return true;
-    if (value.length != 2 || value.codeUnitAt(0) != 0x1b) return false;
-    final second = value.codeUnitAt(1);
-    return second == 0x4f ||
-        second == 0x1b ||
-        (second >= 0x20 && second <= 0x2f);
-  }
+  static bool _isCutEscape(AnsiToken token) =>
+      !token.isControl && token.value.startsWith('\x1b');
 
   static int _lineCellWidth(String line) {
     if (!line.contains('\x1b')) return textWidth(line);
