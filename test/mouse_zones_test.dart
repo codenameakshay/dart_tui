@@ -36,11 +36,6 @@ String _linked(String frame) {
       .join('|');
 }
 
-/// Whether word wrap still lets a style run into the padding and the border.
-final bool _wrapBleeds = const Style(wordWrap: true, width: 2)
-    .render('a ${_bold.render('b c')}')
-    .contains('\x1b[1mb \x1b[0m');
-
 final class _Buttons extends Model {
   _Buttons([this.clicked = '']);
 
@@ -118,7 +113,7 @@ void main() {
             .render(line)),
         '.......\n...gg..\n.ggg...\n.......',
       );
-    }, skip: _wrapBleeds ? 'word wrap leaves styles open at the wrap' : false);
+    });
 
     test('joinHorizontal and joinVertical', () {
       final two = markZone('a', 'one\ntwo');
