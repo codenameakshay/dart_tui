@@ -183,7 +183,7 @@ The piped results are from small test programs run on macOS on 22 December 2026.
 | mason_logger | [Has Windows raw-mode code](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/ffi/windows_terminal.dart#L7). A Windows CI job: not found |
 | interact | Uses the Windows code in dart_console 1.x. A CI test job: not found |
 | prompts | [Arrow-key choice is off on Windows](https://github.com/thosakwe/prompts/blob/2.0.0/lib/prompts.dart#L305). You type a number instead |
-| dart_console | [CI runs tests on Windows, x64 and ARM64](https://github.com/onepub-dev/dart_console/blob/5.1.2/.github/workflows/dart.yml#L25) |
+| dart_console | [CI runs tests on Windows, x64 and ARM64](https://github.com/onepub-dev/dart_console/blob/5.1.2/.github/workflows/dart.yml#L25-L26) |
 | cli_completion | [Recognises bash on Windows](https://github.com/VeryGoodOpenSource/cli_completion/blob/v0.7.0/lib/src/system_shell.dart#L51). A Windows CI job: not found |
 
 ## Where dart_tui is weaker
