@@ -12,6 +12,8 @@ import 'package:path/path.dart' as p;
 import '../cli.dart';
 import '../posix_terminal.dart'
     show posixTerminalSettings, restorePosixTerminalSettings;
+import '../windows_terminal.dart'
+    show restoreWindowsConsoleModes, windowsConsoleModes;
 import 'service_file.dart';
 import 'vm_service_client.dart';
 
@@ -128,15 +130,24 @@ String firstErrorLine(String message) {
 }
 
 /// The exit code a shell would report for a child's [code] (`-N` = signal N).
-int shellExitCode(int code) => code < 0 ? 128 - code : code;
+/// On Windows a negative code is an NTSTATUS, not a signal: it stays as it is.
+int shellExitCode(int code) =>
+    code < 0 && !Platform.isWindows ? 128 - code : code;
 
 /// Turns off what a dart_tui app may leave on when it dies without
 /// restoring the terminal: a hidden cursor, mouse and focus reports,
-/// bracketed paste and keyboard enhancements. Each is a no-op when off.
-/// It does not leave the alternate screen: without knowing the app was
-/// there, that can move the cursor.
+/// bracketed paste, keyboard enhancements and the alternate screen. The next
+/// output starts on its own line.
+///
+/// Nothing here knows which screen the app was on, and `?1049l` alone moves
+/// the cursor when it was the normal one: tmux goes back to where the last
+/// full-screen program started. So the end is a new line, then `?1049h` and
+/// `?1049l`. On the normal screen, `?1049h` saves the cursor that `?1049l`
+/// restores. On the alternate screen, the new line is lost with that screen,
+/// `?1049h` keeps the shell's saved cursor, and `?1049l` restores it.
 const terminalResetSequence = '\x1b[?25h\x1b[?1000l\x1b[?1002l\x1b[?1003l'
-    '\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[>4m\x1b[=0;1u';
+    '\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[>4m\x1b[=0;1u'
+    '\r\n\x1b[?1049h\x1b[?1049l';
 
 typedef DevProcessStarter = Future<Process> Function(
   String executable,
@@ -190,6 +201,9 @@ final class DevSession {
   bool _stopping = false;
   int _bannerRevision = 0;
 
+  /// When the app last read its sources: at its start or its last reload.
+  DateTime _sourcesReadAt = DateTime.now();
+
   /// Runs the app until it exits and returns its exit code.
   Future<int> run() async {
     _temp = Directory.systemTemp.createTempSync('dart_tui_dev');
@@ -204,6 +218,7 @@ final class DevSession {
       }
     }
     final terminal = posixTerminalSettings();
+    final console = windowsConsoleModes();
     try {
       _watchSources();
       String? banner;
@@ -213,8 +228,10 @@ final class DevSession {
         if (banner != null) unawaited(_showBanner(banner, _generation));
         final code = await child.exitCode;
         // An app that calls exit() itself, or is killed, skips its own
-        // restore. Put the terminal back only if it changed.
-        if (terminal != null && restorePosixTerminalSettings(terminal)) {
+        // restore. Windows has no SIGTERM, so a restart always kills it. Put
+        // the terminal back only if it changed.
+        if ((terminal != null && restorePosixTerminalSettings(terminal)) ||
+            (console != null && restoreWindowsConsoleModes(console))) {
           stdout.write(terminalResetSequence);
         }
         final reason = _restartReason;
@@ -229,7 +246,8 @@ final class DevSession {
       if (child != null) await child.exitCode;
       await _serviceFile.close();
       _changes.cancel();
-      for (final sub in _subs) {
+      // A copy: an event can still drop a directory's watcher meanwhile.
+      for (final sub in _subs.toList()) {
         await sub.cancel();
       }
       await _client?.close();
@@ -277,6 +295,7 @@ final class DevSession {
     }));
     try {
       await oldClient?.close();
+      _sourcesReadAt = DateTime.now();
       final child = _child = await _processStarter(
         _dart,
         [
@@ -403,12 +422,18 @@ final class DevSession {
   /// Watches [dir] and every directory below it. Linux has no recursive
   /// watch, so there each directory gets its own.
   void _watchTree(Directory dir) {
-    if (!dir.existsSync() || !shouldWatchDirectory(dir.path)) return;
+    if (_stopping || !dir.existsSync()) return;
+    if (!shouldWatchDirectory(dir.path)) return;
     final path = p.normalize(p.absolute(dir.path));
     if (!_watchedDirs.add(path)) return;
     final native = !Platform.isLinux;
+    var failed = false;
     try {
       final sub = dir.watch(recursive: native).listen((event) {
+        // The end of [dir] itself: the stream closes next.
+        if (event is FileSystemDeleteEvent && p.equals(event.path, path)) {
+          return;
+        }
         // A directory of sources created or moved in is a change everywhere.
         if (event is FileSystemCreateEvent &&
             event.isDirectory &&
@@ -441,7 +466,12 @@ final class DevSession {
         ]) {
           if (isWatchedChange(p.relative(path, from: root))) _changes();
         }
-      }, onError: (Object _) {});
+      }, onError: (Object _) {
+        failed = true;
+      }, onDone: () {
+        // One that failed, as when Linux has no watches left, fails again.
+        if (!failed) _watchEnded(path);
+      });
       _dirWatchSubs[path] = sub;
       _subs.add(sub);
     } on FileSystemException {
@@ -457,6 +487,39 @@ final class DevSession {
       }
     } on FileSystemException {
       _forgetDirectoryWatch(path);
+    }
+  }
+
+  /// Watches [path] again when its watcher ended but it is still there.
+  ///
+  /// After a directory is replaced by a rename, macOS reports that rename to
+  /// the new directory's watcher too. Dart takes it for the end of the
+  /// watched directory and closes the stream, so every later save was lost.
+  void _watchEnded(String path) {
+    if (_stopping) return;
+    _forgetDirectoryWatch(path);
+    // Not at once: the same rename could end the next watcher as well.
+    Timer(const Duration(milliseconds: 100), () {
+      final dir = Directory(path);
+      if (_stopping || _watchedDirs.contains(path) || !dir.existsSync()) return;
+      _watchTree(dir);
+      if (_changedSinceRead(dir)) _changes();
+    });
+  }
+
+  /// Whether a source below [dir] changed after the app last read them.
+  bool _changedSinceRead(Directory dir) {
+    // Linux file times come from a clock that lags by up to 10 ms.
+    final since = _sourcesReadAt.subtract(const Duration(milliseconds: 10));
+    try {
+      return dir.listSync(recursive: true).any((entry) {
+        if (!isWatchedChange(p.relative(entry.path, from: root))) return false;
+        final stat = entry.statSync();
+        // `changed` also moves for a file put here with an old `modified`.
+        return stat.modified.isAfter(since) || stat.changed.isAfter(since);
+      });
+    } on FileSystemException {
+      return true; // It changed while it was read.
     }
   }
 
@@ -508,6 +571,10 @@ final class DevSession {
       if (generation != _generation || _stopping) return;
       final (client, isolate) = connection;
       activeClient = client;
+      _sourcesReadAt = DateTime.now();
+      // This reload reads every change that was reported so far.
+      _changes.cancel();
+      _again = false;
       final result = await client.reloadSources(isolate);
       if (generation != _generation || _stopping) return;
       switch (result) {
@@ -595,21 +662,26 @@ final class DevSession {
         }
         if (connection case (final client, final isolate)) {
           activeClient = client;
-          await client.callExtension(
-            'ext.dart_tui.devStatus',
-            isolate,
-            {'text': text},
-          );
-          if (_stopping ||
-              generation != _generation ||
-              revision != _bannerRevision) {
+          try {
+            await client.callExtension(
+              'ext.dart_tui.devStatus',
+              isolate,
+              {'text': text},
+            );
             return;
+          } on RpcException {
+            // The app answered, so keep the connection: a reload may be
+            // using it. Only the isolate can be the wrong one.
+            final current = await client.mainIsolateId();
+            if (current != null && identical(_client, client)) {
+              _isolateId = current;
+            }
           }
-          return;
+        } else if (await _serviceUri == null) {
+          return; // the app exited
         }
-        if (await _serviceUri == null) return; // the app exited
       } on TimeoutException {
-        return;
+        // Slow, or stuck: the reload decides that. Keep its connection.
       } on Object {
         if (activeClient != null && identical(_client, activeClient)) {
           unawaited(activeClient.close());

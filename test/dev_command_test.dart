@@ -207,10 +207,13 @@ void main() {
     expect(firstErrorLine('no location'), 'no location');
   });
 
-  test('shellExitCode maps a signal to 128 + N', () {
+  test('shellExitCode maps a signal to 128 + N, except on Windows', () {
     expect(shellExitCode(0), 0);
     expect(shellExitCode(3), 3);
-    expect(shellExitCode(-15), 143);
+    // 0xC000013A, how Windows ends a process on Ctrl+C.
+    const controlC = -1073741510;
+    expect(shellExitCode(-15), Platform.isWindows ? -15 : 143);
+    if (Platform.isWindows) expect(shellExitCode(controlC), controlC);
   });
 
   group('watch filter', () {

@@ -18,9 +18,18 @@ import 'inspector_link.dart';
 import 'service_file.dart';
 
 /// `dart_tui devtools [uri]`.
+///
+/// Exits with 64 when there is no app here or the arguments are wrong, 69 when
+/// the app does not answer or its file is locked, and 77 when the user may not
+/// read that file.
 class DevtoolsCommand extends CliCommand<int> {
   /// Looks for the app in [root], by default the current directory.
-  DevtoolsCommand({String? root}) : _root = root {
+  /// [readFile] reads the service file; tests give their own.
+  DevtoolsCommand({
+    String? root,
+    ServiceFile? Function(String root) readFile = readServiceFile,
+  })  : _root = root,
+        _readFile = readFile {
     argParser.addFlag(
       'raw',
       negatable: false,
@@ -30,6 +39,7 @@ class DevtoolsCommand extends CliCommand<int> {
   }
 
   final String? _root;
+  final ServiceFile? Function(String root) _readFile;
 
   @override
   String get name => 'devtools';
@@ -67,23 +77,51 @@ class DevtoolsCommand extends CliCommand<int> {
           'http://127.0.0.1:8181/token=/');
     }
     final root = _root ?? Directory.current.path;
-    if (uri == null && readServiceFile(root) == null) {
+    var found = uri != null || _readFile(root) != null;
+    if (!found) {
+      // `dart_tui dev` may be replacing the file right now.
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      found = _readFile(root) != null;
+    }
+    if (!found) {
+      final file = File(serviceFilePath(root));
+      final shown = p.relative(file.path, from: root);
+      switch (_openError(file)) {
+        case null:
+          break;
+        case final error when isLocked(error):
+          logger.err('Another program has $shown locked. Run '
+              'dart_tui devtools again.');
+          return 69;
+        case _:
+          logger
+            ..err('You may not read $shown. Only the user who started '
+                'dart_tui dev can.')
+            ..err('Run dart_tui devtools as that user.');
+          return 77;
+      }
       logger
         ..err('No running app found here '
-            '(${p.relative(serviceFilePath(root), from: root)} is missing).')
+            '($shown is missing).')
         ..err('')
         ..err('Start the app in this directory with:')
         ..err('')
         ..err('  dart_tui dev')
         ..err('')
         ..err('Then run dart_tui devtools again, or give the VM service URI '
-            'of an app that runs with --enable-vm-service.');
+            'of an app that runs with --enable-vm-service.')
+        ..err('')
+        ..err('dart_tui dev cannot share the address on a drive without file '
+            'permissions.')
+        ..err('There, use dart run --enable-vm-service and give the URI it '
+            'prints.');
       return 64;
     }
 
     final raw = args.flag('raw');
     final log = InspectLog();
-    final link = InspectorLink(log: log, root: root, uri: uri, raw: raw);
+    final link = InspectorLink(
+        log: log, root: root, uri: uri, raw: raw, readFile: _readFile);
     try {
       if (loggerIsPlain(logger)) return await _printLines(link);
 
@@ -114,6 +152,18 @@ class DevtoolsCommand extends CliCommand<int> {
     } finally {
       await link.close();
     }
+  }
+
+  /// Why [file] cannot be opened; null when it can be, or is not there.
+  static FileSystemException? _openError(File file) {
+    try {
+      file.openSync().closeSync();
+    } on PathNotFoundException {
+      return null;
+    } on FileSystemException catch (error) {
+      return error;
+    }
+    return null;
   }
 
   int _unreachable(InspectorLink link) {

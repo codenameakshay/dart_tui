@@ -142,6 +142,7 @@ final class _SharedStdin {
     final control = _control;
     if (control != null && wanted != _reading) {
       _reading = wanted;
+      holdWindowsConsoleInput(!wanted);
       control.send(wanted);
       if (wanted) {
         _readingStarted?.complete();
@@ -322,7 +323,7 @@ final class _SharedStdin {
 /// `false`, and forwards bytes, errors (as text) and end of input (`null`).
 void _readStdin(SendPort events) {
   final control = RawReceivePort();
-  final subscription = stdin.listen(
+  final subscription = (windowsConsoleInput() ?? stdin).listen(
     events.send,
     onError: (Object error) => events.send('$error'),
     onDone: () {
@@ -525,6 +526,7 @@ final class Program {
   Completer<void>? _activityWake;
   Timer? _tickTimer;
   Timer? _loneEscTimer;
+  Timer? _resizeTimer;
   StreamSubscription<List<int>>? _inputSub;
   bool _unicodeCoreSupported = false;
   StreamSubscription<ProcessSignal>? _sigSub;
@@ -606,6 +608,10 @@ final class Program {
   Future<void> releaseTerminal({bool resetRenderer = false}) async {
     if (!_running) return;
     if (_disableRenderer) return;
+    // The console is in line mode while released, where the reader would take
+    // and echo whole lines. Not on macOS: a paused reader can close fd 0 there
+    // once an inherited child has used the terminal (see [_SharedStdin]).
+    if (Platform.isWindows && !_terminalReleased) _inputSub?.pause();
     _terminalReleased = true;
     // Cook the terminal before the release sequences reach it.
     _setRawMode(false);
@@ -621,6 +627,7 @@ final class Program {
       if (_unicodeCoreSupported) _renderer?.setUnicodeCore(true);
       _renderer?.restore(m.view());
     }
+    if (Platform.isWindows && _terminalReleased) _inputSub?.resume();
     _terminalReleased = false;
   }
 
@@ -1158,7 +1165,9 @@ final class Program {
         _sigintSub = ProcessSignal.sigint.watch().listen((_) {
           if (_running) enqueue(InterruptMsg());
         });
-        if (!Platform.isWindows) {
+        if (Platform.isWindows) {
+          _resizeTimer = watchWindowsConsoleSize(scheduleResizeMsg);
+        } else {
           _sigSub =
               ProcessSignal.sigwinch.watch().listen((_) => scheduleResizeMsg());
           // As in Bubble Tea, SIGTERM quits so the terminal is restored.
@@ -1345,6 +1354,12 @@ final class Program {
     _tickTimer = null;
     _loneEscTimer?.cancel();
     _loneEscTimer = null;
+    _resizeTimer?.cancel();
+    _resizeTimer = null;
+    // Stop reading before the terminal is cooked again.
+    final inputSub = _inputSub;
+    _inputSub = null;
+    if (inputSub != null) unawaited(inputSub.cancel());
     if (!_disableRenderer) {
       _setRawMode(false);
     }
@@ -1352,9 +1367,6 @@ final class Program {
     _endedInAltScreen = _renderer?.altScreenActive ?? false;
     _renderer?.close();
     _renderer = null;
-    final inputSub = _inputSub;
-    _inputSub = null;
-    if (inputSub != null) unawaited(inputSub.cancel());
     unawaited(_sigSub?.cancel());
     _sigSub = null;
     unawaited(_sigintSub?.cancel());
