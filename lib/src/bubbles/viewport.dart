@@ -76,9 +76,7 @@ final class ViewportModel extends Model {
     this.selectedHighlightIndex = -1,
     this.searchQuery = '',
     this.searchCaseSensitive = false,
-  })  : highlights = highlights.isEmpty
-            ? const <ViewportHighlight>[]
-            : List<ViewportHighlight>.unmodifiable(highlights),
+  })  : highlights = List<ViewportHighlight>.unmodifiable(highlights),
         _logicalLines = _splitLines(content),
         _rows = _computeRows(content, width, softWrap, gutterBuilder),
         _derived = _ViewportDerived();
@@ -105,9 +103,7 @@ final class ViewportModel extends Model {
     required List<String> logicalLines,
     required List<_ViewportRow> rows,
     required _ViewportDerived derived,
-  })  : highlights = highlights.isEmpty
-            ? const <ViewportHighlight>[]
-            : List<ViewportHighlight>.unmodifiable(highlights),
+  })  : highlights = List<ViewportHighlight>.unmodifiable(highlights),
         _logicalLines = logicalLines,
         _rows = rows,
         _derived = derived;
@@ -244,31 +240,6 @@ final class ViewportModel extends Model {
     );
   }
 
-  ViewportModel _withOffsets(int yOffset, int xOffset) =>
-      ViewportModel._reuseRows(
-        content: content,
-        width: width,
-        height: height,
-        yOffset: yOffset,
-        xOffset: xOffset,
-        softWrap: softWrap,
-        fillHeight: fillHeight,
-        gutterBuilder: gutterBuilder,
-        lineStyleBuilder: lineStyleBuilder,
-        highlightStyle: highlightStyle,
-        selectedHighlightStyle: selectedHighlightStyle,
-        mouseWheelEnabled: mouseWheelEnabled,
-        mouseWheelDelta: mouseWheelDelta,
-        horizontalStep: horizontalStep,
-        highlights: highlights,
-        selectedHighlightIndex: selectedHighlightIndex,
-        searchQuery: searchQuery,
-        searchCaseSensitive: searchCaseSensitive,
-        logicalLines: _logicalLines,
-        rows: _rows,
-        derived: _derived,
-      );
-
   ViewportModel setContent(String newContent) => _copy(
         content: newContent,
         yOffset: 0,
@@ -276,7 +247,6 @@ final class ViewportModel extends Model {
         highlights: const <ViewportHighlight>[],
         selectedHighlightIndex: -1,
         searchQuery: '',
-        searchCaseSensitive: false,
       );
 
   ViewportModel scrollTo(int line) =>
@@ -301,10 +271,10 @@ final class ViewportModel extends Model {
           row.logicalIndex < first.logicalIndex ||
           (row.logicalIndex == first.logicalIndex && row.start <= first.start));
     }
-    final nextY = top.clamp(0, next._maxYOffset);
-    final nextX = softWrap ? xOffset : xOffset.clamp(0, next._maxXOffset);
-    if (nextY == next.yOffset && nextX == next.xOffset) return next;
-    return next._withOffsets(nextY, nextX);
+    return next._copy(
+      yOffset: top.clamp(0, next._maxYOffset),
+      xOffset: softWrap ? xOffset : xOffset.clamp(0, next._maxXOffset),
+    );
   }
 
   ViewportModel _withXOffset(int offset) {
@@ -327,7 +297,6 @@ final class ViewportModel extends Model {
       highlights: valid,
       selectedHighlightIndex: selected,
       searchQuery: '',
-      searchCaseSensitive: false,
     )._ensureSelectedVisible();
   }
 
@@ -335,10 +304,8 @@ final class ViewportModel extends Model {
     String query, {
     bool caseSensitive = false,
   }) {
-    if (query.isEmpty) return clearHighlights();
-    final ranges = content.isEmpty
-        ? const <ViewportHighlight>[]
-        : _literalMatches(_logicalLines, query, caseSensitive);
+    if (query.isEmpty || content.isEmpty) return clearHighlights();
+    final ranges = _literalMatches(_logicalLines, query, caseSensitive);
     if (ranges.isEmpty) {
       return _copy(
         highlights: const <ViewportHighlight>[],
@@ -359,7 +326,6 @@ final class ViewportModel extends Model {
         highlights: const <ViewportHighlight>[],
         selectedHighlightIndex: -1,
         searchQuery: '',
-        searchCaseSensitive: false,
       );
 
   ViewportModel highlightNext() {
@@ -511,27 +477,12 @@ final class ViewportModel extends Model {
     Style? currentStyle;
     var run = StringBuffer();
 
-    void emit(String segment, Style? style) {
-      final highlighted = '${state.openSequence}'
-          '${style?.render(segment) ?? segment}${state.closeSequence}';
-      output.write(lineStyle?.render(highlighted) ?? highlighted);
-    }
-
     void flush() {
       if (run.isEmpty) return;
       final value = run.toString();
-      if (currentStyle != null &&
-          _splitsSpaces(currentStyle) &&
-          value.contains(' ') &&
-          (state.openSequence.isNotEmpty || lineStyle != null)) {
-        final parts = value.split(' ');
-        for (var i = 0; i < parts.length; i++) {
-          if (i > 0) emit(' ', null);
-          if (parts[i].isNotEmpty) emit(parts[i], currentStyle);
-        }
-      } else {
-        emit(value, currentStyle);
-      }
+      final highlighted = '${state.openSequence}'
+          '${currentStyle?.render(value) ?? value}${state.closeSequence}';
+      output.write(lineStyle?.render(highlighted) ?? highlighted);
       run = StringBuffer();
     }
 
@@ -564,17 +515,6 @@ final class ViewportModel extends Model {
     return output.toString();
   }
 
-  static bool _splitsSpaces(Style style) {
-    final effectiveUnderline = style.underlineStyle ??
-        ((style.isUnderline ?? false)
-            ? UnderlineStyle.single
-            : UnderlineStyle.none);
-    if (effectiveUnderline != UnderlineStyle.none && !style.underlineSpaces) {
-      return true;
-    }
-    return (style.isStrikethrough ?? false) && !style.strikethroughSpaces;
-  }
-
   static List<String> _splitLines(String content) => content.split('\n');
 
   static List<_ViewportRow> _computeRows(
@@ -592,7 +532,8 @@ final class ViewportModel extends Model {
     // Styling that a line leaves open goes on in the next one.
     final state = AnsiStateTracker();
     for (final (lineIndex, line) in lines.indexed) {
-      var open = state.openSequence;
+      var open = line.isEmpty ? '' : state.openSequence;
+      var close = line.isEmpty ? '' : state.closeSequence;
       if (_isAscii(line)) {
         final step = softWrap ? available : math.max(1, line.length);
         var start = 0;
@@ -600,23 +541,24 @@ final class ViewportModel extends Model {
           final end = math.min(start + step, line.length);
           rows.add(_ViewportRow(
               line.substring(start, end), lineIndex, start, end,
-              isSoftWrap: start > 0, open: open, close: state.closeSequence));
+              isSoftWrap: start > 0, open: open, close: close));
           start = end;
         } while (start < line.length);
         continue;
       }
       var text = StringBuffer();
+      // Escape sequences wait for the next grapheme, so none ends a row.
       final pending = StringBuffer();
       var start = 0;
       var end = 0;
       var cells = 0;
-      var hasChars = false;
-      var close = '';
-      void endRow() =>
-          rows.add(_ViewportRow(text.toString(), lineIndex, start, end,
-              isSoftWrap: start > 0,
-              open: hasChars ? open : '',
-              close: hasChars ? close : ''));
+      void endRow() {
+        rows.add(_ViewportRow(text.toString(), lineIndex, start, end,
+            isSoftWrap: start > 0,
+            open: end > start ? open : '',
+            close: end > start ? close : ''));
+        _dropEndedStyles(state);
+      }
 
       for (final token in tokenizeAnsi(line)) {
         if (_isCutEscape(token)) continue;
@@ -631,13 +573,10 @@ final class ViewportModel extends Model {
           pending.clear();
           start = end;
           cells = 0;
-          hasChars = false;
-          close = '';
         }
-        if (!hasChars) {
+        if (end == start) {
           open = state.openSequence;
           pending.clear();
-          hasChars = true;
         } else if (pending.isNotEmpty) {
           text.write(pending);
           pending.clear();
@@ -650,6 +589,56 @@ final class ViewportModel extends Model {
       endRow();
     }
     return List<_ViewportRow>.unmodifiable(rows);
+  }
+
+  static final _sgrRe = RegExp('\x1b\\[([0-9;:]*)m');
+
+  /// Rewrites the SGR sequences of [state] as what they add up to.
+  ///
+  /// The tracker only forgets on a full reset. A document that ends its
+  /// colours with `ESC[39m` would give each row all sequences before it.
+  static void _dropEndedStyles(AnsiStateTracker state) {
+    if (state.sgrOpenSequence.isEmpty) return;
+    final active = <int, String>{}; // By the first code that sets it.
+    for (final match in _sgrRe.allMatches(state.sgrOpenSequence)) {
+      final parts = match[1]!.split(';');
+      for (var i = 0; i < parts.length;) {
+        final code = int.tryParse(parts[i].split(':').first) ?? 0;
+        var end = i + 1;
+        if ((code == 38 || code == 48 || code == 58) && parts[i] == '$code') {
+          final mode = end < parts.length ? parts[end] : '';
+          end = math.min(i + (mode == '2' ? 5 : 3), parts.length);
+        }
+        final value = parts.sublist(i, end).join(';');
+        i = end;
+        switch (code) {
+          case 0:
+            active.clear();
+          case 22:
+            active
+              ..remove(1)
+              ..remove(2);
+          case 23 || 24 || 25 || 27 || 28 || 29:
+            active.remove(code - 20);
+          case 39 || 49 || 59:
+            active.remove(code - 1);
+          case 55:
+            active.remove(53);
+          case >= 30 && <= 37 || >= 90 && <= 97:
+            active[38] = value;
+          case >= 40 && <= 47 || >= 100 && <= 107:
+            active[48] = value;
+          case 6:
+            active[5] = value;
+          case 21:
+            active[4] = value;
+          default:
+            active[code] = value;
+        }
+      }
+    }
+    state.accept('\x1b[0m');
+    if (active.isNotEmpty) state.accept('\x1b[${active.values.join(';')}m');
   }
 
   /// Whether every code unit of [text] is one grapheme of one cell, so that

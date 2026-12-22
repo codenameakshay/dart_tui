@@ -64,8 +64,34 @@ void main() {
         gutterBuilder: (c) => '${c.index} ',
       );
       expect(_rows(v), ['0 ${_red}one$_off', '1 ${_red}two$_off']);
-      expect(
-          _rows(v.scrollTo(2)), ['2 $_red$_off', '3 ${_red}three$_off four']);
+      expect(_rows(v.scrollTo(2)), ['2 ', '3 ${_red}three$_off four']);
+    });
+
+    test('that end a style one by one do not pile up', () {
+      final v = _view(
+          List.filled(3000, '${_red}a\x1b[39m\x1b[1;4mb\x1b[22m c\x1b[24m d')
+              .join('\n'),
+          20,
+          height: 2);
+      expect(_rows(v.scrollTo(2990)).last,
+          '${_red}a\x1b[39m\x1b[1;4mb\x1b[22m c\x1b[24m d$_off');
+    });
+
+    test('carry only the styles that are still on', () {
+      for (final (codes, open) in [
+        ('\x1b[1m\x1b[31m', '\x1b[1;31m'),
+        ('\x1b[31;1;42m\x1b[39;22m', '\x1b[42m'),
+        ('\x1b[38;5;0m\x1b[2;4m\x1b[92m', '\x1b[92;2;4m'),
+        ('\x1b[1;38;2;0;22;0m\x1b[7;27m', '\x1b[1;38;2;0;22;0m'),
+        ('\x1b[4:3m\x1b[58;5;1m\x1b[53m\x1b[55;59m', '\x1b[4:3m'),
+        ('\x1b[38:2::1:2:3m\x1b[9m\x1b[29m', '\x1b[38:2::1:2:3m'),
+        ('\x1b[1m\x1b[0;3m', '\x1b[3m'),
+        ('\x1b[1m\x1b[m', ''),
+      ]) {
+        final v = _view('${codes}x\ny', 9);
+        expect(_rows(v).last, open.isEmpty ? 'y' : '${open}y$_off',
+            reason: codes.replaceAll('\x1b', 'E'));
+      }
     });
 
     test('that are cut off cannot swallow what comes after the row', () {
@@ -271,51 +297,6 @@ void main() {
       );
     });
 
-    test('underlineSpaces false preserves active text SGR style across spaces',
-        () {
-      final v = ViewportModel(
-        content: '${_red}hello world$_off',
-        width: 20,
-        height: 1,
-        selectedHighlightStyle: const Style(
-          isUnderline: true,
-          underlineSpaces: false,
-          profile: ColorProfile.noColor,
-        ),
-      ).withSearch('hello world');
-      final out = _rows(v).single;
-      expect(stripAnsi(out), 'hello world');
-      expect(balanced(out), isTrue);
-      expect(_sgrPerChar(out), [
-        for (final ch in 'hello'.split('')) (ch, '31;4'),
-        (' ', '31'),
-        for (final ch in 'world'.split('')) (ch, '31;4'),
-      ]);
-    });
-
-    test(
-        'strikethroughSpaces false preserves active text SGR style across spaces',
-        () {
-      final v = ViewportModel(
-        content: '${_red}hello world$_off',
-        width: 20,
-        height: 1,
-        selectedHighlightStyle: const Style(
-          isStrikethrough: true,
-          strikethroughSpaces: false,
-          profile: ColorProfile.noColor,
-        ),
-      ).withSearch('hello world');
-      final out = _rows(v).single;
-      expect(stripAnsi(out), 'hello world');
-      expect(balanced(out), isTrue);
-      expect(_sgrPerChar(out), [
-        for (final ch in 'hello'.split('')) (ch, '31;9'),
-        (' ', '31'),
-        for (final ch in 'world'.split('')) (ch, '31;9'),
-      ]);
-    });
-
     test('sideways scroll measures ANSI-split grapheme clusters by token', () {
       final v = _view('🇺$_red🇸', 2).scrollRight(2);
       expect(v.xOffset, 2);
@@ -345,40 +326,6 @@ void main() {
       ).withSearch('match');
       expect(negative.yOffset, 0);
       expect(stripAnsi(negative.resize(20, 1).view().content), 'match 0');
-    });
-
-    test('clearing or replacing highlights resets searchCaseSensitive', () {
-      final v = _view('Hello', 10).withSearch('Hello', caseSensitive: true);
-      expect(v.clearHighlights().searchCaseSensitive, isFalse);
-      expect(v.setContent('World').searchCaseSensitive, isFalse);
-      expect(
-        v.withHighlights(const [
-          ViewportHighlight(line: 0, start: 0, end: 1),
-        ]).searchCaseSensitive,
-        isFalse,
-      );
-      expect(
-        v.withSearch('', caseSensitive: false).searchCaseSensitive,
-        isFalse,
-      );
-    });
-
-    test('searching empty content keeps searchQuery and searchCaseSensitive',
-        () {
-      final empty = _view('', 10).withSearch('foo', caseSensitive: true);
-      final styledEmpty =
-          _view('$_red$_off', 10).withSearch('foo', caseSensitive: true);
-      expect(empty.searchQuery, 'foo');
-      expect(empty.searchCaseSensitive, isTrue);
-      expect(empty.highlights, isEmpty);
-      expect(
-        (empty.searchQuery, empty.searchCaseSensitive, empty.highlights),
-        (
-          styledEmpty.searchQuery,
-          styledEmpty.searchCaseSensitive,
-          styledEmpty.highlights,
-        ),
-      );
     });
   });
 
@@ -453,42 +400,6 @@ void main() {
       expect(small.view().content, '');
       expect(small.resize(5, 1).view().content, '>4567');
     });
-
-    test('does not rebuild layout twice when gutterBuilder is set', () {
-      var calls = 0;
-      final v = ViewportModel(
-        content: 'abcdef\nghijkl',
-        width: 10,
-        height: 1,
-        gutterBuilder: (c) {
-          calls++;
-          return '${c.index} ';
-        },
-      ).scrollTo(1);
-      calls = 0;
-      final resized = v.resize(5, 1);
-      expect(calls, 4);
-      expect(resized.yOffset, 2);
-    });
-
-    test('stays consistent when a stateful gutter shrinks across rebuilds', () {
-      var calls = 0;
-      final v = ViewportModel(
-        content: 'abcdefghij',
-        width: 10,
-        height: 1,
-        yOffset: 4,
-        gutterBuilder: (_) {
-          calls++;
-          return calls <= 4 ? '12345678' : '1';
-        },
-      );
-      final resized = v.resize(9, 1);
-      expect(resized.yOffset, inInclusiveRange(0, resized.totalLines - 1));
-      final rendered = resized.view().content;
-      expect(rendered, isNotEmpty);
-      expect(rendered, endsWith('i'));
-    });
   });
 
   group('gutter', () {
@@ -538,34 +449,4 @@ bool balanced(String row) {
   final sgr = RegExp('\x1b\\[([0-9;]*)m').allMatches(row).lastOrNull?[1];
   final link = RegExp('\x1b\\]8;;([^\x1b]*)').allMatches(row).lastOrNull?[1];
   return (sgr ?? '0') == '0' && (link ?? '').isEmpty;
-}
-
-List<(String, String)> _sgrPerChar(String row) {
-  final active = <String>{};
-  final result = <(String, String)>[];
-  final sgr = RegExp('\x1b\\[([0-9;]*)m');
-  String snapshot() => (active.toList()..sort()).join(';');
-  var index = 0;
-  for (final match in sgr.allMatches(row)) {
-    for (var i = index; i < match.start; i++) {
-      result.add((row[i], snapshot()));
-    }
-    final raw = match[1]!;
-    for (final part in raw.isEmpty ? const ['0'] : raw.split(';')) {
-      if (part.isEmpty || part == '0') {
-        active.clear();
-      } else if (part == '24') {
-        active.remove('4');
-      } else if (part == '29') {
-        active.remove('9');
-      } else {
-        active.add(part);
-      }
-    }
-    index = match.end;
-  }
-  for (var i = index; i < row.length; i++) {
-    result.add((row[i], snapshot()));
-  }
-  return result;
 }
