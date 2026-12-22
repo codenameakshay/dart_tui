@@ -442,8 +442,10 @@ Future<void> main(List<String> arguments) async {
       return;
     }
     if (scenario == 'hidden-throw') {
-      Timer(const Duration(milliseconds: 500),
-          () => throw StateError('uncaught while hidden'));
+      // When the test has seen the hidden prompt, not after a fixed time.
+      ProcessSignal.sigusr1
+          .watch()
+          .listen((_) => throw StateError('uncaught while hidden'));
     }
     if (scenario == 'hidden-handled-once') {
       unawaited(ProcessSignal.sigint.watch().first.then((_) async {

@@ -832,7 +832,8 @@ class ProgramRuntimePtyTest(unittest.TestCase):
                     self.assert_cooked_mode(probe)
 
     def test_uncaught_error_in_a_hidden_plain_prompt_leaves_the_echo_on(self) -> None:
-        probe, _ = self._hidden("hidden-throw")
+        probe, job = self._hidden("hidden-throw")
+        os.kill(job, signal.SIGUSR1)
         probe.read_until(b"<ended 255 echo=True isig=True>")
         self.assertIn(b"uncaught while hidden", probe.data)
         probe.finish()
@@ -898,7 +899,8 @@ class ProgramRuntimePtyTest(unittest.TestCase):
         cc = {termios.VEOL: b"\x7f"}
         if sys.platform == "darwin":
             cc[termios.VEOL2] = b"\x00"
-        probe, _ = self._hidden("hidden-throw", termios_cc=cc)
+        probe, job = self._hidden("hidden-throw", termios_cc=cc)
+        os.kill(job, signal.SIGUSR1)
         probe.read_until(b"<ended 255 echo=True isig=True>")
         actual_cc = termios.tcgetattr(probe.master)[6]
         self.assertEqual(actual_cc[termios.VEOL], b"\x7f")
