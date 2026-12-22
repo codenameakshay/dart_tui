@@ -1,0 +1,301 @@
+import 'dart:math' as math;
+
+import 'package:characters/characters.dart';
+
+import '../grapheme_width.dart';
+import 'style.dart';
+
+/// The characters a chart draws with.
+///
+/// dart_tui does not detect which characters a terminal font has. Use [ascii]
+/// where block or braille characters show as boxes or question marks.
+enum ChartGlyphs {
+  /// Block characters for bars and sparklines, braille dots for lines, and
+  /// box-drawing characters for axes.
+  unicode,
+
+  /// Only ASCII characters. Your own labels are not changed.
+  ascii,
+}
+
+/// Formats a value for an axis or a bar.
+///
+/// The result may hold wide characters and emoji. Escape codes and line breaks
+/// in it are removed.
+typedef ChartValueFormat = String Function(double value);
+
+/// Style configuration for [SparklineModel], [BarChartModel] and
+/// [LineChartModel].
+///
+/// Charts have an exact size, so only colours and text attributes of a [Style]
+/// are used: its padding, margin, border, width and height are ignored.
+final class ChartStyles {
+  const ChartStyles({
+    this.series = const [Style()],
+    this.axis = const Style(),
+    this.label = const Style(),
+    this.value = const Style(),
+  });
+
+  /// One style per series, in order. A chart with more series starts again at
+  /// the first one. A sparkline and a bar chart use the first style.
+  final List<Style> series;
+
+  /// Applied to axis lines.
+  final Style axis;
+
+  /// Applied to labels: the scale, bar names and legend names.
+  final Style label;
+
+  /// Applied to the values of a bar chart.
+  final Style value;
+
+  /// Defaults for light and dark terminal backgrounds.
+  ///
+  /// The six series colours have a contrast of at least 3:1 on both, and
+  /// neighbours stay apart for red-green colour-blind readers.
+  static const ChartStyles defaults = ChartStyles(
+    series: [
+      Style(
+        adaptiveForeground: AdaptiveColor(
+          light: RgbColor(122, 76, 232), // Violet
+          dark: RgbColor(163, 132, 245),
+        ),
+      ),
+      Style(
+        adaptiveForeground: AdaptiveColor(
+          light: RgbColor(200, 80, 0), // Orange
+          dark: RgbColor(236, 122, 51),
+        ),
+      ),
+      Style(
+        adaptiveForeground: AdaptiveColor(
+          light: RgbColor(0, 132, 106), // Aqua
+          dark: RgbColor(0, 176, 146),
+        ),
+      ),
+      Style(
+        adaptiveForeground: AdaptiveColor(
+          light: RgbColor(154, 112, 0), // Gold
+          dark: RgbColor(201, 143, 16),
+        ),
+      ),
+      Style(
+        adaptiveForeground: AdaptiveColor(
+          light: RgbColor(37, 125, 224), // Blue
+          dark: RgbColor(74, 155, 240),
+        ),
+      ),
+      Style(
+        adaptiveForeground: AdaptiveColor(
+          light: RgbColor(201, 58, 120), // Magenta
+          dark: RgbColor(232, 87, 143),
+        ),
+      ),
+    ],
+    axis: Style(
+      adaptiveForeground: AdaptiveColor(
+        light: RgbColor(140, 143, 161),
+        dark: RgbColor(108, 112, 134),
+      ),
+    ),
+    label: Style(
+      adaptiveForeground: AdaptiveColor(
+        light: RgbColor(76, 79, 105),
+        dark: RgbColor(166, 173, 200),
+      ),
+    ),
+    value: Style(
+      adaptiveForeground: AdaptiveColor(
+        light: RgbColor(76, 79, 105),
+        dark: RgbColor(205, 214, 244),
+      ),
+    ),
+  );
+}
+
+// ── Internal helpers (not exported) ──────────────────────────────────────────
+
+/// The style of series [index] in [styles].
+Style chartSeriesStyle(ChartStyles styles, int index) => styles.series.isEmpty
+    ? const Style()
+    : styles.series[index % styles.series.length];
+
+/// A grid of styled cells. Everything a chart draws goes through it, so the
+/// output is exactly [width] x [height] cells. Writes outside are ignored.
+final class ChartGrid {
+  ChartGrid(int width, int height)
+      : width = math.max(0, width),
+        height = math.max(0, height);
+
+  final int width, height;
+
+  bool get isEmpty => width == 0 || height == 0;
+
+  late final _chars =
+      List.generate(height, (_) => List<String>.filled(width, ' '));
+  late final _styles =
+      List.generate(height, (_) => List<Style?>.filled(width, null));
+
+  /// Writes [char], which must be one cell wide.
+  void put(int x, int y, String char, Style style) {
+    if (x < 0 || y < 0 || x >= width || y >= height) return;
+    _chars[y][x] = char;
+    _styles[y][x] = style;
+  }
+
+  /// Writes [text] from column [x], cut to [maxWidth] cells.
+  void text(int x, int y, String text, Style style, int maxWidth) {
+    var column = x;
+    final room = math.min(maxWidth, width - x);
+    for (final char in truncate(chartText(text), room).characters) {
+      final cells = graphemeWidth(char);
+      if (cells == 0) continue;
+      put(column, y, char, style);
+      // The right half of a wide character: no text of its own.
+      if (cells == 2) put(column + 1, y, '', style);
+      column += cells;
+    }
+  }
+
+  /// Like [text], with [text] at the right end of the [cells] cells from [x].
+  void textRight(int x, int y, String text, Style style, int cells) {
+    final pad = cells - getWidth(chartText(text));
+    this.text(x + math.max(0, pad), y, text, style, cells);
+  }
+
+  /// Like [text], centred in the [cells] cells from [x].
+  void textCenter(int x, int y, String text, Style style, int cells) {
+    final pad = cells - getWidth(chartText(text));
+    this.text(x + math.max(0, pad ~/ 2), y, text, style, cells);
+  }
+
+  String render() {
+    if (isEmpty) return '';
+    final out = StringBuffer();
+    for (var y = 0; y < height; y++) {
+      if (y > 0) out.write('\n');
+      for (var x = 0; x < width;) {
+        final style = _styles[y][x];
+        final run = StringBuffer();
+        for (; x < width && identical(_styles[y][x], style); x++) {
+          run.write(_chars[y][x]);
+        }
+        // Inline drops padding, borders and sizes, which would break the grid.
+        out.write(style == null
+            ? run.toString()
+            : style.withInline(true).render(run.toString()));
+      }
+    }
+    return out.toString();
+  }
+}
+
+final _controls = RegExp(r'[\x00-\x1f\x7f-\x9f]+');
+
+/// [text] on one line, without escape codes and control characters.
+String chartText(String text) => stripAnsi(text).replaceAll(_controls, ' ');
+
+/// The lowest and highest value to draw. NaN and infinite values do not
+/// count, and [min] and [max] win over the data. Without any value: 0 to 1.
+(double, double) chartRange(Iterable<num> values, {num? min, num? max}) {
+  var lo = double.infinity, hi = double.negativeInfinity;
+  for (final value in values) {
+    if (!value.isFinite) continue;
+    lo = math.min(lo, value.toDouble());
+    hi = math.max(hi, value.toDouble());
+  }
+  final from = min != null && min.isFinite ? min.toDouble() : null;
+  final to = max != null && max.isFinite ? max.toDouble() : null;
+  if (lo > hi) {
+    lo = from ?? (to == null ? 0 : math.min(0, to));
+    hi = to ?? math.max(1, lo);
+  }
+  lo = from ?? lo;
+  hi = to ?? hi;
+  if (lo <= hi) return (lo, hi);
+  // All data is on the far side of the one limit that was given.
+  return from != null ? (lo, lo) : (hi, hi);
+}
+
+/// Where [value] is between [lo] and [hi], from 0 to 1. Values outside, and
+/// infinite ones, are at the nearest end. A flat range gives 0.
+double chartFraction(double value, double lo, double hi) {
+  if (value == double.infinity) return 1;
+  if (value == double.negativeInfinity || hi <= lo) return 0;
+  final span = hi - lo;
+  final at = span.isFinite
+      ? (value - lo) / span
+      : (value / 2 - lo / 2) / (hi / 2 - lo / 2);
+  return at.clamp(0.0, 1.0);
+}
+
+/// [value] with up to [digits] significant digits and a k, M, G or T suffix.
+String formatChartValue(double value, [int digits = 3]) {
+  if (value.isNaN) return 'n/a';
+  if (value.isInfinite) return value > 0 ? 'inf' : '-inf';
+  final rounded = double.parse(value.toStringAsPrecision(digits));
+  final size = rounded.abs();
+  if (size == 0) return '0';
+  if (size < 1e-4 || size >= 1e15) {
+    // From the text, since rounding up the largest double gives infinity.
+    return value
+        .toStringAsExponential(math.max(0, digits - 1))
+        .replaceFirst(RegExp(r'\.?0+e'), 'e')
+        .replaceFirst('e+', 'e');
+  }
+  for (final (unit, suffix) in const [
+    (1e12, 'T'),
+    (1e9, 'G'),
+    (1e6, 'M'),
+    (1e3, 'k'),
+  ]) {
+    if (size >= unit) {
+      return '${_plainNumber(rounded / unit, digits)}$suffix';
+    }
+  }
+  return _plainNumber(rounded, digits);
+}
+
+String _plainNumber(double value, int digits) {
+  final text = '${double.parse(value.toStringAsPrecision(digits))}';
+  return text.endsWith('.0') ? text.substring(0, text.length - 2) : text;
+}
+
+/// Formats [values] so that different values look different, with as few
+/// digits as that needs.
+List<String> formatChartScale(List<double> values, ChartValueFormat? format) {
+  if (format != null) return [for (final v in values) format(v)];
+  final distinct = values.toSet().length;
+  var labels = const <String>[];
+  for (var digits = 3; digits <= 17; digits++) {
+    labels = [for (final v in values) formatChartValue(v, digits)];
+    if (labels.toSet().length >= distinct) break;
+  }
+  return labels;
+}
+
+/// [value] for plain text: no unit suffix, since a reader may be a tool.
+String chartPlainValue(double value, ChartValueFormat? format) {
+  if (format != null) return chartText(format(value));
+  if (!value.isFinite) return formatChartValue(value);
+  return _plainNumber(value, 6);
+}
+
+/// One line that sums up [values], for plain text output.
+String chartSummary(List<num> values, ChartValueFormat? format) {
+  double? lo, hi, latest;
+  var count = 0;
+  for (final value in values) {
+    final v = value.toDouble();
+    if (v.isNaN) continue;
+    count++;
+    latest = v;
+    lo = lo == null ? v : math.min(lo, v);
+    hi = hi == null ? v : math.max(hi, v);
+  }
+  if (latest == null) return 'no data';
+  String show(double v) => chartPlainValue(v, format);
+  return 'latest ${show(latest)}, min ${show(lo!)}, max ${show(hi!)}, '
+      '$count ${count == 1 ? 'value' : 'values'}';
+}
