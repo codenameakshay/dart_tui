@@ -101,6 +101,18 @@ String cleanMarkdown(String source) => source
     .replaceAll(_escapes, '')
     .replaceAll(_unsafe, '');
 
+/// [_unsafe] without the carriage return, and one that is not a line end.
+final _unsafeInCode = RegExp('[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f'
+    '\u202a-\u202e\u2066-\u2069\ufeff]');
+final _loneReturn = RegExp('\r(?!\n)');
+
+/// [code] without anything a terminal would act on. Line ends stay as they
+/// are; a return without a line feed goes, because it would overwrite text.
+String cleanCode(String code) => code
+    .replaceAll(_escapes, '')
+    .replaceAll(_unsafeInCode, '')
+    .replaceAll(_loneReturn, '');
+
 MdDocument parseMarkdown(String source) {
   final parser = _BlockParser();
   final (blocks, _) = parser.parse(cleanMarkdown(source).split('\n'), 0);

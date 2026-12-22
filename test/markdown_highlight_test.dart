@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:dart_tui/dart_tui.dart';
 import 'package:dart_tui/src/markdown_highlight.dart' show tokenizeCode;
+import 'package:dart_tui/src/markdown_parser.dart' show cleanCode;
 import 'package:test/test.dart';
 
 /// [code] with every token as `{kind text}`, with kinds cut to 3 letters.
@@ -42,10 +43,13 @@ void check(String code, String language, String reason) {
     last = token.end;
   }
   final out = highlightCode(code, language: language);
-  // An escape code in the code itself can get a colour in its middle, so there
-  // is no telling them apart afterwards.
-  if (code.contains('\x1b')) return;
-  expect(stripAnsi(out), code, reason: reason);
+  final cleaned = cleanCode(code);
+  expect(stripAnsi(out), cleaned, reason: reason);
+  expect(cleaned, isNot(matches('[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]')),
+      reason: reason);
+  // Only the styles of the highlighter itself are left.
+  expect(out.replaceAll(RegExp('\x1b\\[[0-9;]*m'), ''), cleaned,
+      reason: reason);
 }
 
 void main() {
@@ -244,6 +248,34 @@ void main() {
       expect(highlightCode('', language: 'dart'), '');
     });
 
+    test('removes escape codes and control characters from the code', () {
+      const attacks = {
+        '\x1b[31mred\x1b[0m': 'red',
+        '\x1b]0;title\x07a': 'a',
+        '\x1b]8;;https://evil.com\x1b\\a\x1b]8;;\x1b\\': 'a',
+        '\x1b]52;c;aGk=\x07a': 'a',
+        'a\x1b[2J\x1b[Hb': 'ab',
+        '\x1bPq\x1b\\a\x9b31mb': 'a31mb',
+        'a\x1b': 'a',
+        'a\x00\b\x7fb': 'ab',
+        'rm -rf /\recho hi': 'rm -rf /echo hi',
+        'a\u202eb\u2066c\ufeff': 'abc',
+        '\ta\r\nb\n': '\ta\r\nb\n',
+      };
+      attacks.forEach((code, expected) {
+        for (final language in [...languages, 'rust', '']) {
+          // As code, in a string and in a comment.
+          for (final (before, after) in [('', ''), ('"', '"'), ('# ', '')]) {
+            final out = highlightCode('$before$code$after', language: language);
+            expect(out.replaceAll(RegExp('\x1b\\[[0-9;]*m'), ''),
+                '$before$expected$after',
+                reason: '$language ${code.codeUnits}');
+          }
+        }
+        expect(highlightCode(code, language: ''), expected);
+      });
+    });
+
     test('closes the style on each line of a long token', () {
       final out = highlightCode('/* a\n\n b */', language: 'dart');
       final lines = out.split('\n');
@@ -412,7 +444,7 @@ void main() {
       'in', 'async', 'final', 'Foo<int>(', '0x', '1.5e-', '1', '.', '@a.',
       'true', '寿', '👍', '👨‍👩‍👧', '\ud83d', '\udc4d', 'e\u0301', '\x1b[1m',
       '\x1b',
-      '\x00',
+      '\x00', '\r', '\x9b', '\x07', '\u202e', '\x1b]8;;', '\x1b\\', '\x7f',
     ];
     const seeds = [
       r"final s = 'a ${b['c']} $d'; /* e /* f */ */ r'''g'''; // h",

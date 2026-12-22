@@ -100,8 +100,9 @@ Future<void> main(List<String> args) async {
     final name = args.first.split(RegExp(r'[/\\]')).last;
     final dot = name.lastIndexOf('.');
     final language = dot > 0 ? name.substring(dot + 1) : '';
+    // A pipe gets the cleaned code without colours.
     stdout.write(
-        stdout.hasTerminal ? highlightCode(code, language: language) : code);
+        highlightCode(code, language: stdout.hasTerminal ? language : ''));
     return;
   }
   await Program(options: [withAltScreen()]).run(HighlightDemo());

@@ -1,4 +1,5 @@
 import 'bubbles/style.dart';
+import 'markdown_parser.dart' show cleanCode;
 
 /// What a piece of source code is, for [SyntaxStyles]. Internal.
 enum SyntaxKind {
@@ -216,21 +217,26 @@ Style syntaxStyle(SyntaxStyles styles, SyntaxKind kind) => switch (kind) {
 ///
 /// [language] is a name as in a fenced code block, in any case: `dart`;
 /// `json`, `jsonc` or `json5`; `yaml` or `yml`; `sh`, `bash`, `shell` or `zsh`;
-/// `diff` or `patch`. With any other name [code] comes back as it is.
+/// `diff` or `patch`. Code in any other language gets no colours.
 ///
-/// It only adds styles: without them the result is exactly [code], with the
-/// same tabs, spaces and line breaks. Each line opens and closes its own
-/// styles, so the lines can be cut apart. It never throws: code that is wrong
-/// or incomplete just gets fewer or odd colours.
+/// Escape sequences, control characters and bidirectional overrides in [code]
+/// are removed, for every language, so code from outside cannot drive the
+/// terminal. Apart from that it only adds styles: without them the result is
+/// exactly [code], with the same tabs, spaces and line breaks (`\n` or
+/// `\r\n`; a `\r` alone is a control character).
 ///
-/// It does not wrap, and does not remove escape codes that [code] already has.
-/// To show code from outside safely, put it in a fenced block for
-/// `renderMarkdown`, which does both. In plain output, print [code] itself.
+/// Each line opens and closes its own styles, so the lines can be cut apart.
+/// It does not wrap. It never throws: code that is wrong or incomplete just
+/// gets fewer or odd colours.
+///
+/// In plain output, where no escape codes are wanted at all, print
+/// `highlightCode(code, language: '')`: it is cleaned, but has no styles.
 String highlightCode(
   String code, {
   required String language,
   SyntaxStyles styles = SyntaxStyles.defaults,
 }) {
+  code = cleanCode(code);
   final tokens = tokenizeCode(code, language);
   final cached = <SyntaxKind, Style>{};
   final out = StringBuffer();
