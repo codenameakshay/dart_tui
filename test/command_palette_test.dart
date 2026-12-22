@@ -463,7 +463,16 @@ void main() {
         Command('two'),
       ]);
       expect(screen(sized(palette, 40, 12)).last, '  The first');
-      expect(screen(sized(palette, 40, 9)).last, '  two');
+      // It goes first, then the rule, then rows of the list.
+      expect(screen(sized(palette, 40, 6)), [
+        '> Type a command',
+        '${'─' * 36} 2/2',
+        '› one', '  two', '', '  The first', //
+      ]);
+      expect(screen(sized(palette, 40, 5)), hasLength(4));
+      expect(screen(sized(palette, 40, 3)),
+          ['> Type a command', '› one', '  two']);
+      expect(screen(sized(palette, 40, 2)), ['> Type a command', '› one']);
       expect(screen(press(sized(palette, 40, 12), ['down'])).last, '');
     });
   });

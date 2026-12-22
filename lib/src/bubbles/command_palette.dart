@@ -236,8 +236,9 @@ final class CommandPaletteStyles {
 /// modal closes on a choice and sends one message. Its [outcome] is the
 /// [PaletteCommand] and not only its value, so an app can also remember
 /// commands that carry a [PaletteCommand.cmd]. That command runs after the
-/// modal has closed, so its message can open a dialog in the same modal. Esc
-/// gives a [ModalClosedMsg] without a value.
+/// modal has closed, so its message can open a dialog in the same modal. That
+/// message can arrive before the [ModalClosedMsg], and after [quit] the app
+/// gets no more messages. Esc gives a [ModalClosedMsg] without a value.
 ///
 /// **Keys.** `↑/↓` or `ctrl+p/ctrl+n` move, `pgup/pgdown` move by a page, and
 /// `ctrl+home/ctrl+end` go to the first and last command. `enter` or a click
@@ -521,15 +522,16 @@ final class CommandPaletteModel<T> extends Model
   ({int width, bool rule, int listTop, int rows, bool description}) _layout() {
     final size = _size;
     final height = size?.$2 ?? 1 << 30;
-    final rule = height >= 6;
-    final description = height >= 10 && _index.hasDescriptions;
+    final wanted = math.max(1, math.min(maxRows, _index.all.length));
+    final rule = height >= wanted + 2;
+    final description = _index.hasDescriptions && height >= wanted + 4;
     final listTop = rule ? 2 : 1;
     final room = height - listTop - (description ? 2 : 0);
     return (
       width: size == null ? width : math.min(width, size.$1),
       rule: rule,
       listTop: listTop,
-      rows: math.min(room, math.max(1, math.min(maxRows, _index.all.length))),
+      rows: math.min(room, wanted),
       description: description,
     );
   }
