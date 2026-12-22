@@ -708,6 +708,76 @@ class _DevTests:
         app.console.type("x")
         app.finish(255)
 
+    @property
+    def service_file(self) -> Path:
+        return self.app / ".dart_tool" / "dart_tui" / "service.json"
+
+    def devtools(self) -> App:
+        """`dart_tui devtools` in a second console, next to the app."""
+        inspector = App(self)
+        inspector.run(
+            [*build("bin/dart_tui.dart", self.runtime), "devtools"], self.app)
+        return inspector
+
+    def test_devtools_follows_a_restart_and_the_end_of_the_app(self) -> None:
+        app = self.start()
+        app.wait_screen("VIEW-ONE count=0")
+        inspector = self.devtools()
+        inspector.wait_screen("connected  Counter")
+        # What the user types stays hidden.
+        app.console.type("+")
+        inspector.wait_screen(r"KeyPressMsg \[hidden\]")
+        inspector.console.type("3")
+        inspector.wait_screen(r"view [\d.]+ [\u00b5m]?s \u00b7 \d+ B")
+        inspector.console.type("1")
+        self.edit(ENUM, CLASS)
+        app.wait_screen("restarted: .*Mode")
+        inspector.wait_screen(
+            r"(?s)KeyPressMsg \[hidden\].*\u2500\u2500 connected")
+        app.console.type("up")
+        inspector.wait_screen("KeyPressMsg up")
+
+        app.console.type("ctrl+c")
+        app.finish()
+        inspector.wait_screen("the app ended")
+        inspector.wait_screen(r"KeyPressMsg ctrl\+c")
+        self.assertFalse(self.service_file.exists())
+        inspector.console.type("2")
+        inspector.wait_screen("QuitMsg")
+        inspector.console.type("q")
+        inspector.finish()
+
+    def test_devtools_that_ends_first_leaves_the_app_alone(self) -> None:
+        app = self.start()
+        app.wait_screen("VIEW-ONE count=0")
+        killed = self.devtools()
+        killed.wait_screen("connected  Counter")
+        killed.console.kill_tree()
+        app.console.type("+")
+        app.wait_screen("VIEW-ONE count=1")
+
+        inspector = self.devtools()
+        inspector.wait_screen("connected  Counter")
+        inspector.console.type("ctrl+c")
+        inspector.finish()
+        app.console.type("+")
+        app.wait_screen("VIEW-ONE count=2")
+        app.console.type("ctrl+c")
+        app.finish()
+
+    def test_devtools_without_an_app_or_with_a_stale_file(self) -> None:
+        app = self.start()
+        app.wait_screen("VIEW-ONE count=0")
+        app.wait("the app's address",
+                 lambda: "http" in self.service_file.read_text("utf-8"))
+        app.console.kill_tree()
+        stale = self.devtools()
+        stale.finish(69)
+        self.assertIn("The app does not answer", stale.console.text())
+        self.service_file.unlink()
+        missing = self.devtools()
+        missing.finish(64)
+
     @unittest.skipUnless(HOST == "conpty", "needs a real Ctrl+C signal")
     def test_ctrl_c_before_the_app_has_started(self) -> None:
         app = self.start(

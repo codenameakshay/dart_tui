@@ -4,8 +4,9 @@
 /// The URI holds the service's auth token, and whoever has it can run code
 /// in the app. So on POSIX the file is readable only by its owner. Windows
 /// has no such mode: there the file inherits the access rules of the project
-/// directory, which are private to the user inside their profile folder, but
-/// not on a shared drive.
+/// directory. Inside the user's profile folder those are private to the user.
+/// On a shared drive, or in a folder made at the root of a drive (`C:\src`),
+/// every user of the machine can read the file.
 ///
 /// Internal. Not exported.
 library;
@@ -85,7 +86,9 @@ final class ServiceFileWriter {
         final chmod = await Process.run('chmod', ['600', next.path]);
         if (chmod.exitCode != 0) return;
       }
-      if (!_closed) next.renameSync(file.path);
+      await _whileOpen(() {
+        if (!_closed) next.renameSync(file.path);
+      });
     } on IOException {
       // Read-only project, no chmod, ...
     } finally {
@@ -97,14 +100,29 @@ final class ServiceFileWriter {
     }
   }
 
+  /// Runs [change], and on Windows tries again for 200 ms: there a file cannot
+  /// be replaced or deleted while `dart_tui devtools` has it open to read it.
+  static Future<void> _whileOpen(void Function() change) async {
+    for (var attempt = 1;; attempt++) {
+      try {
+        return change();
+      } on FileSystemException {
+        if (!Platform.isWindows || attempt == 20) rethrow;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+  }
+
   /// Stops writing, and deletes the file if it is still this run's.
   Future<void> close() async {
     _closed = true;
     await _last;
     try {
-      if (readServiceFile(root)?.session == _session) {
-        File(serviceFilePath(root)).deleteSync();
-      }
+      await _whileOpen(() {
+        if (readServiceFile(root)?.session == _session) {
+          File(serviceFilePath(root)).deleteSync();
+        }
+      });
     } on FileSystemException {
       // Best effort.
     }
