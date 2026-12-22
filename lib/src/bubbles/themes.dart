@@ -41,10 +41,11 @@ import 'tree.dart';
 /// switch: its colours follow the terminal background on every render.
 ///
 /// The themes other than [catppuccin], [nord] and [dracula] have a contrast of
-/// at least 4.5:1 for text and 3:1 for borders. The component styles also mark
-/// the selected and focused item without colour (reverse video, bold,
-/// underline or a pointer), so they work with `NO_COLOR` and in 16-colour
-/// terminals.
+/// at least 4.5:1 for text and 3:1 for borders in true colour (7:1 for the
+/// high-contrast themes). The component styles also mark the selected and
+/// focused item without colour (reverse video, bold, underline, border shape
+/// or a pointer), so they work with `NO_COLOR`, in 16-colour terminals, and
+/// in plain mode (where style codes are stripped).
 final class Theme {
   /// Creates a theme from one [Style] per role.
   ///
@@ -221,6 +222,7 @@ final class Theme {
     base: Style(
       foregroundRgb: RgbColor(31, 35, 40), // #1F2328
       backgroundRgb: RgbColor(255, 255, 255),
+      backgroundComplete: CompleteColor(ansi256: 231),
     ),
     muted: Style(foregroundRgb: RgbColor(89, 99, 110)), // #59636E
     accent: Style(
@@ -252,6 +254,7 @@ final class Theme {
       foregroundRgb: RgbColor(255, 255, 255),
       foregroundComplete: CompleteColor(ansi256: 231, ansi: 15),
       backgroundRgb: RgbColor(0, 0, 0),
+      backgroundComplete: CompleteColor(ansi256: 16),
     ),
     muted: Style(foregroundRgb: RgbColor(208, 208, 208)),
     accent: Style(
@@ -291,6 +294,7 @@ final class Theme {
       foregroundRgb: RgbColor(0, 0, 0),
       foregroundComplete: CompleteColor(ansi256: 16),
       backgroundRgb: RgbColor(255, 255, 255),
+      backgroundComplete: CompleteColor(ansi256: 231, ansi: 15),
     ),
     muted: Style(foregroundRgb: RgbColor(60, 60, 60)),
     accent: Style(foregroundRgb: RgbColor(0, 0, 160), isBold: true),
@@ -327,14 +331,15 @@ final class Theme {
   /// - The terminal's answer arrives after the first frame. Until then, and in
   ///   a terminal that never answers, `COLORFGBG` decides, and otherwise the
   ///   background counts as dark.
-  /// - A `Program` asks once, at the start. To notice a background that changes
-  ///   later, send `requestBackgroundColor` again, for example on a `FocusMsg`.
-  ///   Do not ask while another theme is painted: the terminal answers with
-  ///   the painted colour.
+  /// - A `Program` asks once, right after the first frame. To notice a
+  ///   background that changes later, send `requestBackgroundColor` again, for
+  ///   example on a `FocusMsg`. Do not ask while another theme is painted — and
+  ///   do not start on a painted theme if you plan to switch to [auto] — or the
+  ///   terminal answers with the painted colour.
   /// - Only light and dark are told apart. On a mid-grey background the
   ///   contrast is lower.
-  /// - Code that reads [Style.foregroundRgb] finds null here. For a border, use
-  ///   [pane].
+  /// - Code that reads [Style.foregroundRgb] or [Style.backgroundRgb] finds
+  ///   null here. For a border, call [pane] in `view`.
   static const Theme auto = Theme(
     name: 'auto',
     base: Style(
@@ -419,41 +424,60 @@ final class Theme {
   /// Gives [view] this theme's background and text colour, and returns it.
   ///
   /// It sets [View.backgroundColor] and [View.foregroundColor], which change
-  /// the terminal's own colours while the program runs, so a light theme works
-  /// on a dark terminal and the other way round. Colours that [view] already
-  /// has are kept.
+  /// the terminal's own colours while the program runs and reset them on exit,
+  /// so a light theme works on a dark terminal and the other way round. Colours
+  /// that [view] already has are kept.
+  ///
+  /// Use it with `withAltScreen()`: in an inline program it repaints the whole
+  /// terminal and resets the background on exit, leaving the last frame on the
+  /// terminal's own background. Inline programs should use [auto].
   ///
   /// It does nothing for a theme without a background colour, such as [auto],
-  /// when [Style.defaultProfile] is [ColorProfile.noColor], and in plain mode.
-  /// In a terminal that cannot change its colours, the theme sits on the
-  /// terminal's own background: use [auto] there.
+  /// or when [Style.defaultProfile] is [ColorProfile.noColor]; plain mode
+  /// ignores the colours. In a terminal that cannot change its colours, the
+  /// theme sits on the terminal's own background: use [auto] there.
   View paint(View view) {
-    final background = base.backgroundRgb;
+    final background = _bgRgb(base);
     if (background == null || Style.defaultProfile == ColorProfile.noColor) {
       return view;
     }
     view.backgroundColor ??= _packed(background);
-    final text = _rgb(base);
+    final text = _fgRgb(base, onBackground: background);
     if (text != null) view.foregroundColor ??= _packed(text);
     return view;
   }
 
-  /// A bordered container, with [focusBorder] when [focused] and [border]
-  /// otherwise.
+  /// A bordered container, with [focusBorder] when [focused] (default `false`)
+  /// and [border] otherwise.
   ///
   /// Unlike those two styles it colours only the border, so the content can
-  /// have its own styles. The focused pane also has a different border shape:
-  /// [Border.thick] when the theme uses one shape for both.
+  /// have its own styles. If [border] has [Border.none], [Border.rounded] is
+  /// used. The focused pane also has a different border shape: [Border.thick]
+  /// when both use one shape, or [Border.double] when both are already thick.
   ///
   /// Call it in `view`: with [auto] the colour is the one for the background
   /// at the time of the call.
   Style pane({bool focused = false}) {
     final style = focused ? focusBorder : border;
+    final unfocused = border.border.enabled ? border.border : Border.rounded;
+    final focusedShape =
+        focusBorder.border.enabled ? focusBorder.border : unfocused;
+    final shape = !focused
+        ? unfocused
+        : _sameBorder(focusedShape, unfocused)
+            ? (_sameBorder(unfocused, Border.thick)
+                ? Border.double
+                : Border.thick)
+            : focusedShape;
     return Style(
-      border: focused && identical(focusBorder.border, border.border)
-          ? Border.thick
-          : style.border,
-      borderForeground: _rgb(style),
+      border: shape,
+      borderForeground: _fgRgb(
+            style,
+            onBackground: _fixedBgRgb(base),
+            profile: style.profile ?? Style.defaultProfile,
+          ) ??
+          style.borderForeground,
+      profile: style.profile,
     );
   }
 
@@ -483,8 +507,8 @@ final class Theme {
   /// Styles for a [MultiSelectModel].
   MultiSelectStyles get multiSelectStyles => MultiSelectStyles(
         title: _text.bold(),
-        cursor: accent,
-        selectedItem: accent,
+        cursor: _accentBold,
+        selectedItem: _accentBold,
         normalItem: _text,
         checkedBox: success.bold(),
         uncheckedBox: muted,
@@ -519,7 +543,7 @@ final class Theme {
   /// Styles for a [TextInputModel].
   InputStyles get inputStyles => InputStyles(
         label: muted,
-        focusedLabel: accent,
+        focusedLabel: _accentBold,
         text: _text,
         placeholder: muted.italic(),
         suggestion: muted,
@@ -531,12 +555,12 @@ final class Theme {
 
   /// Styles for a [CursorModel].
   CursorStyles get cursorStyles =>
-      CursorStyles(focused: accent, blurred: muted);
+      CursorStyles(focused: _accentBold, blurred: muted);
 
   /// Styles for a [HelpModel].
   HelpStyles get helpStyles => HelpStyles(
-        title: accent,
-        key: accent,
+        title: _accentBold,
+        key: _accentBold,
         description: muted,
         separator: _line,
       );
@@ -558,21 +582,35 @@ final class Theme {
   /// The first series has the [accent] colour. The others are those of
   /// [ChartStyles.defaults], without any that look like the accent.
   ChartStyles get chartStyles {
-    final background = base.backgroundRgb;
-    final dark = background == null
-        ? Style.hasDarkBackground
-        : isDarkRgb(_packed(background));
-    final first = _rgb(accent);
+    final background = _fixedBgRgb(base);
+    if (background != null) {
+      final dark = isDarkRgb(_packed(background));
+      final first = _fgRgb(accent, onBackground: background);
+      return ChartStyles(
+        series: [
+          accent.unsetBold(),
+          for (final color in _series)
+            if (first == null ||
+                _distance(first, dark ? color.dark : color.light) > 60)
+              Style(foregroundRgb: dark ? color.dark : color.light),
+        ],
+        axis: _line,
+        label: muted,
+        value: _text,
+      );
+    }
+    // On the terminal's background, series stay adaptive and stay apart from
+    // the accent on both light and dark terminals.
+    final firstLight =
+        _fgRgb(accent, onBackground: const RgbColor(255, 255, 255));
+    final firstDark = _fgRgb(accent, onBackground: const RgbColor(0, 0, 0));
     return ChartStyles(
       series: [
         accent.unsetBold(),
         for (final color in _series)
-          if (first == null ||
-              _distance(first, dark ? color.dark : color.light) > 60)
-            // On the terminal's background the colour stays adaptive.
-            background == null
-                ? Style(adaptiveForeground: color)
-                : Style(foregroundRgb: dark ? color.dark : color.light),
+          if ((firstLight == null || _distance(firstLight, color.light) > 60) &&
+              (firstDark == null || _distance(firstDark, color.dark) > 60))
+            Style(adaptiveForeground: color),
       ],
       axis: _line,
       label: muted,
@@ -584,16 +622,16 @@ final class Theme {
   /// `Form.withStyles`.
   FormStyles get formStyles => FormStyles(
         title: _text,
-        activeTitle: accent,
+        activeTitle: _accentBold,
         description: muted,
         error: error,
-        cursor: accent,
+        cursor: _accentBold,
         option: _text,
         selectedOption: success.bold(),
         checkedBox: success.bold(),
         uncheckedBox: muted,
         help: muted,
-        pageIndicator: accent,
+        pageIndicator: _accentBold,
         input: inputStyles,
         textArea: textAreaStyles,
       );
@@ -627,29 +665,123 @@ final class Theme {
     ),
   ];
 
-  // [base] without its background, which [paint] gives to the whole view.
-  Style get _text => Style(
-        foreground256: base.foreground256,
-        foregroundRgb: base.foregroundRgb,
-        foregroundComplete: base.foregroundComplete,
-        adaptiveForeground: base.adaptiveForeground,
-        isBold: base.isBold,
-        isDim: base.isDim,
-        isItalic: base.isItalic,
-      );
+  // [base] without its background or layout, which [paint] gives to the view.
+  Style get _text => _foregroundOnly(base);
 
   // Reverse video has the contrast of the accent colour on the background,
   // and shows without colours too.
   Style get _selected => accent.reverse();
 
-  Style get _line => border.copyWith(border: Border.none);
+  Style get _accentBold => accent.isBold == null ? accent.bold() : accent;
+
+  Style get _line =>
+      _foregroundOnly(border, fallbackRgb: border.borderForeground);
+
+  Style _foregroundOnly(Style style, {RgbColor? fallbackRgb}) {
+    final bg = _fixedBgRgb(base);
+    final resolvedAdaptive = bg != null && style.adaptiveForeground != null
+        ? (isDarkRgb(_packed(bg))
+            ? style.adaptiveForeground!.dark
+            : style.adaptiveForeground!.light)
+        : null;
+    return Style(
+      foreground256: style.foreground256,
+      foregroundRgb: resolvedAdaptive ?? style.foregroundRgb ?? fallbackRgb,
+      foregroundComplete: style.foregroundComplete,
+      adaptiveForeground:
+          resolvedAdaptive == null ? style.adaptiveForeground : null,
+      isBold: style.isBold,
+      isDim: style.isDim,
+      isItalic: style.isItalic,
+      profile: style.profile,
+    );
+  }
 
   static int _packed(RgbColor c) => c.r << 16 | c.g << 8 | c.b;
 
-  static RgbColor? _rgb(Style style) => switch (style.adaptiveForeground) {
-        final color? => Style.hasDarkBackground ? color.dark : color.light,
-        null => style.foregroundRgb ?? style.foregroundComplete?.trueColor,
+  static RgbColor? _fixedBgRgb(Style style) {
+    final complete = style.backgroundComplete;
+    if (complete?.trueColor case final c?) return c;
+    if (style.backgroundRgb case final c?) return c;
+    if (style.background256 case final i?) return _ansi256ToRgb(i);
+    if (complete?.ansi256 case final i?) return _ansi256ToRgb(i);
+    if (complete?.ansi case final i?) return _ansi256ToRgb(i);
+    return null;
+  }
+
+  static RgbColor? _bgRgb(Style style) {
+    final complete = style.backgroundComplete;
+    if (complete?.trueColor case final c?) return c;
+    if (style.adaptiveBackground case final c?) {
+      return Style.hasDarkBackground ? c.dark : c.light;
+    }
+    return _fixedBgRgb(style);
+  }
+
+  static RgbColor? _fgRgb(
+    Style style, {
+    RgbColor? onBackground,
+    ColorProfile? profile,
+  }) {
+    final complete = style.foregroundComplete;
+    if (profile != null && complete != null) {
+      final tier = switch (profile) {
+        ColorProfile.noColor => null,
+        ColorProfile.trueColor => complete.trueColor,
+        ColorProfile.ansi256 =>
+          complete.ansi256 != null ? _ansi256ToRgb(complete.ansi256!) : null,
+        ColorProfile.ansi =>
+          complete.ansi != null ? _ansi256ToRgb(complete.ansi!) : null,
       };
+      if (tier != null) return tier;
+    }
+    if (complete?.trueColor case final c?) return c;
+    if (style.adaptiveForeground case final c?) {
+      final dark = onBackground == null
+          ? Style.hasDarkBackground
+          : isDarkRgb(_packed(onBackground));
+      return dark ? c.dark : c.light;
+    }
+    if (style.foregroundRgb case final c?) return c;
+    if (style.foreground256 case final i?) return _ansi256ToRgb(i);
+    if (complete?.ansi256 case final i?) return _ansi256ToRgb(i);
+    if (complete?.ansi case final i?) return _ansi256ToRgb(i);
+    return null;
+  }
+
+  static RgbColor _ansi256ToRgb(int index) {
+    final i = index.clamp(0, 255);
+    if (i == 7) return const RgbColor(192, 192, 192);
+    if (i == 8) return const RgbColor(128, 128, 128);
+    if (i < 16) {
+      final level = i < 8 ? 128 : 255;
+      return RgbColor(
+        i & 1 != 0 ? level : 0,
+        i & 2 != 0 ? level : 0,
+        i & 4 != 0 ? level : 0,
+      );
+    }
+    if (i >= 232) {
+      final grey = 8 + (i - 232) * 10;
+      return RgbColor(grey, grey, grey);
+    }
+    int level(int v) => v == 0 ? 0 : 55 + v * 40;
+    final cube = i - 16;
+    return RgbColor(level(cube ~/ 36), level(cube ~/ 6 % 6), level(cube % 6));
+  }
+
+  static bool _sameBorder(Border a, Border b) =>
+      a.enabled == b.enabled &&
+      a.topLeft == b.topLeft &&
+      a.topRight == b.topRight &&
+      a.bottomLeft == b.bottomLeft &&
+      a.bottomRight == b.bottomRight &&
+      a.horizontal == b.horizontal &&
+      a.vertical == b.vertical &&
+      a.showTop == b.showTop &&
+      a.showRight == b.showRight &&
+      a.showBottom == b.showBottom &&
+      a.showLeft == b.showLeft;
 
   static double _distance(RgbColor a, RgbColor b) {
     final r = a.r - b.r, g = a.g - b.g, blue = a.b - b.b;

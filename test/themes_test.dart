@@ -53,7 +53,12 @@ void main() {
           ]) {
             Style.defaultProfile = profile;
             _views(theme).forEach((component, view) {
-              for (final cell in _cells(view, theme, background, dark)) {
+              final cells = _cells(view, theme, background, dark).toList();
+              expect(cells, isNotEmpty, reason: '$component, ${profile.name}');
+              for (final cell in cells) {
+                expect(cell.dim, isFalse,
+                    reason:
+                        '$component, ${profile.name}: "${cell.char}" is dim');
                 expect(
                   _contrast(cell.foreground, cell.background),
                   greaterThanOrEqualTo(_isLine(cell.char) ? line : text),
@@ -74,10 +79,10 @@ void main() {
       for (final dark in [true, false]) {
         Style.hasDarkBackground = dark;
         _views(theme).forEach((component, view) {
-          // The background of `base` is for [Theme.paint], which is exact.
-          for (final match in RegExp(r'\x1b\[38;5;(\d+)m').allMatches(view)) {
+          for (final match
+              in RegExp(r'\x1b\[[34]8;5;(\d+)m').allMatches(view)) {
             expect(int.parse(match[1]!), greaterThanOrEqualTo(16),
-                reason: '${theme.name}, $component');
+                reason: '${theme.name}, $component (${match[0]})');
           }
         });
       }
@@ -106,11 +111,58 @@ void main() {
                 reason: component);
           }
           expect(stripAnsi(lineWith('multi select', 'one')), startsWith('›'));
+          expect(
+              _cellsOf(lineWith('multi select', '[x]'))
+                  .firstWhere((c) => c.char == 'x')
+                  .bold,
+              isTrue);
+          expect(
+              _cellsOf(lineWith('multi select', '[ ]'))
+                  .firstWhere((c) => c.char == '[')
+                  .bold,
+              isFalse);
           expect(stripAnsi(lineWith('table', '1')), startsWith('›'));
           expect(stripAnsi(lineWith('table', '3')), startsWith(' '));
           final tabs = _cellsOf(linesOf('tabs').first);
           expect(tabs.firstWhere((c) => c.char == 'O').underline, isTrue);
           expect(tabs.firstWhere((c) => c.char == 'T').underline, isFalse);
+          final inputLines = linesOf('input');
+          expect(_cellsOf(inputLines[0]).firstWhere((c) => c.char == 'N').bold,
+              isTrue);
+          expect(_cellsOf(inputLines[1]).firstWhere((c) => c.char == 'N').bold,
+              isFalse);
+          expect(
+              _cellsOf(inputLines[2]).firstWhere((c) => c.char == 'h').italic,
+              isTrue);
+          expect(
+              _cellsOf(linesOf('text area')[1])
+                  .firstWhere((c) => c.char == 'h')
+                  .italic,
+              isTrue);
+          final cursorCells = _cellsOf(views['cursor']!);
+          expect(cursorCells.first.bold, isTrue);
+          expect(cursorCells.last.bold, isFalse);
+          final helpLine = lineWith('help', 'quit');
+          expect(
+              _cellsOf(helpLine).firstWhere((c) => c.char == 'q').bold, isTrue);
+          expect(
+              _cellsOf(helpLine).lastWhere((c) => c.char == 't').bold, isFalse);
+          expect(stripAnsi(lineWith('form', 'I')), startsWith('›'));
+          expect(
+            stripAnsi(
+                linesOf('form').firstWhere((l) => stripAnsi(l).trim() == 'P')),
+            startsWith('  '),
+          );
+          expect(
+              _cellsOf(lineWith('form', '(•)'))
+                  .firstWhere((c) => c.char == '•')
+                  .bold,
+              isTrue);
+          expect(
+              _cellsOf(lineWith('form', '( )'))
+                  .firstWhere((c) => c.char == 'y')
+                  .bold,
+              isFalse);
           expect(
             stripAnsi(theme.pane(focused: true).render('x')),
             isNot(stripAnsi(theme.pane().render('x'))),
@@ -126,6 +178,54 @@ void main() {
         });
       });
     }
+
+    test('custom theme without bold accent still marks focus with NO_COLOR',
+        () {
+      Style.defaultProfile = ColorProfile.noColor;
+      final custom = _customTheme(
+        accent: const Style(foregroundRgb: RgbColor(80, 180, 255)),
+      );
+      final focusedInput =
+          TextInputModel(label: 'Name', value: 'x', styles: custom.inputStyles)
+              .view()
+              .content;
+      final blurredInput = TextInputModel(
+              label: 'Name',
+              value: 'x',
+              focused: false,
+              styles: custom.inputStyles)
+          .view()
+          .content;
+      expect(focusedInput, isNot(blurredInput));
+      expect(
+          _cellsOf(focusedInput).firstWhere((c) => c.char == 'N').bold, isTrue);
+      expect(
+          _cellsOf(CursorModel(styles: custom.cursorStyles).view().content)
+              .single
+              .bold,
+          isTrue);
+      expect(
+          _cellsOf(HelpModel(
+            entries: const [(key: 'q', description: 'quit')],
+            styles: custom.helpStyles,
+          ).view().content)
+              .firstWhere((c) => c.char == 'q')
+              .bold,
+          isTrue);
+      final formView = Form([
+        Group([
+          Field.input(key: 'a', title: 'Active'),
+          Field.input(key: 'b', title: 'Other'),
+        ]),
+      ], styles: custom.formStyles)
+          .view()
+          .content;
+      expect(
+          _cellsOf(formView.split('\n').first)
+              .firstWhere((c) => c.char == 'A')
+              .bold,
+          isTrue);
+    });
   });
 
   group('auto', () {
@@ -168,6 +268,82 @@ void main() {
       Style.hasDarkBackground = true;
       expect(Theme.auto.pane().render('x'), contains('38;2;148;154;180'));
     });
+
+    test('restyles an existing form and chart after BackgroundColorMsg',
+        () async {
+      final form = Form([
+        Group([
+          Field.input(key: 'a', title: 'A', initial: 'typed'),
+          Field.password(key: 'p', title: 'P', initial: 'secret'),
+          Field.text(key: 't', title: 'T', initial: 'body'),
+        ]),
+      ], styles: Theme.auto.formStyles);
+      final chart = LineChartModel(
+        series: const [
+          ChartSeries('a', [1, 2]),
+          ChartSeries('b', [2, 1]),
+        ],
+        width: 30,
+        height: 8,
+        styles: Theme.auto.chartStyles,
+      );
+      final formTester = TuiTester(form, profile: ColorProfile.trueColor);
+      addTearDown(formTester.dispose);
+      await formTester.waitFor((s) => s.contains('typed'));
+      expect(formTester.styledScreen, contains('38;2;205;214;244'));
+      await formTester.send(BackgroundColorMsg(0xffffff));
+      expect((formTester.model! as Form).styles, same(form.styles));
+      expect(formTester.styledScreen, contains('38;2;76;79;105'));
+      expect(formTester.styledScreen, isNot(contains('38;2;205;214;244')));
+      await formTester.quit();
+
+      final chartTester = TuiTester(chart, profile: ColorProfile.trueColor);
+      addTearDown(chartTester.dispose);
+      await chartTester.waitFor((s) => s.contains('a'));
+      expect(chartTester.styledScreen, contains('38;2;203;166;247'));
+      await chartTester.send(BackgroundColorMsg(0xffffff));
+      expect(chartTester.model, same(chart));
+      expect(chartTester.styledScreen, contains('38;2;136;46;239'));
+      expect(chartTester.styledScreen, isNot(contains('38;2;203;166;247')));
+      await chartTester.quit();
+    });
+
+    test(
+        'custom adaptive accent chart avoids series collisions on both backgrounds',
+        () {
+      final custom = _customTheme(
+        base: const Style(
+          adaptiveForeground: AdaptiveColor(
+            light: RgbColor(30, 30, 30),
+            dark: RgbColor(230, 230, 230),
+          ),
+        ),
+        accent: const Style(
+          adaptiveForeground: AdaptiveColor(
+            light: RgbColor(200, 80, 0),
+            dark: RgbColor(163, 132, 245),
+          ),
+        ),
+      );
+      Style.hasDarkBackground = true;
+      final styles = custom.chartStyles;
+      for (final dark in [true, false]) {
+        Style.hasDarkBackground = dark;
+        final colors = [
+          for (final s in styles.series)
+            _cellsOf(s.render('x')).single.foreground!
+        ];
+        for (final other in colors.skip(1)) {
+          final (r, g, b) = (
+            other.r - colors.first.r,
+            other.g - colors.first.g,
+            other.b - colors.first.b
+          );
+          expect(math.sqrt(r * r + g * g + b * b), greaterThan(60),
+              reason: 'dark=$dark');
+        }
+      }
+    });
   });
 
   group('paint', () {
@@ -182,6 +358,15 @@ void main() {
       final view = Theme.nord.paint(View(content: 'x', backgroundColor: 1));
       expect(view.backgroundColor, 1);
       expect(view.foregroundColor, 0xeceff4);
+
+      final keepFg = Theme.nord.paint(View(content: 'x', foregroundColor: 2));
+      expect(keepFg.backgroundColor, 0x2e3440);
+      expect(keepFg.foregroundColor, 2);
+
+      final keepBoth = Theme.nord
+          .paint(View(content: 'x', backgroundColor: 1, foregroundColor: 2));
+      expect(keepBoth.backgroundColor, 1);
+      expect(keepBoth.foregroundColor, 2);
     });
 
     test('does nothing for auto and with NO_COLOR', () {
@@ -193,6 +378,44 @@ void main() {
     });
 
     test('the program gives the terminal its colours back', () async {
+      for (final extra in [
+        const <ProgramOption>[],
+        [withAltScreen()],
+        [withCellRenderer()],
+      ]) {
+        final output = CaptureSink();
+        await Program(options: [
+          withInput(null),
+          withOutput(output),
+          withoutSignalHandler(),
+          withEnvironment(const {}),
+          withColorProfile(ColorProfile.trueColor),
+          ...extra,
+        ]).run(_Painted());
+        expect(output.text, contains('\x1b]11;#eff1f5\x07'));
+        expect(output.text, contains('\x1b]10;#4c4f69\x07'));
+        expect(output.text.lastIndexOf('\x1b]111\x07'),
+            greaterThan(output.text.indexOf('\x1b]11;#')));
+        expect(output.text.lastIndexOf('\x1b]110\x07'),
+            greaterThan(output.text.indexOf('\x1b]10;#')));
+      }
+    });
+
+    test('plain mode writes no colour or escape codes', () async {
+      final output = CaptureSink();
+      await Program(options: [
+        withInput(null),
+        withOutput(output),
+        withoutSignalHandler(),
+        withPlainMode(),
+        withColorProfile(ColorProfile.trueColor),
+      ]).run(_Painted());
+      expect(output.text, isNot(contains('\x1b')));
+      expect(output.text.trim(), 'x');
+    });
+
+    test('switching from a painted theme to auto resets terminal colours',
+        () async {
       final output = CaptureSink();
       await Program(options: [
         withInput(null),
@@ -200,12 +423,13 @@ void main() {
         withoutSignalHandler(),
         withEnvironment(const {}),
         withColorProfile(ColorProfile.trueColor),
-      ]).run(_Painted());
-      expect(output.text, contains('\x1b]11;#eff1f5\x07'));
-      expect(output.text, contains('\x1b]10;#4c4f69\x07'));
-      expect(output.text.lastIndexOf('\x1b]111\x07'),
-          greaterThan(output.text.indexOf('\x1b]11;#')));
-      expect(output.text, contains('\x1b]110\x07'));
+      ]).run(_SwitchToAuto());
+      final painted = output.text.indexOf('\x1b]11;#ffffff\x07');
+      final resetBg = output.text.indexOf('\x1b]111\x07');
+      final resetFg = output.text.indexOf('\x1b]110\x07');
+      expect(painted, greaterThanOrEqualTo(0));
+      expect(resetBg, greaterThan(painted));
+      expect(resetFg, greaterThan(painted));
     });
   });
 
@@ -240,6 +464,154 @@ void main() {
     // A theme without any colours works in every component.
     _views(theme).forEach(
         (component, view) => expect(view, isNotEmpty, reason: component));
+  });
+
+  group('custom themes', () {
+    test('foreground256 and background256 work in paint, pane and charts', () {
+      final theme = _customTheme(
+        base: const Style(foreground256: 250, background256: 234),
+        muted: const Style(foreground256: 244),
+        accent: const Style(foreground256: 208, isBold: true),
+        highlight: const Style(background256: 237),
+        border: const Style(foreground256: 242, border: Border.rounded),
+        focusBorder: const Style(foreground256: 208, border: Border.thick),
+      );
+      final painted = theme.paint(newView('x'));
+      expect(painted.backgroundColor, 0x1c1c1c);
+      expect(painted.foregroundColor, 0xbcbcbc);
+      expect(theme.pane().render('x'), contains('38;2;108;108;108'));
+      expect(theme.pane(focused: true).render('x'), contains('38;2;255;135;0'));
+      final series = theme.chartStyles.series;
+      // 256-colour 208 (255, 135, 0) drops nearby dark Orange and Gold.
+      expect(series, hasLength(5));
+      for (final other in series.skip(1)) {
+        expect(other.adaptiveForeground, isNull);
+        final c = other.foregroundRgb!;
+        final (r, g, b) = (c.r - 255, c.g - 135, c.b);
+        expect(math.sqrt(r * r + g * g + b * b), greaterThan(60));
+      }
+      _views(theme).forEach(
+          (component, view) => expect(view, isNotEmpty, reason: component));
+    });
+
+    test('foregroundComplete and backgroundComplete follow Style precedence',
+        () {
+      final theme = _customTheme(
+        base: const Style(
+          foregroundRgb: RgbColor(255, 0, 0),
+          foregroundComplete: CompleteColor(trueColor: RgbColor(10, 20, 30)),
+          backgroundComplete: CompleteColor(trueColor: RgbColor(250, 250, 250)),
+        ),
+        accent: const Style(
+          foregroundRgb: RgbColor(255, 0, 0),
+          foregroundComplete: CompleteColor(trueColor: RgbColor(0, 0, 200)),
+        ),
+        border: const Style(
+          foregroundRgb: RgbColor(255, 0, 0),
+          foregroundComplete: CompleteColor(trueColor: RgbColor(100, 100, 100)),
+          border: Border.rounded,
+        ),
+        focusBorder: const Style(
+          foregroundRgb: RgbColor(255, 0, 0),
+          foregroundComplete: CompleteColor(trueColor: RgbColor(0, 0, 200)),
+          border: Border.thick,
+        ),
+      );
+      final painted = theme.paint(newView('x'));
+      expect(painted.backgroundColor, 0xfafafa);
+      expect(painted.foregroundColor, 0x0a141e);
+      expect(theme.pane().render('x'), contains('38;2;100;100;100'));
+      expect(theme.pane(focused: true).render('x'), contains('38;2;0;0;200'));
+
+      // githubLight's focused pane respects its 16-colour ANSI 4 override.
+      Style.defaultProfile = ColorProfile.ansi;
+      expect(Theme.githubLight.pane(focused: true).render('x'),
+          contains('\x1b[34m'));
+    });
+
+    test('border without colour, with borderForeground, padding, none or thick',
+        () {
+      final noColorBorder = _customTheme(
+        border: const Style(border: Border.rounded),
+        focusBorder: const Style(border: Border.thick),
+      );
+      expect(noColorBorder.pane().render('x'), '╭─╮\n│x│\n╰─╯');
+      expect(noColorBorder.pane(focused: true).render('x'), '┏━┓\n┃x┃\n┗━┛');
+
+      final borderFgAndPadding = _customTheme(
+        border: const Style(
+          border: Border.rounded,
+          borderForeground: RgbColor(110, 120, 130),
+          padding: EdgeInsets.all(1),
+        ),
+        focusBorder: const Style(
+          border: Border.thick,
+          borderForeground: RgbColor(100, 200, 255),
+        ),
+      );
+      expect(
+          borderFgAndPadding.pane().render('x'), contains('38;2;110;120;130'));
+      final sep = borderFgAndPadding.tableStyles.separator.render('───');
+      expect(sep, contains('38;2;110;120;130'));
+      expect(sep.split('\n'), hasLength(1));
+
+      final bothThick = _customTheme(
+        border: const Style(border: Border.thick),
+        focusBorder: const Style(border: Border.thick),
+      );
+      expect(
+        stripAnsi(bothThick.pane(focused: true).render('x')),
+        isNot(stripAnsi(bothThick.pane().render('x'))),
+      );
+      expect(stripAnsi(bothThick.pane(focused: true).render('x')),
+          startsWith('╔'));
+
+      final noBorder = _customTheme();
+      expect(noBorder.pane().render('x'), startsWith('╭'));
+      expect(noBorder.pane(focused: true).render('x'), startsWith('┏'));
+
+      final copiedBorders = _customTheme(
+        border: Style(border: Border.rounded.copyWith()),
+        focusBorder: Style(border: Border.rounded.copyWith()),
+      );
+      expect(
+        stripAnsi(copiedBorders.pane(focused: true).render('x')),
+        startsWith('┏'),
+      );
+    });
+
+    test('base with padding, border, or adaptiveForeground on fixed background',
+        () {
+      final paddedBase = _customTheme(
+        base: const Style(
+          foregroundRgb: RgbColor(200, 200, 200),
+          backgroundRgb: RgbColor(20, 20, 20),
+          padding: EdgeInsets.all(2),
+          border: Border.box,
+        ),
+      );
+      expect(paddedBase.listStyles.normalTitle.render('hi').split('\n'),
+          hasLength(1));
+      expect(stripAnsi(paddedBase.tableStyles.normalRow.render('hi')), 'hi');
+      expect(stripAnsi(paddedBase.inputStyles.text.render('hi')), 'hi');
+      expect(stripAnsi(paddedBase.formStyles.title.render('hi')), 'hi');
+
+      Style.hasDarkBackground = true;
+      final adaptiveOnLight = _customTheme(
+        base: const Style(
+          adaptiveForeground: AdaptiveColor(
+            light: RgbColor(0, 0, 0),
+            dark: RgbColor(255, 255, 255),
+          ),
+          backgroundRgb: RgbColor(255, 255, 255),
+        ),
+      );
+      final painted = adaptiveOnLight.paint(newView('x'));
+      expect(painted.backgroundColor, 0xffffff);
+      expect(painted.foregroundColor, 0x000000);
+      expect(adaptiveOnLight.listStyles.normalTitle.render('hi'),
+          contains('38;2;0;0;0'));
+    });
   });
 
   test('chart series start with the accent and stay apart from it', () {
@@ -278,12 +650,44 @@ void main() {
     ], styles: FormStyles.light)
         .view()
         .content;
+    final raw = _cellsOf(view);
+    for (final char in const ['t', 'h', '•']) {
+      expect(
+        raw.where((c) => c.char == char).every((c) => c.foreground != null),
+        isTrue,
+        reason: '"$char" should be explicitly coloured',
+      );
+    }
     for (final cell
         in _cells(view, Theme.auto, const RgbColor(255, 255, 255), false)) {
       expect(_contrast(cell.foreground, cell.background),
           greaterThanOrEqualTo(4.5),
           reason: '"${cell.char}" is ${_hex(cell.foreground)}');
     }
+  });
+
+  test('FormStyles null input and textArea keep default output byte for byte',
+      () {
+    Form build(FormStyles styles) => Form([
+          Group([
+            Field.input(key: 'a', title: 'A', initial: 'typed'),
+            Field.input(key: 'b', title: 'B', placeholder: 'hint'),
+            Field.password(key: 'c', title: 'C', initial: 'secret'),
+            Field.text(key: 'd', title: 'D', initial: 'line 1\nline 2'),
+          ]),
+        ], styles: styles);
+
+    const explicitDefaults = FormStyles(
+      input: InputStyles.defaults,
+      textArea: TextAreaStyles.defaults,
+    );
+    expect(build(const FormStyles()).view().content,
+        build(explicitDefaults).view().content);
+
+    // Switching back from light to dark (where input/textArea are null) reverts.
+    final light = build(FormStyles.light);
+    expect(light.withStyles(FormStyles.dark).view().content,
+        build(FormStyles.dark).view().content);
   });
 
   test('withStyles restyles a half-filled form and keeps its state', () async {
@@ -318,11 +722,15 @@ void main() {
     // The cursor is still before the x, and the form still completes.
     await t.type('@');
     await t.press('enter');
+    // Move cursor in text area and restyle again: text-area cursor survives.
+    await t.press('left');
+    await t.send(BackgroundColorMsg(0x1e1e1e));
+    await t.type('Z');
     await t.press('ctrl+d');
     final done = (t.model! as _Restyled).form;
     expect(done.submitted, isTrue);
     expect(done.values.toMap(),
-        {'first': 'one', 'name': 'Ada', 'mail': 'ada@x', 'notes': 'a\nb'});
+        {'first': 'one', 'name': 'Ada', 'mail': 'ada@x', 'notes': 'a\nZb'});
   });
 
   group('example/themes.dart', () {
@@ -376,7 +784,44 @@ void main() {
     final names = {for (final theme in Theme.builtIn) theme.name};
     expect(names, hasLength(Theme.builtIn.length));
   });
+
+  test('contrast parser reads compound SGR, dim and underline subparameters',
+      () {
+    final compound =
+        _cellsOf('\x1b[1;2;31ma\x1b[4:2mb\x1b[22;24;39mc').toList();
+    expect(compound[0].bold, isTrue);
+    expect(compound[0].dim, isTrue);
+    expect(compound[0].foreground, const RgbColor(128, 0, 0));
+    // Subparameter underline (4:2) must not reset foreground colour.
+    expect(compound[1].underline, isTrue);
+    expect(compound[1].foreground, const RgbColor(128, 0, 0));
+    expect(compound[2].bold, isFalse);
+    expect(compound[2].dim, isFalse);
+    expect(compound[2].underline, isFalse);
+    expect(compound[2].foreground, isNull);
+  });
 }
+
+Theme _customTheme({
+  Style base = const Style(),
+  Style muted = const Style(),
+  Style accent = const Style(),
+  Style highlight = const Style(),
+  Style border = const Style(),
+  Style focusBorder = const Style(),
+}) =>
+    Theme(
+      name: 'custom',
+      base: base,
+      muted: muted,
+      accent: accent,
+      highlight: highlight,
+      success: const Style(),
+      warning: const Style(),
+      error: const Style(),
+      border: border,
+      focusBorder: focusBorder,
+    );
 
 /// Picks the form's styles again when the terminal's background is known.
 final class _Restyled extends Model {
@@ -408,6 +853,27 @@ final class _Painted extends Model {
   View view() => Theme.catppuccinLatte.paint(newView('x'));
 }
 
+final class _SwitchMsg extends Msg {
+  const _SwitchMsg();
+}
+
+final class _SwitchToAuto extends Model {
+  _SwitchToAuto([this.theme = Theme.githubLight]);
+  final Theme theme;
+  @override
+  Cmd? init() => () => const _SwitchMsg();
+  @override
+  (Model, Cmd?) update(Msg msg) {
+    if (msg is _SwitchMsg) {
+      return (_SwitchToAuto(Theme.auto), () => QuitMsg());
+    }
+    return (this, null);
+  }
+
+  @override
+  View view() => theme.paint(newView('x'));
+}
+
 /// The theme's own background, and the terminals it can sit on: [Theme.auto]
 /// has no background, and a terminal can ignore the one of another theme.
 Iterable<(RgbColor, bool)> _backgrounds(Theme theme) sync* {
@@ -432,8 +898,10 @@ Map<String, String> _views(Theme theme) {
     ListItem(title: 'one', description: 'first'),
     ListItem(title: 'two', description: 'second'),
   ];
-  Form form(List<FormField> fields) =>
-      Form([Group(fields, title: 'Page')], styles: theme.formStyles);
+  Form form(List<FormField> fields) => Form([
+        Group(fields, title: 'Page'),
+        Group([Field.input(key: 'next', title: 'Next')], title: 'Page 2'),
+      ], styles: theme.formStyles);
   return {
     'roles': [
       for (final style in [
@@ -453,8 +921,11 @@ Map<String, String> _views(Theme theme) {
     'focused pane': theme.pane(focused: true).render('text'),
     'list':
         view(ListModel(items: items, title: 'Title', styles: theme.listStyles)),
-    'filtered list':
-        view(ListModel(items: items, filter: 'zz', styles: theme.listStyles)),
+    'filtered list': view(ListModel(
+        items: items,
+        filter: 'zz',
+        filterMode: true,
+        styles: theme.listStyles)),
     'select list': view(SelectListModel(
         items: const ['one', 'two'],
         title: 'Title',
@@ -525,6 +996,11 @@ Map<String, String> _views(Theme theme) {
       height: 12,
       styles: theme.chartStyles,
     ).view().content,
+    'sparkline': SparklineModel(
+      values: const [1, 3, 2, 5],
+      width: 8,
+      styles: theme.chartStyles,
+    ).view().content,
     'bar chart': BarChartModel(
       bars: const [ChartBar('one', 1), ChartBar('two', 2)],
       width: 30,
@@ -535,6 +1011,7 @@ Map<String, String> _views(Theme theme) {
       Field.note(title: 'Note', description: 'about'),
       Field.input(key: 'i', title: 'I', initial: 'typed'),
       Field.input(key: 'p', title: 'P', placeholder: 'hint'),
+      Field.password(key: 'pw', title: 'PW', initial: 'secret'),
       Field.text(key: 't', title: 'T', initial: 'typed'),
       Field.file(key: 'f', title: 'F'),
       Field.selectOf<int>(
@@ -546,19 +1023,27 @@ Map<String, String> _views(Theme theme) {
           title: 'B',
           initial: const {1},
           options: const [Option('x', 1), Option('y', 2)]),
-      Field.confirm(key: 'c', title: 'C').withError('wrong'),
+      Field.confirm(key: 'c', title: 'C'),
       Field.input(key: 'e', title: 'E').withError('required'),
     ])),
   };
 }
 
-typedef _Cell = ({String char, RgbColor foreground, RgbColor background});
+typedef _Cell = ({
+  String char,
+  RgbColor foreground,
+  RgbColor background,
+  bool dim,
+});
 typedef _RawCell = ({
   String char,
   RgbColor? foreground,
   RgbColor? background,
+  bool bold,
+  bool dim,
+  bool italic,
   bool reverse,
-  bool underline
+  bool underline,
 });
 
 /// The visible characters of [view] in the colours a terminal shows.
@@ -577,6 +1062,7 @@ Iterable<_Cell> _cells(
       char: cell.char,
       foreground: cell.reverse ? bg : fg,
       background: cell.reverse ? fg : bg,
+      dim: cell.dim,
     );
   }
 }
@@ -585,7 +1071,11 @@ Iterable<_Cell> _cells(
 List<_RawCell> _cellsOf(String view) {
   final cells = <_RawCell>[];
   RgbColor? fg, bg;
-  var reverse = false, underline = false;
+  var bold = false,
+      dim = false,
+      italic = false,
+      reverse = false,
+      underline = false;
   for (final match
       in RegExp(r'\x1b\[([\d;:]*)m|([^\n])', unicode: true).allMatches(view)) {
     final char = match[2];
@@ -594,33 +1084,78 @@ List<_RawCell> _cellsOf(String view) {
         char: char,
         foreground: fg,
         background: bg,
+        bold: bold,
+        dim: dim,
+        italic: italic,
         reverse: reverse,
-        underline: underline
+        underline: underline,
       ));
       continue;
     }
-    final codes =
-        match[1]!.split(';').map((c) => int.tryParse(c) ?? 0).toList();
-    final color = switch (codes) {
-      [_, 2, final r, final g, final b] => RgbColor(r, g, b),
-      [_, 5, final index] => _palette(index),
-      _ => null,
-    };
-    switch (codes.first) {
-      case 0:
-        (fg, bg, reverse, underline) = (null, null, false, false);
-      case 4:
-        underline = true;
-      case 7:
-        reverse = true;
-      case 38:
-        fg = color;
-      case 48:
-        bg = color;
-      case >= 30 && < 38 || >= 90 && < 98:
-        fg = _palette(codes.first % 10 + (codes.first >= 90 ? 8 : 0));
-      case >= 40 && < 48 || >= 100 && < 108:
-        bg = _palette(codes.first % 10 + (codes.first >= 100 ? 8 : 0));
+    final raw = match[1]!;
+    final parts = raw.isEmpty ? const ['0'] : raw.split(';');
+    for (var i = 0; i < parts.length; i++) {
+      final sub = parts[i].split(':');
+      final code = int.tryParse(sub.first);
+      if (code == null) continue;
+      if ((code == 38 || code == 48) && i + 1 < parts.length) {
+        final mode = int.tryParse(parts[i + 1]);
+        RgbColor? color;
+        if (mode == 2 && i + 4 < parts.length) {
+          final r = int.tryParse(parts[i + 2]);
+          final g = int.tryParse(parts[i + 3]);
+          final b = int.tryParse(parts[i + 4]);
+          if (r != null && g != null && b != null) color = RgbColor(r, g, b);
+          i += 4;
+        } else if (mode == 5 && i + 2 < parts.length) {
+          final index = int.tryParse(parts[i + 2]);
+          if (index != null) color = _palette(index);
+          i += 2;
+        }
+        if (code == 38) {
+          fg = color;
+        } else {
+          bg = color;
+        }
+        continue;
+      }
+      switch (code) {
+        case 0:
+          fg = null;
+          bg = null;
+          bold = false;
+          dim = false;
+          italic = false;
+          reverse = false;
+          underline = false;
+        case 1:
+          bold = true;
+        case 2:
+          dim = true;
+        case 3:
+          italic = true;
+        case 4:
+          underline = sub.length == 1 || sub[1] != '0';
+        case 7:
+          reverse = true;
+        case 22:
+          bold = false;
+          dim = false;
+        case 23:
+          italic = false;
+        case 24:
+          underline = false;
+        case 27:
+          reverse = false;
+        case 39:
+          fg = null;
+        case 49:
+          bg = null;
+        case >= 30 && < 38 || >= 90 && < 98:
+          fg = _palette(code % 10 + (code >= 90 ? 8 : 0));
+        case >= 40 && < 48 || >= 100 && < 108:
+          bg = _palette(code % 10 + (code >= 100 ? 8 : 0));
+      }
     }
   }
   return cells;
