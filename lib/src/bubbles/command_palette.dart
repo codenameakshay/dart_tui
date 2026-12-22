@@ -293,7 +293,7 @@ final class CommandPaletteModel<T> extends Model
     _index = _Index(this.commands, this.suggested, suggestedTitle);
     _rows = _index.all;
     _cursor = _selectable(0, 1);
-    _top = 0;
+    _top = _scrollTop(0);
   }
 
   CommandPaletteModel._(
@@ -491,11 +491,11 @@ final class CommandPaletteModel<T> extends Model
     return CommandPaletteModel._(this, cursor: next)._scrolled();
   }
 
-  /// This with the selected row on show, and with the heading and the disabled
-  /// rows around it when there is room.
-  CommandPaletteModel<T> _scrolled() {
+  /// The first row on show, starting from [from], with the selected row visible
+  /// and with the heading and disabled rows around it when there is room.
+  int _scrollTop(int from) {
     final rows = _layout().rows;
-    var top = _top;
+    var top = from;
     if (_cursor >= 0 && rows > 0) {
       final above = _selectable(_cursor - 1, -1) + 1;
       top = math.min(top, math.max(above, _cursor - rows + 1));
@@ -504,7 +504,11 @@ final class CommandPaletteModel<T> extends Model
           isLast ? math.min(_rows.length, _cursor + rows) : _cursor + 1;
       top = math.max(top, below - rows);
     }
-    top = top.clamp(0, math.max(0, _rows.length - rows));
+    return top.clamp(0, math.max(0, _rows.length - rows));
+  }
+
+  CommandPaletteModel<T> _scrolled() {
+    final top = _scrollTop(_top);
     return top == _top
         ? this
         : CommandPaletteModel._(this, top: top, outcome: outcome);
@@ -543,7 +547,7 @@ final class CommandPaletteModel<T> extends Model
         if (i < _rows.length)
           _row(i, width, terms)
         else if (i == 0)
-          _paint(styles.noResults, _cut('  $noResults', width))
+          _paint(styles.noResults, _cut('  ${_clean(noResults)}', width))
         else
           '',
       if (layout.description) ...[
@@ -571,8 +575,7 @@ final class CommandPaletteModel<T> extends Model
     }
     // Keep the end of what is before the cursor, and a cell for the cursor.
     final chars = query.characters;
-    final before =
-        truncateLeft(chars.take(_input.cursorColumn).toString(), room - 1);
+    final before = _tail(chars.take(_input.cursorColumn).toString(), room - 1);
     final after = chars.skip(_input.cursorColumn).toString();
     return (
       _paint(styles.prompt, prompt) +
@@ -664,6 +667,22 @@ String _cut(String text, int width) {
   return width <= 0 ? '' : '${truncate(text, width - 1)}…';
 }
 
+/// The trailing part of [text] that fits in [width] columns.
+String _tail(String text, int width) {
+  if (width <= 0) return '';
+  if (getWidth(text) <= width) return text;
+  final chars = text.characters.toList(growable: false);
+  var used = 0;
+  var start = chars.length;
+  while (start > 0) {
+    final w = getWidth(chars[start - 1]);
+    if (used + w > width) break;
+    used += w;
+    start--;
+  }
+  return chars.sublist(start).join();
+}
+
 final _control = RegExp(r'\r\n|[\x00-\x1f\x7f-\x9f]');
 
 /// [text] on one line and without escape sequences.
@@ -731,7 +750,8 @@ final class _Entry {
       : title = _clean(command.title),
         _words = [
           for (final word in [...command.keywords, command.group])
-            if (word.isNotEmpty) FuzzyText(word),
+            if (_clean(word) case final clean when clean.isNotEmpty)
+              FuzzyText(clean),
         ];
 
   final String title;

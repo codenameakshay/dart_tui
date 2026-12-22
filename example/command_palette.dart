@@ -250,7 +250,10 @@ final class GitModel extends Model {
       case KeyPressMsg(key: 'up' || 'k'):
         return (copyWith(cursor: max(0, cursor - 1)), null);
       case KeyPressMsg(key: 'down' || 'j'):
-        return (copyWith(cursor: min(_rows.length - 1, cursor + 1)), null);
+        return (
+          copyWith(cursor: max(0, min(_rows.length - 1, cursor + 1))),
+          null
+        );
       case KeyPressMsg():
         for (final command in commands) {
           final action = command.value;

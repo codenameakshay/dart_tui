@@ -155,6 +155,17 @@ void main() {
       expect(titles(palette.update(PasteMsg('🚀')).$1), ['🚀 Deploy']);
     });
 
+    test('ANSI codes in groups and keywords do not affect search', () {
+      final palette = Palette(commands: const [
+        Command('Commit', group: '\x1b[31mgit\x1b[0m'),
+        Command('Quit', keywords: ['\x1b[32mexit\x1b[0m']),
+      ]);
+      expect(titles(type(palette, 'git')), ['Commit']);
+      expect(titles(type(palette, 'exit')), ['Quit']);
+      expect(titles(type(palette, '31m')), isEmpty);
+      expect(titles(type(palette, '32m')), isEmpty);
+    });
+
     test('a changed query selects the best result again', () {
       var palette = press(Palette(commands: editor), ['down', 'down']);
       palette = type(palette, 'close');
@@ -293,6 +304,25 @@ void main() {
       expect(screen(none).skip(1), ['  c1', '  c2', '  c3']);
       expect(screen(press(none, ['ctrl+end'])).last, '  c8');
     });
+
+    test('initial view scrolls to the first enabled row before resize', () {
+      final manyDisabled = Palette(
+        commands: [
+          for (var i = 0; i < 12; i++) Command('d$i', enabled: false),
+          const Command('enabled'),
+        ],
+        maxRows: 5,
+      );
+      expect(manyDisabled.selected!.title, 'enabled');
+      expect(
+          list(manyDisabled), ['  d8', '  d9', '  d10', '  d11', '› enabled']);
+
+      final oneRow = Palette(
+        commands: const [Command('Commit', group: 'Git')],
+        maxRows: 1,
+      );
+      expect(list(oneRow), ['› Commit']);
+    });
   });
 
   group('rows', () {
@@ -333,12 +363,31 @@ void main() {
                 query);
             expectSize(palette, w.clamp(1, 40), h);
             final cursor = palette.view().cursor!;
-            expect(cursor.x, inInclusiveRange(0, w), reason: '$w x $h');
+            expect(cursor.x, inInclusiveRange(0, w.clamp(1, 40) - 1),
+                reason: '$w x $h');
           }
         }
       }
       expect(stripAnsi(Palette(commands: nasty).view().content),
           contains('red next line'));
+    });
+
+    test('noResults strips ANSI escapes and control characters', () {
+      final palette = sized(
+        Palette(
+          commands: const [],
+          noResults: '\x1b[31mNo\x1b[2J\tmatches\nhere\r\x00\x9b31m!',
+          width: 24,
+        ),
+        12,
+        6,
+      );
+      final content = palette.view().content;
+      expectSize(palette, 12, 6);
+      expect(content, isNot(contains('\x1b[2J')));
+      expect(content, isNot(contains('\x1b[31m')));
+      expect(stripAnsi(content),
+          isNot(matches(RegExp(r'[\x00-\x09\x0b-\x1f\x7f-\x9f]'))));
     });
 
     test('matches are underlined, also without colour', () {
@@ -378,6 +427,34 @@ void main() {
       palette = press(palette, ['home']);
       expect(screen(palette).first, '> abcdefghij');
       expect(palette.view().cursor!.x, 2);
+
+      // Wide characters on even widths (including default 60) must still leave
+      // a column inside 0..width-1 so ModalModel keeps the cursor visible.
+      for (final (w, query) in [
+        (4, '日'),
+        (10, '日本語日本語'),
+        (12, '👩‍👩‍👧' * 8),
+        (60, '日' * 29),
+      ]) {
+        var wide =
+            sized(Palette(commands: const [Command('x')], width: w), w, 6);
+        wide = wide.update(PasteMsg(query)).$1;
+        for (final step in ['end', 'left', 'home', 'right']) {
+          if (step != 'end') wide = press(wide, [step]);
+          expectSize(wide, w, 6);
+          final cursor = wide.view().cursor!;
+          expect(cursor.x, inInclusiveRange(0, w - 1), reason: '$w $step');
+          final modal =
+              ModalModel().update(WindowSizeMsg(w + 10, 12)).$1.open(wide).$1;
+          expect(modal.over(newView(' ' * (w + 10))).cursor, isNotNull,
+              reason: 'modal cursor at $w $step');
+        }
+      }
+      // Mid-query cursor on a wide character keeps that character on screen.
+      var mid = sized(of(['x']), 10, 4).update(PasteMsg('日本語日本語')).$1;
+      mid = press(mid, ['left']);
+      expect(screen(mid).first, '> 語日本語');
+      expect(mid.view().cursor!.x, 8);
     });
 
     test('describes the selected command when there is room', () {
@@ -523,6 +600,8 @@ void main() {
       await t.press('left');
       await t.press('enter');
       await t.waitFor((screen) => screen.contains('Discarded 5 changes'));
+      await t.press('down');
+      expect((t.model! as GitModel).cursor, 0);
       await t.press('ctrl+k');
       await t.type('exit');
       await t.press('enter');
