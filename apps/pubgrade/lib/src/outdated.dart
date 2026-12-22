@@ -162,10 +162,20 @@ Future<Report> readReport(
       .reversed
       .join('\n');
   // After a switch to another Flutter version, the lockfile names SDK packages
-  // that are gone. Not when pub could not reach the server.
-  final isStale = why.contains('Package not available') &&
-      !RegExp('socket|network|connection|timed out', caseSensitive: false)
-          .hasMatch(why);
+  // that are gone. Not when pub could not reach or use the server.
+  final notAvailable = why
+      .split('\n')
+      .where((line) => line.contains('Package not available'))
+      .join('\n');
+  final isStale = notAvailable.isNotEmpty &&
+      !RegExp(
+        r'socket|network|connection|timed out|\btls\b|\bssl\b|certificate|'
+        r'handshake|host lookup|trying to find package|'
+        r'badly formatted response|authentication failed|'
+        r'authorization failed',
+        caseSensitive: false,
+      ).hasMatch(why) &&
+      !RegExp(r'https?://', caseSensitive: false).hasMatch(notAvailable);
   throw AppError(
       ExitCode.unavailable,
       '`pub outdated` failed (exit code ${result.exitCode}).\n$why'.trim() +

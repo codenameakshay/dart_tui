@@ -563,7 +563,7 @@ dev_dependencies:
     });
 
     test('advises pub get when the lockfile is from another SDK', () async {
-      Future<String> err(String pubspec, String output) async {
+      Future<String> err(String pubspec, List<String> lines) async {
         final root = makeProject({'pubspec.yaml': pubspec});
         final result = await runCli(
             ['-C', root],
@@ -572,25 +572,41 @@ dev_dependencies:
                     environment,
                     onLine,
                     cancel}) async =>
-                ToolResult(69, '', [output]));
+                ToolResult(69, '', lines));
         expect(result.code, ExitCode.unavailable);
-        expect(result.err, contains(output));
+        expect(result.err, contains(lines.last));
         return result.err;
       }
 
       const flutter = 'dependencies:\n  flutter:\n    sdk: flutter\n';
       const stale = 'Package not available (the pubspec for sky_engine '
           'from sdk has no version).';
-      expect(await err(flutter, stale),
+      expect(await err(flutter, [stale]),
           contains('Run `flutter pub get` and try again.'));
-      expect(await err('{}', stale),
+      expect(await err('{}', [stale]),
           contains('Run `dart pub get` and try again.'));
+      // A URL in an earlier Flutter notice must not hide a stale lockfile.
+      expect(
+          await err(flutter, ['See https://flutter.dev for details.', stale]),
+          contains('Run `flutter pub get` and try again.'));
       for (final other in [
         'Got socket error trying to find package http at https://pub.dev.',
         'Package not available (Got socket error trying to find package http).',
+        'Package not available (Got TLS error trying to find package http at '
+            'https://pub.dev).',
+        'Package not available (Got badly formatted response trying to find '
+            'package path at http://127.0.0.1:8080).',
+        'Package not available (500 Internal Server Error trying to find '
+            'package http at https://pub.dev).',
+        'Package not available (authentication failed).',
+        'Package not available (authorization failed).',
+        'Package not available (could not find package http at '
+            'https://pub.dev).',
+        'Package not available (Failed host lookup: \'pub.dev\').',
         'Because x depends on a any which does not exist, solving failed.',
       ]) {
-        expect(await err(flutter, other), isNot(contains('try again')));
+        expect(await err(flutter, [other]), isNot(contains('try again')),
+            reason: other);
       }
     });
 
