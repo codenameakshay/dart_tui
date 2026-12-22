@@ -104,6 +104,7 @@ void main() {
       '\x1b]11;rgb:1111/2222/3333\x1b\\': ['esc', 'BackgroundColorMsg'],
       '\x1bP1+r626f6c64=31\x1b\\': ['esc', 'CapabilityMsg'],
       '\x1b[?62c': ['esc'], // a reply that gives no message
+      '\x1bOx': ['esc', 'unknown'], // an SS3 key that no table has
       '\x1bx': ['esc', 'alt+x'],
       '\x1b\x1b[A': ['esc', 'alt+up'],
     };
@@ -173,13 +174,43 @@ void main() {
       }
     });
 
+    test('the key keeps its other fields', () {
+      final msg = TerminalInputDecoder()
+          .feed(utf8.encode('\x1b\x1b[97:65:98;2:2;65u'))
+          .single as KeyPressMsg;
+      final key = msg.keyEvent;
+      expect(key.modifiers, {KeyMod.alt, KeyMod.shift});
+      expect(key.text, 'A');
+      expect(key.codePoint, 97);
+      expect(key.shiftedCode, 65);
+      expect(key.baseCode, 98);
+      expect(key.associatedText, 'A');
+      expect(key.isRepeat, isTrue);
+    });
+
     test('a long unfinished sequence after an ESC resumes scanning', () {
-      final decoder = TerminalInputDecoder();
-      final messages = <Msg>[];
-      for (final byte in utf8.encode('\x1b\x1b[${'1;' * 20000}za')) {
-        messages.addAll(decoder.feed([byte]));
+      // The fastest of three runs, one byte at a time.
+      Duration time(String input, List<String> want) {
+        final bytes = utf8.encode(input);
+        final runs = <Duration>[];
+        for (var run = 0; run < 3; run++) {
+          final decoder = TerminalInputDecoder();
+          final messages = <Msg>[];
+          final clock = Stopwatch()..start();
+          for (final byte in bytes) {
+            messages.addAll(decoder.feed([byte]));
+          }
+          runs.add(clock.elapsed);
+          expect(messages.map(_name), want);
+        }
+        return runs.reduce((a, b) => a < b ? a : b);
       }
-      expect(messages.map(_name), ['esc', 'a']);
+
+      final sequence = '\x1b[${'1;' * 20000}za';
+      final alone = time(sequence, ['a']);
+      final afterEscape = time('\x1b$sequence', ['esc', 'a']);
+      // Scanning from the start for each byte takes over 100 times as long.
+      expect(afterEscape, lessThan(alone * 25));
     });
   });
 
