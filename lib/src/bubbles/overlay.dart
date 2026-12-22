@@ -76,7 +76,10 @@ final class ModalClosedMsg extends Msg {
 ///
 /// **Closing.** The modal closes on Esc (unless `closeOnEsc` is false), when
 /// its content is an [OutcomeModel] with an outcome (a [DialogModel], a
-/// `Form`), or on [close]. The first two send a [ModalClosedMsg].
+/// `Form`), or on [close]. The first two send a [ModalClosedMsg]. When the
+/// content returns a command with its outcome, the command runs after that
+/// message is sent, so the app gets the [ModalClosedMsg] before any message of
+/// the command, also when the command is [quit].
 ///
 /// **Messages.** Keys, pastes and mouse events go only to the content; all
 /// others reach both it and the app. The content works in its own
@@ -104,11 +107,12 @@ final class ModalModel extends Model {
         _size = null,
         _closedBy = null;
 
-  ModalModel._(ModalModel from, this._content, this._size, this._closedBy)
+  ModalModel._(ModalModel from, this._content, this._size, this._closedBy,
+      [ModalStyles? styles])
       : dim = from.dim,
         fillScreen = from.fillScreen,
         passKeys = from.passKeys,
-        styles = from.styles;
+        styles = styles ?? from.styles;
 
   /// Whether the view behind takes [ModalStyles.backdrop]. Default true.
   final bool dim;
@@ -247,7 +251,7 @@ final class ModalModel extends Model {
   (ModalModel, Cmd?) _finish(Msg by, Object? id, Object? value, Cmd? cmd) => (
         ModalModel._(this, null, _size,
             by is KeyPressMsg || by is MouseClickMsg ? by : null),
-        batch([cmd, () => ModalClosedMsg(id: id, value: value)]),
+        sequence([() => ModalClosedMsg(id: id, value: value), cmd]),
       );
 
   (ModalModel, Cmd?) _forward(Msg msg) {
@@ -384,6 +388,25 @@ final class ModalModel extends Model {
           ? view.mouseMode
           : behind.mouseMode,
     );
+  }
+
+  /// This modal with other [styles], for example after a change of theme.
+  ///
+  /// It keeps the size of the terminal, and an open modal stays open. If the
+  /// new box leaves a different size inside, the content gets a
+  /// [WindowSizeMsg] for it; a command that it returns for that is not run.
+  /// The content keeps its own styles until you open it again.
+  ModalModel withStyles(ModalStyles styles) {
+    final next = ModalModel._(this, _content, _size, _closedBy, styles);
+    final (content, size) = (_content, _size);
+    if (content == null || size == null) return next;
+    final before = _innerSize(size.$1, size.$2);
+    final after = next._innerSize(size.$1, size.$2);
+    final oldW = content.width?.clamp(1, before.width) ?? before.width;
+    final newW = content.width?.clamp(1, after.width) ?? after.width;
+    if (newW == oldW && after.height == before.height) return next;
+    final (child, _) = content.child.update(WindowSizeMsg(newW, after.height));
+    return ModalModel._(next, content.withChild(child), size, _closedBy);
   }
 
   /// The box on its own. Draw it over the app with [over].
@@ -851,7 +874,8 @@ final class ToastModel extends Model {
     }
   }
 
-  ToastModel._(ToastModel from, List<Toast> toasts, this._size)
+  ToastModel._(ToastModel from, List<Toast> toasts, this._size,
+      [ToastStyles? styles])
       : toasts = List.unmodifiable(toasts),
         maxVisible = from.maxVisible,
         duration = from.duration,
@@ -859,7 +883,7 @@ final class ToastModel extends Model {
         align = from.align,
         alignVertical = from.alignVertical,
         fillScreen = from.fillScreen,
-        styles = from.styles;
+        styles = styles ?? from.styles;
 
   /// The toasts on show, oldest first.
   final List<Toast> toasts;
@@ -907,6 +931,11 @@ final class ToastModel extends Model {
     return (ToastModel._(this, all.sublist(extra), _size), expire);
   }
 
+  /// These toasts with other [styles], for example after a change of theme.
+  /// The ones on show stay, and go away at the same time as before.
+  ToastModel withStyles(ToastStyles styles) =>
+      ToastModel._(this, toasts, _size, styles);
+
   /// Removes every toast.
   ToastModel clear() => ToastModel._(this, const [], _size);
 
@@ -946,7 +975,7 @@ final class ToastModel extends Model {
       final fitting = math.max(0, toasts.length - maxHeight);
       blocks = [
         for (final toast in toasts.skip(fitting))
-          Style(foregroundRgb: styles._of(toast.level).borderForeground)
+          _borderColor(styles._of(toast.level))
               .withInline(true)
               .withTabWidth(0)
               .render(_fit('${toast.level.label}: ${toast.text}', width)),
@@ -1032,6 +1061,14 @@ final class ToastModel extends Model {
     ].join('\n'));
   }
 }
+
+/// The border colour of [style], as a text colour.
+Style _borderColor(Style style) => Style(
+      foregroundRgb: style.borderForeground,
+      foregroundComplete: style.borderForegroundComplete,
+      adaptiveForeground: style.adaptiveBorderForeground,
+      profile: style.profile,
+    );
 
 // ── Shared layout ────────────────────────────────────────────────────────────
 

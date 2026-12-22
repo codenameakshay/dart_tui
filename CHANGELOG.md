@@ -1,5 +1,99 @@
 # Changelog
 
+## 3.5.0 - 2026-12-23
+
+Parts for full-screen apps: modals, dialogs and toasts over your app, a command
+palette, split panes, a scrollbar, a status bar and clickable zones. Colours
+look different in terminals with 16 or 256 colours, and styled text in boxes
+with a coloured border keeps its style: read **Changed** before you upgrade.
+
+### Features
+
+- **`ModalModel`** shows any model in a box over the app and keeps the keyboard
+  and mouse to it. Ticks, resizes and command results still reach the app. Esc
+  closes it. A model with an outcome, such as a dialog or a `Form`, closes it
+  with its value, which arrives as `ModalClosedMsg({id, value})`. That message
+  comes before any message of a command that the content returns with its
+  outcome. If the app quits on it, such a command is cut off: to finish a save,
+  quit after the message of the save. See `example/overlays.dart`.
+- **`DialogModel`** is a question with buttons, for a modal or on its own with
+  `run()`, which also works in plain mode. `DialogModel.confirm` is the yes/no
+  form.
+- **`ToastModel`** stacks info, success, warning and error messages that go away
+  on their own.
+- **`CommandPaletteModel`** is a searchable list of commands for a modal, with
+  ranked fuzzy search, groups, suggested commands on top, key hints and disabled
+  commands. `PaletteCommand.forBinding` takes the key hint from the app's
+  `KeyMap`. See `example/command_palette.dart`.
+- **`SplitPaneModel`** puts two panes in a `Layout` with a divider that moves
+  with the keys or the mouse. Splits can be nested. See
+  `example/app_chrome.dart`, which also uses the next three.
+- **`ScrollbarModel`** is a scrollbar for a viewport or any list, vertical or
+  horizontal, that you can drag.
+- **`StatusBarModel`** is one row with a left, centre and right part and key
+  hints, as wide as asked (empty at 0 or less).
+- **`markZone` and `MouseZones`** make parts of a frame clickable, by id: a button
+  in a line of text, or a row in a scrolled list.
+- **`ViewportModel.wordWrap`** breaks long lines at ASCII spaces when `softWrap`
+  is on, and cuts only words that are longer than the row. It is off by default.
+- `ViewportModel.totalColumns`, `visibleColumns` and `scrollToColumn`.
+- `Style.borderForegroundComplete` and `Style.adaptiveBorderForeground`: border
+  colours per colour profile, and for light or dark backgrounds.
+
+### Changed
+
+No public signature changed, but these change what you see:
+
+- **In terminals with 16 colours, colours look different.** Each one now becomes
+  the nearest of all 16. Before, bright colours became dark ones, and mid-greys
+  became black, which hid borders on a black background. Pure red is now bright
+  red (91) and was red (31). The match is by RGB distance, so some strong
+  colours become grey. To choose the exact colour, set `CompleteColor(ansi: ...)`.
+- **In terminals with 256 colours, colours are no longer matched to the first 16,**
+  because terminal colour schemes change those. Pure red is now 196 and was 9.
+  An index that you set yourself is kept. True colour output is the same as
+  before.
+- **Styled text in a box with a coloured border keeps its style.** With
+  `borderForeground`, `borderBackground` or `marginBackground`, the text inside
+  was drawn plain, although you had set colours, bold or a background. If you
+  got used to the plain text, remove those settings from the style.
+- `Canvas.render` writes each style once per run of cells, not once per cell. The
+  picture is the same, but the bytes differ.
+
+### Fixed
+
+- `Canvas` keeps hyperlinks, wide characters, combining marks and underline
+  styles intact where layers overlap, and each row is exactly as wide as the
+  canvas. A style that is open at a line break goes on in the next row. Tabs are
+  kept, with stops every 8 columns.
+- `Style.render`: the right border keeps the style of the box when the text
+  inside ends with a reset, or is cut or wrapped inside a style. With a
+  background, this was a gap in the box.
+- `Style.render`: word wrap no longer drops a character when the text after a
+  break is still too wide.
+- `Style.render`: with `underlineSpaces: false` or `strikethroughSpaces: false`,
+  spaces keep their background, inner colours go on after a space, and a
+  hyperlink stays one link.
+- `Style.render`: a border around a style with `height: 0` keeps its width.
+- `Style.render` and `truncateLeft` no longer write huge output for long text that
+  sets colours and never fully resets them.
+- `stripAnsi`, `getWidth` and everything that reads escape sequences no longer
+  slow down sharply on text with many OSC or DCS strings that never end.
+- `ViewportModel`: rows with many styles on at once keep them in tmux.
+- `TextAreaModel`: on wrapped lines with wide characters, Up always moves up one
+  row and Down no longer skips one.
+- `stripAnsi`, `getWidth` and the cell renderer no longer take parts of escape
+  sequences such as `ESC ( B`, or of broken ones, for text.
+
+### Known limits
+
+- The default colours of `ModalModel`, `DialogModel`, `ToastModel`,
+  `CommandPaletteModel`, `ScrollbarModel` and `SplitPaneModel` are made for dark
+  terminals: on white, titles, unfocused buttons, borders, dragged handles
+  and the text of the palette are pale (1.3:1 to 2.3:1). Pass `CommandPaletteStyles.light` (and
+  `StatusBarStyles.light` for a light status bar), or your own styles for the
+  others.
+
 ## 3.4.0 - 2026-12-22
 
 Watch a running app with `dart_tui devtools`, split the screen into rows and

@@ -1,0 +1,82 @@
+# Release
+notes
+
+Some bold,
+italic,
+~~old~~
+and
+`code`,
+with a
+link
+(https://d
+art.dev)
+and an
+architectu
+re
+diagram.
+
+## Setext
+heading
+
+• first
+  item,
+  long
+  enough
+  that it
+  has to
+  wrap at
+  sixty
+  cells
+  wide
+• second
+  ◦ nested
+    1.
+    deep
+    2.
+    deeper
+      void
+       mai
+      n() 
+      {
+       pri
+      nt('
+      hi')
+      ;
+      }
+[ ] open
+    task
+[x] finish
+    ed
+    task
+
+ 9. nine
+10. ten
+
+│ A quote
+│ with
+│ bold
+│ text
+│ over two
+│ lines.
+│
+│ │ Nested
+│ │ .
+
+Name:
+Apple
+Qty: 3
+State: ok
+
+Name: 寿司
+Qty: 1200
+State:
+none
+
+──────────
+
+  indented
+   code
+
+Last
+line ©
+2026

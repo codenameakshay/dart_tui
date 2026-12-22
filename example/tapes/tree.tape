@@ -1,8 +1,8 @@
 Output example/tapes/output/tree.gif
 
 Set FontSize 14
-Set Width 800
-Set Height 500
+Set Width 960
+Set Height 580
 Set Theme "Dracula"
 Set PlaybackSpeed 1.0
 

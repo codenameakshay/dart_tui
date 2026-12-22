@@ -1,16 +1,24 @@
-import 'dart:io' show File;
+import 'dart:io' show Directory, File;
+import 'dart:math' as math;
 
 import 'package:characters/characters.dart';
 import 'package:path/path.dart' as p;
 
 import '../bubbles/file_picker.dart';
+import '../bubbles/style.dart';
 import '../bubbles/text_area.dart';
 import '../bubbles/text_input.dart';
 import '../cmd.dart';
+import '../grapheme_width.dart';
 import '../msg.dart';
 import '../program.dart';
+import '../view.dart';
+import 'async_check.dart';
+import 'date_time.dart';
 import 'form_styles.dart';
 import 'values.dart';
+
+part 'date_time_field.dart';
 
 /// A single field in a [Form]. Immutable — editing returns a new field.
 sealed class FormField {
@@ -42,6 +50,9 @@ sealed class FormField {
   /// Validate the current value; returns an error message or null.
   String? validate();
 
+  /// The check that runs once [validate] passes, or null.
+  AsyncCheck<Object?>? get asyncCheck => null;
+
   /// Deliver a key to the field's editor, returning the updated field.
   FormField updateEditor(Msg msg);
 
@@ -64,6 +75,7 @@ abstract final class Field {
     String initial = '',
     String placeholder = '',
     String? Function(String value)? validate,
+    AsyncCheck<String>? validateAsync,
     bool Function(FormValues)? hidden,
   }) =>
       _InputField(
@@ -76,6 +88,7 @@ abstract final class Field {
         titleSpec: _Title(title, titleFor),
         description: description,
         validator: validate,
+        asyncCheck: validateAsync,
         hiddenFn: hidden,
       );
 
@@ -86,6 +99,7 @@ abstract final class Field {
     String? description,
     String initial = '',
     String? Function(String value)? validate,
+    AsyncCheck<String>? validateAsync,
     bool Function(FormValues)? hidden,
   }) =>
       _InputField(
@@ -98,6 +112,7 @@ abstract final class Field {
         titleSpec: _Title(title, titleFor),
         description: description,
         validator: validate,
+        asyncCheck: validateAsync,
         hiddenFn: hidden,
       );
 
@@ -109,6 +124,7 @@ abstract final class Field {
     String initial = '',
     int maxHeight = 6,
     String? Function(String value)? validate,
+    AsyncCheck<String>? validateAsync,
     bool Function(FormValues)? hidden,
   }) {
     final initialLines = initial.split('\n');
@@ -124,10 +140,18 @@ abstract final class Field {
       titleSpec: _Title(title, titleFor),
       description: description,
       validator: validate,
+      asyncCheck: validateAsync,
       hiddenFn: hidden,
     );
   }
 
+  /// A file picker. The value is the path of the chosen file, or null.
+  ///
+  /// Enter opens the directory under the cursor, or chooses the file there and
+  /// goes to the next field. Right does the same but stays in the field. Tab
+  /// leaves the field without a (new) choice.
+  ///
+  /// [validate] gets that path; [validateAsync] runs only when there is one.
   static FormField file({
     required String key,
     String? title,
@@ -135,6 +159,8 @@ abstract final class Field {
     String? description,
     String? initialDir,
     Set<String> extensions = const {},
+    String? Function(String? path)? validate,
+    AsyncCheck<String>? validateAsync,
     bool Function(FormValues)? hidden,
   }) =>
       _FileField(
@@ -145,6 +171,8 @@ abstract final class Field {
         ),
         titleSpec: _Title(title, titleFor),
         description: description,
+        validator: validate,
+        asyncCheck: validateAsync,
         hiddenFn: hidden,
       );
 
@@ -168,6 +196,7 @@ abstract final class Field {
     required List<String> options,
     String? initial,
     String? Function(String value)? validate,
+    AsyncCheck<String>? validateAsync,
     bool Function(FormValues)? hidden,
   }) {
     final i = options.indexOf(initial ?? '');
@@ -181,6 +210,7 @@ abstract final class Field {
       titleSpec: _Title(title, titleFor),
       description: description,
       validator: validate,
+      asyncCheck: validateAsync,
       hiddenFn: hidden,
     );
   }
@@ -194,6 +224,7 @@ abstract final class Field {
     List<Option<T>> Function(FormValues)? optionsFor,
     T? initial,
     String? Function(T value)? validate,
+    AsyncCheck<T>? validateAsync,
     bool Function(FormValues)? hidden,
   }) {
     if ((options == null) == (optionsFor == null)) {
@@ -214,6 +245,7 @@ abstract final class Field {
       titleSpec: _Title(title, titleFor),
       description: description,
       validator: validate,
+      asyncCheck: validateAsync,
       hiddenFn: hidden,
     );
   }
@@ -278,6 +310,8 @@ abstract final class Field {
     );
   }
 
+  /// A yes or no question. The value is a bool, [initial] (default false) at
+  /// the start.
   static FormField confirm({
     required String key,
     String? title,
@@ -286,6 +320,7 @@ abstract final class Field {
     bool initial = false,
     String affirmative = 'Yes',
     String negative = 'No',
+    String? Function(bool value)? validate,
     bool Function(FormValues)? hidden,
   }) =>
       _ConfirmField(
@@ -295,6 +330,94 @@ abstract final class Field {
         negative: negative,
         titleSpec: _Title(title, titleFor),
         description: description,
+        validator: validate,
+        hiddenFn: hidden,
+      );
+
+  /// A date. The value is a [CalendarDate], or null while there is none.
+  ///
+  /// Type the digits, with or without the separators, or use the arrow keys:
+  /// left and right pick the year, month or day, up and down change it, and
+  /// start at today in an empty field. Backspace, delete and ctrl+u clear.
+  /// A pasted date replaces the value.
+  ///
+  /// The field needs a date from [min] to [max] (default: no limits) unless it
+  /// is [optional] (default false) and empty. [validate] and [validateAsync]
+  /// run only when there is such a date. [locale] (default ISO 8601,
+  /// `2026-03-14`) sets the order, the separator and the names.
+  ///
+  /// In plain mode the question shows the format, and an ISO date is accepted
+  /// in every [locale].
+  ///
+  /// Throws [ArgumentError] when [min] is after [max], or when [locale] does
+  /// not have 7 weekdays and 12 months.
+  static FormField date({
+    required String key,
+    String? title,
+    String Function(FormValues)? titleFor,
+    String? description,
+    CalendarDate? initial,
+    CalendarDate? min,
+    CalendarDate? max,
+    bool optional = false,
+    DateLocale locale = const DateLocale(),
+    String? Function(CalendarDate value)? validate,
+    AsyncCheck<CalendarDate>? validateAsync,
+    bool Function(FormValues)? hidden,
+  }) {
+    if (locale.weekdays.length != 7 || locale.months.length != 12) {
+      throw ArgumentError.value(
+          locale, 'locale', 'needs 7 weekdays and 12 months');
+    }
+    return _PartsField<CalendarDate>.create(
+      key: key,
+      kind: _DateKind(locale),
+      initial: initial,
+      min: min,
+      max: max,
+      optional: optional,
+      titleSpec: _Title(title, titleFor),
+      description: description,
+      validator: validate,
+      asyncCheck: validateAsync,
+      hiddenFn: hidden,
+    );
+  }
+
+  /// A time of day on a 24-hour clock. The value is a [ClockTime], or null
+  /// while there is none.
+  ///
+  /// The keys, [min], [max], [optional], [validate] and [validateAsync] work
+  /// as in [date]. Up and down on the minutes go on into the next hour, and
+  /// stop at 00:00 and 23:59.
+  ///
+  /// In plain mode the question shows the format (`HH:MM`).
+  ///
+  /// Throws [ArgumentError] when [min] is after [max].
+  static FormField time({
+    required String key,
+    String? title,
+    String Function(FormValues)? titleFor,
+    String? description,
+    ClockTime? initial,
+    ClockTime? min,
+    ClockTime? max,
+    bool optional = false,
+    String? Function(ClockTime value)? validate,
+    AsyncCheck<ClockTime>? validateAsync,
+    bool Function(FormValues)? hidden,
+  }) =>
+      _PartsField<ClockTime>.create(
+        key: key,
+        kind: const _TimeKind(),
+        initial: initial,
+        min: min,
+        max: max,
+        optional: optional,
+        titleSpec: _Title(title, titleFor),
+        description: description,
+        validator: validate,
+        asyncCheck: validateAsync,
         hiddenFn: hidden,
       );
 }
@@ -328,28 +451,65 @@ Future<FormField?> askPlainField(
   PlainSession io,
   FormValues values,
 ) async {
-  final title = field.titleText(values);
-  final description = field.descriptionText(values);
-  final heading = [title, if (description != null) description];
-  void describe() {
-    if (description != null && description.isNotEmpty) io.writeln(description);
-  }
-
-  String inline(String shown, [String placeholder = '']) {
-    final hint = shown.isNotEmpty
-        ? ' [$shown]'
-        : placeholder.isNotEmpty
-            ? ' ($placeholder)'
-            : '';
-    return '${title.isEmpty ? '>' : title}$hint: ';
-  }
-
-  FormField? checked(FormField next) {
-    final error = next.validate();
-    if (error == null) return next;
+  var asked = field;
+  for (var isFirst = true;; isFirst = false) {
+    final answer = await _askOnce(asked, io, values, describe: isFirst);
+    if (answer == null) return null;
+    var error = answer.validate();
+    asked = field;
+    if (error == null) {
+      final result = await checkPlainField(answer, io, values);
+      error = result.error;
+      if (error == null) return answer.withError(null);
+      // The value may be good, so an empty line tries it again.
+      if (!result.ran) asked = answer;
+    }
     io.writeln('✗ $error');
-    return null;
   }
+}
+
+/// Runs the [FormField.asyncCheck] of [field], if it has one and a value, and
+/// says so. Internal: the barrel hides it.
+Future<({String? error, bool ran})> checkPlainField(
+  FormField field,
+  PlainSession io,
+  FormValues values,
+) async {
+  final check = field.asyncCheck;
+  final value = field.value;
+  if (check == null || value == null) return (error: null, ran: true);
+  final title = field.titleText(values).replaceFirst(RegExp(r'[\s:?]+$'), '');
+  io.writeln(title.isEmpty ? 'Checking…' : 'Checking $title…');
+  return check.run(value);
+}
+
+/// Whether plain mode can ask [field]: a list without options has no question.
+/// Internal: the barrel hides it.
+bool canAskPlain(FormField field) => switch (field) {
+      _SelectField(:final options) => options.isNotEmpty,
+      _MultiSelectField(:final options) => options.isNotEmpty,
+      _ => true,
+    };
+
+/// Asks [field] until the answer can be read. Does not run its validators.
+Future<FormField?> _askOnce(
+  FormField field,
+  PlainSession io,
+  FormValues values, {
+  required bool describe,
+}) async {
+  final title = field.titleText(values);
+  final description = field.descriptionText(values) ?? '';
+  final heading = [title, description];
+  // The questions with a number to enter repeat their heading with the list.
+  final isList = field is _SelectField || field is _MultiSelectField;
+  if (describe && !isList && field.acceptsInput && description.isNotEmpty) {
+    io.writeln(description);
+  }
+
+  String inline(String shown, [String hint = '']) =>
+      '${title.isEmpty ? '>' : title}'
+      '${hint.isEmpty ? '' : ' ($hint)'}${shown.isEmpty ? '' : ' [$shown]'}: ';
 
   switch (field) {
     case _NoteField():
@@ -358,46 +518,51 @@ Future<FormField?> askPlainField(
       }
       return field;
     case _InputField(:final input):
-      describe();
       final secret = input.echoMode == EchoMode.password;
-      while (true) {
-        final answer = await io.askText(
-          inline(secret ? '' : input.value, input.placeholder),
-          initial: input.value,
-          secret: secret,
-        );
-        if (answer == null) return null;
-        final next = checked(field._copy(
-          input: input.copyWith(
-              value: answer, cursorPos: answer.characters.length),
-        ));
-        if (next != null) return next;
-      }
+      final shown = secret ? '' : input.value;
+      final answer = await io.askText(
+        inline(shown, shown.isEmpty ? input.placeholder : ''),
+        initial: input.value,
+        secret: secret,
+      );
+      return answer == null
+          ? null
+          : field._copy(
+              input: input.copyWith(
+                  value: answer, cursorPos: answer.characters.length),
+            );
     case _TextField(:final area):
-      describe();
+      final answer = await io.askText(
+        inline(area.value.contains('\n') ? '' : area.value),
+        initial: area.value,
+      );
+      if (answer == null) return null;
+      final lines = answer.split('\n');
+      return field._copy(
+        area: area.copyWith(
+          value: answer,
+          cursorRow: lines.length - 1,
+          cursorCol: lines.last.characters.length,
+        ),
+      );
+    case _PartsField():
       while (true) {
-        final answer = await io.askText(
-          inline(area.value.contains('\n') ? '' : area.value),
-          initial: area.value,
-        );
-        if (answer == null) return null;
-        final lines = answer.split('\n');
-        final next = checked(field._copy(
-          area: area.copyWith(
-            value: answer,
-            cursorRow: lines.length - 1,
-            cursorCol: lines.last.characters.length,
-          ),
+        final answer = await io.askText(inline(
+          field.shownValue,
+          field.optional ? '${field.kind.format}, optional' : field.kind.format,
         ));
+        if (answer == null) return null;
+        final next = field.answered(answer);
         if (next != null) return next;
+        io.writeln('✗ ${field.kind.help}');
       }
     case _FileField(:final picker):
-      describe();
       final allowed = picker.allowedExtensions;
       while (true) {
+        final selected = picker.selected ?? '';
         final answer = await io.askText(
-          inline(picker.selected ?? '', 'file path'),
-          initial: picker.selected ?? '',
+          inline(selected, selected.isEmpty ? 'file path' : ''),
+          initial: selected,
         );
         if (answer == null) return null;
         if (answer.isEmpty) return field;
@@ -412,16 +577,12 @@ Future<FormField?> askPlainField(
       }
     case _SelectField():
       if (field.options.isEmpty) return field;
-      while (true) {
-        final i = await io.askChoice(
-          heading,
-          [for (final o in field.options) o.label],
-          defaultIndex: field.index,
-        );
-        if (i == null) return null;
-        final next = checked(field._pick(i));
-        if (next != null) return next;
-      }
+      final i = await io.askChoice(
+        heading,
+        [for (final o in field.options) o.label],
+        defaultIndex: field.index,
+      );
+      return i == null ? null : field._pick(i);
     case _MultiSelectField():
       if (field.options.isEmpty) return field;
       final picks = await io.askMany(
@@ -435,7 +596,6 @@ Future<FormField?> askPlainField(
       );
       return picks == null ? null : field._pickAll(picks);
     case _ConfirmField():
-      describe();
       final answer = await io.askConfirm(
         title,
         field.state,
@@ -462,7 +622,194 @@ mixin _FieldCommon on FormField {
   String? descriptionText(FormValues values) => description;
   @override
   FormField recompute(FormValues values) => this; // overridden by select/multi
+
+  /// What goes under the title, for [room] cells (0: as wide as it needs).
+  _Body _body(bool active, FormStyles styles, int room);
+
+  @override
+  String render(bool active, FormStyles styles, FormValues values) =>
+      drawField(this, active, styles, values).lines.join('\n');
 }
+
+/// The part of a field between its title and its description.
+final class _Body {
+  const _Body(this.lines, {this.cursor, this.focusRow = 0});
+  final List<String> lines;
+
+  /// Where typed text goes, for a field that takes text.
+  final Cursor? cursor;
+
+  /// The row with the chosen option. [cursor] goes first.
+  final int focusRow;
+}
+
+/// A drawn field: its [lines], each up to the width it was drawn for.
+/// Internal: the barrel hides it.
+final class FieldDrawing {
+  const FieldDrawing(
+      this.lines, this.cursor, this.focusRow, this.errorRow, this.keyHint);
+  final List<String> lines;
+  final Cursor? cursor;
+
+  /// The row that must stay visible while the user edits the field.
+  final int focusRow;
+
+  /// The first row of the error, or null.
+  final int? errorRow;
+
+  /// Keys that only this kind of field has, for the help line, or null.
+  final String? keyHint;
+}
+
+/// Whether [s] can turn one line into more.
+bool _addsRows(Style s) =>
+    s.border.enabled ||
+    s.wordWrap ||
+    (s.height ?? 1) > 1 ||
+    s.padding.top > 0 ||
+    s.padding.bottom > 0 ||
+    s.margin.top > 0 ||
+    s.margin.bottom > 0;
+
+/// [s] for a text inside a row, which has to stay on that row. A width and
+/// horizontal padding stay.
+Style _inline(Style s) => _addsRows(s) ? s.copyWith(inline: true) : s;
+
+/// The cells [s] puts before a text inside a row.
+int _leftOf(Style s) => s.inline || _addsRows(s)
+    ? 0
+    : math.max<int>(0, s.padding.left) + math.max<int>(0, s.margin.left);
+
+int _frameWidth(Style s) =>
+    (s.border.enabled
+        ? (s.border.showLeft ? 1 : 0) + (s.border.showRight ? 1 : 0)
+        : 0) +
+    math.max<int>(0, s.padding.left) +
+    math.max<int>(0, s.padding.right) +
+    math.max<int>(0, s.margin.left) +
+    math.max<int>(0, s.margin.right);
+
+/// Draws [field] with its title, description and error in [width] cells (0:
+/// as wide as it needs). Internal: the barrel hides it.
+FieldDrawing drawField(
+  FormField field,
+  bool active,
+  FormStyles styles,
+  FormValues values, {
+  int width = 0,
+  bool checking = false,
+}) {
+  List<String> block(String text, Style style, String indent) {
+    final room = math.max(1, width - indent.length - _frameWidth(style));
+    final wrapped =
+        width > 0 ? Style(wordWrap: true, maxWidth: room).render(text) : text;
+    if (_addsRows(style)) {
+      return [
+        for (final styled in style.render(wrapped).split('\n'))
+          '$indent$styled',
+      ];
+    }
+    return [
+      for (final line in wrapped.split('\n'))
+        for (final styled in style.render(line).split('\n')) '$indent$styled',
+    ];
+  }
+
+  final isNote = !field.acceptsInput;
+  final title = block(
+    field.titleText(values),
+    active || isNote ? styles.activeTitle : styles.title,
+    '  ',
+  );
+  if (active) {
+    title.first =
+        '${_inline(styles.cursor).render('›')} ${title.first.substring(2)}';
+  }
+  if (checking) {
+    final note = _inline(styles.description).render('checking…');
+    final fits = width <= 0 || getWidth('${title.last}  $note') <= width;
+    fits ? title.last += '  $note' : title.add('    $note');
+  }
+  final body = (field as _FieldCommon)
+      ._body(active, styles, width > 0 ? math.max(1, width - 4) : 0);
+  final description = field.descriptionText(values);
+  final lines = [
+    ...title,
+    for (final line in body.lines) '    $line',
+    if (description != null) ...block(description, styles.description, '    '),
+  ];
+  final error = field.error;
+  final errorLines = error == null
+      ? const <String>[]
+      : block('✗ $error', styles.error, '    ');
+  final errorRow = error == null
+      ? null
+      : lines.length +
+          math.max<int>(0, errorLines.indexWhere((l) => l.contains('✗')));
+  lines.addAll(errorLines);
+
+  final cursor = active ? body.cursor : null;
+  return FieldDrawing(
+    width > 0 ? [for (final line in lines) truncate(line, width)] : lines,
+    cursor == null
+        ? null
+        : Cursor(
+            x: width > 0 ? math.min(cursor.x + 4, width - 1) : cursor.x + 4,
+            y: cursor.y + title.length,
+            shape: cursor.shape,
+          ),
+    math.min(
+      lines.length - 1,
+      body.lines.isEmpty
+          ? title.length - 1
+          : title.length + (cursor?.y ?? body.focusRow),
+    ),
+    errorRow,
+    field is _PartsField ? '←→↑↓ change' : null,
+  );
+}
+
+/// What enter does in a field. Internal: the barrel hides it.
+enum EnterKey {
+  /// Goes to the next field, or submits.
+  submit('enter submit'),
+  newLine('enter new line'),
+  open('enter open'),
+
+  /// Takes the choice, then does what [submit] does.
+  choose('enter choose');
+
+  const EnterKey(this.help);
+  final String help;
+}
+
+/// What enter does in [field] now. Internal: the barrel hides it.
+EnterKey enterKeyOf(FormField field) => switch (field) {
+      _FileField(:final picker) => picker.loading ||
+              picker.entries.isEmpty ||
+              picker.entries[picker.cursor.clamp(0, picker.entries.length - 1)]
+                  is Directory
+          ? EnterKey.open
+          : EnterKey.choose,
+      _ => field.isMultiline ? EnterKey.newLine : EnterKey.submit,
+    };
+
+/// Gives [msg] to [field], drawn in [width] cells (0: unknown), and returns
+/// the field and the command it needs. Internal: the barrel hides it.
+(FormField, Cmd?) editField(FormField field, Msg msg, int width) =>
+    switch (field) {
+      _FileField() => field._edit(msg),
+      // Up and down move by the rows on screen.
+      _TextField() when width > 0 && msg is KeyMsg => (
+          field
+              ._copy(
+                  area: field._sized(math.max(1, width - 4)),
+                  error: field.error)
+              .updateEditor(msg),
+          null
+        ),
+      _ => (field.updateEditor(msg), null),
+    };
 
 // ── input / password ──────────────────────────────────────────────────────
 final class _InputField extends FormField with _FieldCommon {
@@ -472,6 +819,7 @@ final class _InputField extends FormField with _FieldCommon {
     required this.titleSpec,
     required this.description,
     required this.validator,
+    required this.asyncCheck,
     required this.hiddenFn,
     this.error,
   });
@@ -484,6 +832,8 @@ final class _InputField extends FormField with _FieldCommon {
   @override
   final String? description;
   final String? Function(String)? validator;
+  @override
+  final AsyncCheck<String>? asyncCheck;
   @override
   final bool Function(FormValues)? hiddenFn;
   @override
@@ -502,29 +852,52 @@ final class _InputField extends FormField with _FieldCommon {
         titleSpec: titleSpec,
         description: description,
         validator: validator,
+        asyncCheck: asyncCheck,
         hiddenFn: hiddenFn,
         error: error,
       );
 
   @override
-  FormField updateEditor(Msg msg) =>
-      _copy(input: input.update(msg).$1 as TextInputModel);
+  FormField updateEditor(Msg msg) {
+    final next = input.update(msg).$1 as TextInputModel;
+    return _copy(input: next, error: next.value == input.value ? error : null);
+  }
+
   @override
   FormField withError(String? error) => _copy(error: error);
 
   @override
-  String render(bool active, FormStyles styles, FormValues values) {
-    final titleStyle = active ? styles.activeTitle : styles.title;
-    final marker = active ? '${styles.cursor.render('›')} ' : '  ';
-    final b = StringBuffer('$marker${titleStyle.render(titleText(values))}\n');
-    // TextInputModel only shows its placeholder when unfocused, but the form
-    // keeps it focused; render it unfocused while empty so the placeholder shows.
-    final shown = input.value.isEmpty ? input.copyWith(focused: false) : input;
-    b.write('    ${shown.view().content}');
-    final d = descriptionText(values);
-    if (d != null) b.write('\n    ${styles.description.render(d)}');
-    if (error != null) b.write('\n    ${styles.error.render('✗ $error')}');
-    return b.toString();
+  _Body _body(bool active, FormStyles styles, int room) {
+    final look = styles.input ?? InputStyles.defaults;
+    if (input.value.isEmpty) {
+      return _Body(
+        [_inline(look.placeholder).render(input.placeholder)],
+        cursor:
+            Cursor(x: _leftOf(look.placeholder), y: 0, shape: CursorShape.bar),
+      );
+    }
+    final chars = input.echoMode == EchoMode.password
+        ? List.filled(input.value.characters.length, '•')
+        : input.value.characters.toList();
+    final at = active ? input.cursorColumn : 0;
+    // As much as fits before the cursor, which needs a cell of its own.
+    var start = at;
+    var cells = 0;
+    while (start > 0) {
+      final next = cells + graphemeWidth(chars[start - 1]);
+      if (room > 0 && next >= room) break;
+      cells = next;
+      start--;
+    }
+    var text = chars.sublist(start).join();
+    if (room > 0 && getWidth(text) > room) {
+      text = active ? truncate(text, room) : '${truncate(text, room - 1)}…';
+    }
+    return _Body(
+      [_inline(look.text).render(text)],
+      cursor:
+          Cursor(x: _leftOf(look.text) + cells, y: 0, shape: CursorShape.bar),
+    );
   }
 }
 
@@ -536,6 +909,7 @@ final class _TextField extends FormField with _FieldCommon {
     required this.titleSpec,
     required this.description,
     required this.validator,
+    required this.asyncCheck,
     required this.hiddenFn,
     this.error,
   });
@@ -548,6 +922,8 @@ final class _TextField extends FormField with _FieldCommon {
   @override
   final String? description;
   final String? Function(String)? validator;
+  @override
+  final AsyncCheck<String>? asyncCheck;
   @override
   final bool Function(FormValues)? hiddenFn;
   @override
@@ -568,26 +944,52 @@ final class _TextField extends FormField with _FieldCommon {
         titleSpec: titleSpec,
         description: description,
         validator: validator,
+        asyncCheck: asyncCheck,
         hiddenFn: hiddenFn,
         error: error,
       );
 
   @override
-  FormField updateEditor(Msg msg) =>
-      _copy(area: area.update(msg).$1 as TextAreaModel);
+  FormField updateEditor(Msg msg) {
+    final next = area.update(msg).$1 as TextAreaModel;
+    return _copy(area: next, error: next.value == area.value ? error : null);
+  }
+
   @override
   FormField withError(String? error) => _copy(error: error);
 
+  /// [area] wrapped to [room] cells, less one for the cursor, and scrolled to
+  /// show the cursor.
+  TextAreaModel _sized(int room) {
+    final sized = area.copyWith(width: room > 0 ? math.max(1, room - 1) : 0);
+    final row = sized.cursorVisualRow;
+    final low = math.max(0, row - sized.visibleHeight + 1);
+    return sized.copyWith(
+        scrollOffset: sized.visibleScrollOffset.clamp(low, row));
+  }
+
   @override
-  String render(bool active, FormStyles styles, FormValues values) {
-    final titleStyle = active ? styles.activeTitle : styles.title;
-    final marker = active ? '${styles.cursor.render('›')} ' : '  ';
-    final body =
-        area.view().content.split('\n').map((l) => '    $l').join('\n');
-    final b =
-        StringBuffer('$marker${titleStyle.render(titleText(values))}\n$body');
-    if (error != null) b.write('\n    ${styles.error.render('✗ $error')}');
-    return b.toString();
+  _Body _body(bool active, FormStyles styles, int room) {
+    final textAreaStyles = switch (styles.textArea) {
+      final s? => TextAreaStyles(
+          text: _inline(s.text),
+          placeholder: _inline(s.placeholder),
+        ),
+      null => null,
+    };
+    final view = _sized(room).copyWith(styles: textAreaStyles).view();
+    final cursor = view.cursor;
+    return _Body(
+      view.content.split('\n'),
+      cursor: cursor == null
+          ? null
+          : Cursor(
+              x: cursor.x +
+                  _leftOf((textAreaStyles ?? TextAreaStyles.defaults).text),
+              y: cursor.y,
+              shape: cursor.shape,
+            ),
+    );
   }
 }
 
@@ -598,6 +1000,8 @@ final class _FileField extends FormField with _FieldCommon {
     required this.picker,
     required this.titleSpec,
     required this.description,
+    required this.validator,
+    required this.asyncCheck,
     required this.hiddenFn,
     this.error,
   });
@@ -609,6 +1013,9 @@ final class _FileField extends FormField with _FieldCommon {
   final _Title titleSpec;
   @override
   final String? description;
+  final String? Function(String?)? validator;
+  @override
+  final AsyncCheck<String>? asyncCheck;
   @override
   final bool Function(FormValues)? hiddenFn;
   @override
@@ -619,7 +1026,7 @@ final class _FileField extends FormField with _FieldCommon {
   @override
   Object? get value => picker.selected;
   @override
-  String? validate() => null;
+  String? validate() => validator?.call(picker.selected);
   @override
   Cmd? init() => picker.init();
 
@@ -628,24 +1035,40 @@ final class _FileField extends FormField with _FieldCommon {
         picker: picker ?? this.picker,
         titleSpec: titleSpec,
         description: description,
+        validator: validator,
+        asyncCheck: asyncCheck,
         hiddenFn: hiddenFn,
         error: error,
       );
 
   @override
-  FormField updateEditor(Msg msg) =>
-      _copy(picker: picker.update(msg).$1 as FilePickerModel);
+  FormField updateEditor(Msg msg) => _edit(msg).$1;
+
+  (_FileField, Cmd?) _edit(Msg msg) {
+    final (next, cmd) = picker.update(msg);
+    next as FilePickerModel;
+    return (
+      _copy(
+        picker: next,
+        error: next.selected == picker.selected ? error : null,
+      ),
+      cmd,
+    );
+  }
+
   @override
   FormField withError(String? error) => _copy(error: error);
 
   @override
-  String render(bool active, FormStyles styles, FormValues values) {
-    final titleStyle = active ? styles.activeTitle : styles.title;
-    final marker = active ? '${styles.cursor.render('›')} ' : '  ';
-    final b = StringBuffer('$marker${titleStyle.render(titleText(values))}\n');
-    b.write(picker.view().content.split('\n').map((l) => '    $l').join('\n'));
-    return b.toString();
-  }
+  _Body _body(bool active, FormStyles styles, int room) => _Body(
+        [
+          ...picker.view().content.split('\n'),
+          if (picker.selected case final path?)
+            _inline(styles.selectedOption).render('(•) ${p.basename(path)}'),
+        ],
+        // Under the directory and the line below it.
+        focusRow: 2 + picker.cursor - picker.scrollOffset,
+      );
 }
 
 // ── note ──────────────────────────────────────────────────────────────────
@@ -679,12 +1102,7 @@ final class _NoteField extends FormField with _FieldCommon {
   FormField withError(String? error) => this;
 
   @override
-  String render(bool active, FormStyles styles, FormValues values) {
-    final b = StringBuffer('  ${styles.activeTitle.render(titleText(values))}');
-    final d = descriptionText(values);
-    if (d != null) b.write('\n    ${styles.description.render(d)}');
-    return b.toString();
-  }
+  _Body _body(bool active, FormStyles styles, int room) => const _Body([]);
 }
 
 // ── select ────────────────────────────────────────────────────────────────
@@ -698,6 +1116,7 @@ final class _SelectField<T> extends FormField with _FieldCommon {
     required this.titleSpec,
     required this.description,
     required this.validator,
+    required this.asyncCheck,
     required this.hiddenFn,
     this.error,
   });
@@ -713,6 +1132,8 @@ final class _SelectField<T> extends FormField with _FieldCommon {
   @override
   final String? description;
   final String? Function(T)? validator;
+  @override
+  final AsyncCheck<T>? asyncCheck;
   @override
   final bool Function(FormValues)? hiddenFn;
   @override
@@ -741,6 +1162,7 @@ final class _SelectField<T> extends FormField with _FieldCommon {
         titleSpec: titleSpec,
         description: description,
         validator: validator,
+        asyncCheck: asyncCheck,
         hiddenFn: hiddenFn,
         error: error,
       );
@@ -748,20 +1170,26 @@ final class _SelectField<T> extends FormField with _FieldCommon {
   @override
   FormField updateEditor(Msg msg) {
     if (msg is! KeyMsg || options.isEmpty) return this;
+    final int nextIndex;
     switch (msg.key) {
       case 'up':
       case 'left':
       case 'k':
-        final nextIndex = index > 0 ? index - 1 : options.length - 1;
-        return _copy(index: nextIndex, selectedValue: options[nextIndex].value);
+        nextIndex = index > 0 ? index - 1 : options.length - 1;
       case 'down':
       case 'right':
       case 'j':
-        final nextIndex = index < options.length - 1 ? index + 1 : 0;
-        return _copy(index: nextIndex, selectedValue: options[nextIndex].value);
+        nextIndex = index < options.length - 1 ? index + 1 : 0;
       default:
         return this;
     }
+    if (nextIndex == index) return this;
+    final nextValue = options[nextIndex].value;
+    return _copy(
+      index: nextIndex,
+      selectedValue: nextValue,
+      error: nextValue == value ? error : null,
+    );
   }
 
   _SelectField<T> _pick(int i) =>
@@ -782,6 +1210,7 @@ final class _SelectField<T> extends FormField with _FieldCommon {
       options: next,
       index: nextIndex,
       selectedValue: next[nextIndex].value,
+      error: matchingIndex >= 0 ? error : null,
     );
   }
 
@@ -790,19 +1219,18 @@ final class _SelectField<T> extends FormField with _FieldCommon {
       _copy(error: error, selectedValue: selectedValue);
 
   @override
-  String render(bool active, FormStyles styles, FormValues values) {
-    final titleStyle = active ? styles.activeTitle : styles.title;
-    final marker = active ? '${styles.cursor.render('›')} ' : '  ';
-    final b = StringBuffer('$marker${titleStyle.render(titleText(values))}\n');
-    for (var i = 0; i < options.length; i++) {
-      final chosen = i == index;
-      final label = options[i].label;
-      b.write(
-          '    ${chosen ? styles.selectedOption.render('(•) $label') : styles.option.render('( ) $label')}');
-      if (i < options.length - 1) b.write('\n');
-    }
-    if (error != null) b.write('\n    ${styles.error.render('✗ $error')}');
-    return b.toString();
+  _Body _body(bool active, FormStyles styles, int room) {
+    final selectedStyle = _inline(styles.selectedOption);
+    final optionStyle = _inline(styles.option);
+    return _Body(
+      [
+        for (final (i, option) in options.indexed)
+          i == index
+              ? selectedStyle.render('(•) ${option.label}')
+              : optionStyle.render('( ) ${option.label}'),
+      ],
+      focusRow: index,
+    );
   }
 }
 
@@ -872,10 +1300,16 @@ final class _MultiSelectField<T> extends FormField with _FieldCommon {
     switch (msg.key) {
       case 'up':
       case 'k':
-        return _copy(cursor: cursor > 0 ? cursor - 1 : options.length - 1);
+        return _copy(
+          cursor: cursor > 0 ? cursor - 1 : options.length - 1,
+          error: error,
+        );
       case 'down':
       case 'j':
-        return _copy(cursor: cursor < options.length - 1 ? cursor + 1 : 0);
+        return _copy(
+          cursor: cursor < options.length - 1 ? cursor + 1 : 0,
+          error: error,
+        );
       case 'space':
       case 'x':
         final next = {...selected};
@@ -884,6 +1318,8 @@ final class _MultiSelectField<T> extends FormField with _FieldCommon {
           next.remove(value);
         } else if (limit == null || next.length < limit!) {
           next.add(value);
+        } else {
+          return this;
         }
         return _copy(selected: next);
       default:
@@ -904,26 +1340,27 @@ final class _MultiSelectField<T> extends FormField with _FieldCommon {
     return _copy(
         options: next,
         selected: kept,
-        cursor: next.isEmpty ? 0 : cursor.clamp(0, next.length - 1));
+        cursor: next.isEmpty ? 0 : cursor.clamp(0, next.length - 1),
+        error: kept.length == selected.length ? error : null);
   }
 
   @override
   FormField withError(String? error) => _copy(error: error);
 
   @override
-  String render(bool active, FormStyles styles, FormValues values) {
-    final titleStyle = active ? styles.activeTitle : styles.title;
-    final marker = active ? '${styles.cursor.render('›')} ' : '  ';
-    final b = StringBuffer('$marker${titleStyle.render(titleText(values))}\n');
-    for (var i = 0; i < options.length; i++) {
-      final box = selected.contains(options[i].value)
-          ? styles.checkedBox.render('[x]')
-          : styles.uncheckedBox.render('[ ]');
-      final pointer = (active && i == cursor) ? '› ' : '  ';
-      b.write('    $pointer$box ${styles.option.render(options[i].label)}');
-      if (i < options.length - 1) b.write('\n');
-    }
-    return b.toString();
+  _Body _body(bool active, FormStyles styles, int room) {
+    final checkedStyle = _inline(styles.checkedBox);
+    final uncheckedStyle = _inline(styles.uncheckedBox);
+    final optionStyle = _inline(styles.option);
+    return _Body(
+      [
+        for (final (i, option) in options.indexed)
+          '${active && i == cursor ? '› ' : '  '}'
+              '${selected.contains(option.value) ? checkedStyle.render('[x]') : uncheckedStyle.render('[ ]')}'
+              ' ${optionStyle.render(option.label)}',
+      ],
+      focusRow: cursor,
+    );
   }
 }
 
@@ -936,6 +1373,7 @@ final class _ConfirmField extends FormField with _FieldCommon {
     required this.negative,
     required this.titleSpec,
     required this.description,
+    required this.validator,
     required this.hiddenFn,
     this.error,
   });
@@ -949,6 +1387,7 @@ final class _ConfirmField extends FormField with _FieldCommon {
   final _Title titleSpec;
   @override
   final String? description;
+  final String? Function(bool)? validator;
   @override
   final bool Function(FormValues)? hiddenFn;
   @override
@@ -959,7 +1398,7 @@ final class _ConfirmField extends FormField with _FieldCommon {
   @override
   Object? get value => state;
   @override
-  String? validate() => null;
+  String? validate() => validator?.call(state);
 
   _ConfirmField _copy({bool? state, String? error}) => _ConfirmField(
         key: key,
@@ -968,6 +1407,7 @@ final class _ConfirmField extends FormField with _FieldCommon {
         negative: negative,
         titleSpec: titleSpec,
         description: description,
+        validator: validator,
         hiddenFn: hiddenFn,
         error: error,
       );
@@ -978,10 +1418,10 @@ final class _ConfirmField extends FormField with _FieldCommon {
     switch (msg.key) {
       case 'y':
       case 'Y':
-        return _copy(state: true);
+        return state ? this : _copy(state: true);
       case 'n':
       case 'N':
-        return _copy(state: false);
+        return !state ? this : _copy(state: false);
       case 'left':
       case 'right':
       case 'h':
@@ -996,15 +1436,18 @@ final class _ConfirmField extends FormField with _FieldCommon {
   FormField withError(String? error) => _copy(error: error);
 
   @override
-  String render(bool active, FormStyles styles, FormValues values) {
-    final titleStyle = active ? styles.activeTitle : styles.title;
-    final marker = active ? '${styles.cursor.render('›')} ' : '  ';
+  _Body _body(bool active, FormStyles styles, int room) {
+    final selectedStyle = _inline(styles.selectedOption);
+    final optionStyle = _inline(styles.option);
     final yes = state
-        ? styles.selectedOption.render('‹$affirmative›')
-        : styles.option.render(' $affirmative ');
+        ? selectedStyle.render('‹$affirmative›')
+        : optionStyle.render(' $affirmative ');
     final no = state
-        ? styles.option.render(' $negative ')
-        : styles.selectedOption.render('‹$negative›');
-    return '$marker${titleStyle.render(titleText(values))}\n    $yes  $no';
+        ? optionStyle.render(' $negative ')
+        : selectedStyle.render('‹$negative›');
+    final row = '$yes  $no';
+    return room > 0 && getWidth(row) > room
+        ? _Body([yes, no], focusRow: state ? 0 : 1)
+        : _Body([row]);
   }
 }

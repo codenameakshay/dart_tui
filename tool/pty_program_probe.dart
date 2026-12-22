@@ -359,6 +359,20 @@ Future<void> main(List<String> arguments) async {
     stdout.writeln('CLEANUP=$first|$rest');
     return;
   }
+  if (scenario == 'form-checking') {
+    // A form that is cancelled while its check never answers.
+    final values = await Form([
+      Group([
+        Field.input(
+          key: 'name',
+          title: 'FORM_NAME',
+          validateAsync: AsyncCheck<String>((_) => Completer<String?>().future),
+        ),
+      ]),
+    ]).run(options: [withAltScreen()]);
+    stdout.writeln('FORM_VALUES=$values');
+    return;
+  }
   if (scenario == 'plain-chain') {
     final first = await promptInput('FIRST:',
         options: [withPlainMode(), withEnvironment(const {})]);
@@ -633,6 +647,7 @@ final _scenarios = {
   'sync-after-program',
   'sync-busy',
   'sync-plain-chain',
+  'form-checking',
   'sync-cleanup-failure',
   'sync-busy-eof',
   'sync-utf8-split',

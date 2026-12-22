@@ -64,6 +64,18 @@ final class ProgressModel extends Model {
   final bool scaleGradient;
   final ProgressColorBuilder? colorBuilder;
 
+  /// This progress bar with other [styles], for example after a change of theme.
+  /// Everything else stays as it is.
+  ProgressModel withStyles(ProgressStyles styles) => ProgressModel(
+        fraction: fraction,
+        width: width,
+        label: label,
+        styles: styles,
+        colors: colors,
+        scaleGradient: scaleGradient,
+        colorBuilder: colorBuilder,
+      );
+
   @override
   (Model, Cmd?) update(Msg msg) => (this, null);
 

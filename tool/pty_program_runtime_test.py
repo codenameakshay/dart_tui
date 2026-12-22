@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 import errno
 import fcntl
 import os
@@ -1017,6 +1018,19 @@ class ProgramRuntimePtyTest(unittest.TestCase):
         self._assert_cursor_shown(output)
         self.assert_cooked_mode(probe)
 
+    def test_ctrl_c_while_a_form_waits_for_a_check_restores_the_terminal(self) -> None:
+        probe = self._probe("form-checking")
+        probe.read_until(b"FORM_NAME")
+        # The view has a text cursor, so the terminal shows it.
+        self.assertNotIn(b"\x1b[?25l", bytes(probe.data))
+        probe.send(b"ada\r")
+        probe.read_until("checking… · esc cancel".encode())
+        probe.send(b"\x03")
+        output = probe.finish()
+        self.assertIn(b"FORM_VALUES=null", output)
+        self.assert_terminal_restored(output)
+        self.assert_cooked_mode(probe)
+
     def test_logger_flow_in_the_terminal_ui(self) -> None:
         probe = self._probe("logger-flow")
         probe.read_until(b"Project name?")
@@ -1091,6 +1105,19 @@ class PlainPipeTest(unittest.TestCase):
     def test_sync_prompts_end_of_input_returns_without_hanging(self) -> None:
         out = self._run("example/sync_prompts.dart", b"")
         self.assertEqual(out, "Project name? \n")
+
+    def test_booking_form_answers_from_a_pipe(self) -> None:
+        day = date.today() + timedelta(days=1)
+        if day.weekday() == 0:  # Closed on Mondays.
+            day += timedelta(days=1)
+        out = self._run(
+            "example/booking.dart",
+            f"Ada\nnope\nDART26\ntomorrow\n{day}\n\n2\nn\ny\n".encode(),
+        )
+        self.assertIn("Checking Gift code…\n✗ There is no code nope.\n", out)
+        self.assertIn("✗ Enter a date as YYYY-MM-DD", out)
+        self.assertIn("✗ We cannot hold it for longer.\n", out)
+        self.assertIn(f"Booked: Ada, 4 guests, {day} at 19:00.", out)
 
     def test_form_answers_from_a_pipe(self) -> None:
         out = self._run("example/form.dart", b"billing-api\n2\n\n1,3\n")
@@ -1338,6 +1365,69 @@ class InlineRenderingTmuxTest(unittest.TestCase):
                 self.assertEqual(
                     found, list(range(found[0], found[0] + len(found))), lines
                 )
+
+
+@unittest.skipUnless(shutil.which("tmux"), "tmux is not installed")
+class FormTmuxTest(unittest.TestCase):
+    """example/booking.dart in a real terminal: cursor, columns and size."""
+
+    def _cursor(self, pane: _Tmux) -> tuple[bool, str]:
+        """Whether the cursor is visible, and the text before it on its row."""
+        flag, x, y = pane._tmux(
+            "display-message", "-p", "-t", "t",
+            "#{cursor_flag} #{cursor_x} #{cursor_y}",
+        ).split()
+        screen = pane._tmux("capture-pane", "-p", "-t", "t").split("\n")
+        # tmux drops the spaces at the end of a row.
+        return flag == "1", screen[int(y)].ljust(int(x))[: int(x)]
+
+    def _wait_cursor(self, pane: _Tmux, visible: bool, before: str) -> None:
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            flag, text = self._cursor(pane)
+            if flag == visible and (not visible or text.endswith(before)):
+                return
+            time.sleep(0.1)
+        self.fail(f"cursor {self._cursor(pane)!r}, expected {before!r}")
+
+    def test_cursor_follows_the_active_field_when_inline(self) -> None:
+        pane = _Tmux(
+            "printf 'MARK_1\\nMARK_2\\n'; dart run example/booking.dart; "
+            "echo AFTER_MARK"
+        )
+        self.addCleanup(pane.close)
+        pane.wait_for("Gift code")
+        pane.keys("Ada")
+        self._wait_cursor(pane, True, "    Ada")
+        pane.keys("\t")
+        pane.keys("no")
+        self._wait_cursor(pane, True, "    no")
+        pane.wait_for("There is no code no.")
+        self._wait_cursor(pane, True, "    no")
+        pane.keys("\t")
+        self._wait_cursor(pane, True, "    ")
+        for _ in range(3):  # Day needs a value, so go back from it.
+            pane._tmux("send-keys", "-t", "t", "BTab")
+        self._wait_cursor(pane, True, "    Ada")
+        pane._tmux("send-keys", "-t", "t", "C-c")
+        lines = pane.wait_for("AFTER_MARK")
+        text = "\n".join(lines)
+        self.assertLess(text.index("MARK_2"), text.index("Book a table"))
+        self.assertLess(text.index("No table booked."), text.index("AFTER_MARK"))
+        self.assertTrue(self._cursor(pane)[0])
+
+    def test_a_20x5_terminal_keeps_the_active_field_and_its_cursor(self) -> None:
+        pane = _Tmux("dart run example/booking.dart", rows=5, columns=20)
+        self.addCleanup(pane.close)
+        pane.wait_for("› Name")
+        pane.keys("\t")
+        pane.wait_for("✗ Enter a name.")
+        self._wait_cursor(pane, True, "    ")
+        pane.keys("Ada\t\t")
+        pane.wait_for("› Day")
+        self._wait_cursor(pane, True, "    ")
+        pane.keys("20")
+        self._wait_cursor(pane, True, "    20")
 
 
 if __name__ == "__main__":

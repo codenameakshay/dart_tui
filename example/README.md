@@ -354,6 +354,42 @@ dart run example/layout.dart
 
 ---
 
+### overlays
+
+A confirm dialog, a single-field form in a modal, and toasts over a file list. Press `d` to delete, `n` for a new file, `q` to quit.
+
+![overlays](https://dart-tui.vercel.app/gifs/overlays.gif)
+
+```bash
+dart run example/overlays.dart
+```
+
+---
+
+### command\_palette
+
+A git client with a command palette. `ctrl+k` opens it. Type a few letters, Enter runs the command. The key hints come from the app's `KeyMap`. The repository is made up.
+
+![command_palette](https://dart-tui.vercel.app/gifs/command_palette.gif)
+
+```bash
+dart run example/command_palette.dart
+```
+
+---
+
+### app\_chrome
+
+A two-pane reader: a list to click, a divider and a scrollbar to drag, wrapped text, and a status bar with buttons. Press `q` to quit.
+
+![app_chrome](https://dart-tui.vercel.app/gifs/app_chrome.gif)
+
+```bash
+dart run example/app_chrome.dart
+```
+
+---
+
 ### gmail
 
 A two-pane mail reader laid out with `Layout`. It needs the `gws` CLI, installed and signed in. The mail in the picture is made up.
