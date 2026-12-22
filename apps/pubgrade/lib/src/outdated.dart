@@ -161,8 +161,18 @@ Future<Report> readReport(
       .toList()
       .reversed
       .join('\n');
-  throw AppError(ExitCode.unavailable,
-      '`pub outdated` failed (exit code ${result.exitCode}).\n$why'.trim());
+  // After a switch to another Flutter version, the lockfile names SDK packages
+  // that are gone. Not when pub could not reach the server.
+  final isStale = why.contains('Package not available') &&
+      !RegExp('socket|network|connection|timed out', caseSensitive: false)
+          .hasMatch(why);
+  throw AppError(
+      ExitCode.unavailable,
+      '`pub outdated` failed (exit code ${result.exitCode}).\n$why'.trim() +
+          (isStale
+              ? '\n\nRun `${project.usesFlutter ? 'flutter' : 'dart'} pub get` '
+                  'and try again.'
+              : ''));
 }
 
 /// Joins pub's [packages] with the declarations of [project].

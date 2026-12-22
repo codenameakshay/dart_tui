@@ -534,6 +534,38 @@ dev_dependencies:
       expect(sdkTool(makeProject({}), flutter: true), 'flutter');
     });
 
+    test('advises pub get when the lockfile is from another SDK', () async {
+      Future<String> err(String pubspec, String output) async {
+        final root = makeProject({'pubspec.yaml': pubspec});
+        final result = await runCli(
+            ['-C', root],
+            (_, __,
+                    {required workingDirectory,
+                    environment,
+                    onLine,
+                    cancel}) async =>
+                ToolResult(69, '', [output]));
+        expect(result.code, ExitCode.unavailable);
+        expect(result.err, contains(output));
+        return result.err;
+      }
+
+      const flutter = 'dependencies:\n  flutter:\n    sdk: flutter\n';
+      const stale = 'Package not available (the pubspec for sky_engine '
+          'from sdk has no version).';
+      expect(await err(flutter, stale),
+          contains('Run `flutter pub get` and try again.'));
+      expect(await err('{}', stale),
+          contains('Run `dart pub get` and try again.'));
+      for (final other in [
+        'Got socket error trying to find package http at https://pub.dev.',
+        'Package not available (Got socket error trying to find package http).',
+        'Because x depends on a any which does not exist, solving failed.',
+      ]) {
+        expect(await err(flutter, other), isNot(contains('try again')));
+      }
+    });
+
     test('says when the Flutter that fvm should use is not set up', () async {
       const pubspec = 'dependencies:\n  flutter:\n    sdk: flutter\n'
           '  a: ^1.0.0\n';
