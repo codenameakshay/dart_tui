@@ -1223,6 +1223,8 @@ RgbColor _ansi256ToRgb(int idx) {
   }
 }
 
+/// The nearest of the 16 colours. Only a colour with no channel above 64
+/// becomes black, so a grey line stays visible on a black background.
 int _nearestAnsi16(RgbColor rgb) {
   const palette = [
     RgbColor(0, 0, 0),
@@ -1248,16 +1250,18 @@ int _nearestAnsi16(RgbColor rgb) {
     final d = _colorDist(rgb, palette[i]);
     if (d < bestDist) {
       bestDist = d;
-      best = i < 8 ? i : i - 8;
+      best = i;
     }
   }
   return best;
 }
 
+/// The nearest of the 256 colours, without the first 16: terminal colour
+/// schemes change those.
 int _nearestAnsi256(RgbColor rgb) {
-  var best = 0;
+  var best = 16;
   var bestDist = double.infinity;
-  for (var i = 0; i < 256; i++) {
+  for (var i = 16; i < 256; i++) {
     final c = _ansi256Palette[i];
     final d = _colorDist(rgb, c);
     if (d < bestDist) {
