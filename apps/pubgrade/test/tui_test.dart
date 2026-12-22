@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:dart_tui/testing.dart';
 import 'package:path/path.dart' as p;
@@ -260,28 +261,52 @@ void main() {
 
   test('a list of 2000 packages stays fast', () async {
     String name(int i) => 'package_${'$i'.padLeft(4, '0')}';
-    start(
-      FakeTools([
-        for (var i = 0; i < 2000; i++)
-          pub(name(i), '1.0.0', resolvable: '2.0.0'),
-      ]).run,
-      files: {
-        'pubspec.yaml': 'name: big\ndependencies:\n'
-            '${[
-          for (var i = 0; i < 2000; i++) '  ${name(i)}: ^1.0.0\n'
-        ].join()}',
-      },
-    );
-    await loaded();
-    final clock = Stopwatch()..start();
-    for (var i = 0; i < 200; i++) {
-      await t.press('down');
+    Future<TuiTester> list(int length) async {
+      start(
+        FakeTools([
+          for (var i = 0; i < length; i++)
+            pub(name(i), '1.0.0', resolvable: '2.0.0'),
+        ]).run,
+        files: {
+          'pubspec.yaml': 'name: big\ndependencies:\n'
+              '${[
+            for (var i = 0; i < length; i++) '  ${name(i)}: ^1.0.0\n'
+          ].join()}',
+        },
+      );
+      await loaded();
+      return t;
     }
-    expect(t.screen, contains('› [ ] package_0200'));
-    // About 1 ms each here; 16 ms would drop frames.
-    expect(clock.elapsedMilliseconds / 200, lessThan(16));
-    await t.press('G');
-    expect(t.screen, contains('› [ ] package_1999'));
+
+    Future<int> microseconds(TuiTester tester) async {
+      final clock = Stopwatch()..start();
+      for (final key in ['down', 'up']) {
+        for (var i = 0; i < 10; i++) {
+          await tester.press(key);
+        }
+      }
+      return clock.elapsedMicroseconds;
+    }
+
+    // Only the rows on screen are drawn, so a key in a long list costs little
+    // more than in one that just fills the screen: about 3 times, because the
+    // header counts every package. Drawing every row makes it 10 times and
+    // more. The two lists take turns, and the best of many short rounds counts,
+    // because a limit in milliseconds fails on a busy machine.
+    final short = await list(40), long = await list(2000);
+    var bestShort = await microseconds(short);
+    var bestLong = await microseconds(long);
+    for (var round = 1; round < 16; round++) {
+      bestShort = math.min(bestShort, await microseconds(short));
+      bestLong = math.min(bestLong, await microseconds(long));
+    }
+    expect(bestLong / bestShort, lessThan(7),
+        reason: '20 keys: $bestLong µs in 2000 packages, '
+            '$bestShort µs in 40');
+
+    expect(long.screen, contains('› [ ] package_0000'));
+    await long.press('G');
+    expect(long.screen, contains('› [ ] package_1999'));
   });
 
   test('rollback failure in TUI returns io exit code without double rollback',

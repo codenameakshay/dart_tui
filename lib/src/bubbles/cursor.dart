@@ -101,6 +101,9 @@ final class CursorModel extends Model {
   /// Return a copy with blink toggled.
   CursorModel withBlink(bool b) => _copy(blink: b);
 
+  /// Return a copy with other [styles], for example after a change of theme.
+  CursorModel withStyles(CursorStyles styles) => _copy(styles: styles);
+
   @override
   (Model, Cmd?) update(Msg msg) {
     if (!focused || !blink) return (this, null);

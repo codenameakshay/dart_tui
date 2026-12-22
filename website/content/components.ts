@@ -359,6 +359,50 @@ final choice = list.items[list.cursor];`,
     related: ["tree", "list"],
   },
   {
+    slug: "charts",
+    name: "Charts",
+    category: "components",
+    order: 8.5,
+    isNew: true,
+    tagline: "Sparklines, bars and multi-series line charts.",
+    description:
+      "Display components for lists of numbers. `LineChartModel` draws several series with braille dots, axes and a legend. `BarChartModel` compares values, horizontally or vertically. `SparklineModel` shows a trend in one row. Each is `width` x `height` cells (or empty at 0 or less). Line charts and sparklines keep peaks visible when there are more values than columns.",
+    gif: "dashboard.gif",
+    snippets: [
+      {
+        label: "Usage",
+        lang: "dart",
+        code: `LineChartModel(
+  series: [
+    ChartSeries('web', [12, 18, 9, 22]),
+    ChartSeries('api', [5, 7, 6, 11]),
+  ],
+  width: 60,
+  height: 12,
+  xLabels: ['09:00', '12:00'],
+);
+SparklineModel(values: [3, 5, 9, 4, 7], width: 20);
+BarChartModel(
+  bars: [ChartBar('api', 42), ChartBar('web', 17)],
+  width: 30,
+  height: 2,
+);`,
+      },
+    ],
+    api: {
+      title: "LineChartModel, BarChartModel, SparklineModel",
+      rows: [
+        { name: "series / bars / values", description: "The data. NaN leaves a gap in a line. Bars always start at zero." },
+        { name: "width / height", type: "int", description: "The exact size in cells. A size of 0 or less draws nothing." },
+        { name: "min / max", type: "num?", description: "The range. By default it comes from the data." },
+        { name: "glyphs", type: "ChartGlyphs", description: "ChartGlyphs.unicode, or ChartGlyphs.ascii for terminals without block or braille characters." },
+        { name: "styles", type: "ChartStyles", description: "Colours for the series, axes, labels and values. The defaults suit light and dark backgrounds." },
+        { name: "plainText()", type: "String", description: "The values as text, for logs and screen readers." },
+      ],
+    },
+    related: ["progress-bar", "table"],
+  },
+  {
     slug: "tree",
     name: "Tree",
     category: "components",
@@ -513,14 +557,17 @@ final rendered = 'hello\${cursor.view().content}world'; // → hello█world`,
         { name: "width", type: "int", description: "Viewport width in columns. Defaults to 80." },
         { name: "height", type: "int", description: "Viewport height in rows. Defaults to 24." },
         { name: "yOffset / xOffset", type: "int", description: "Current scroll position." },
-        { name: "softWrap", type: "bool", description: "Wrap long lines to the viewport width." },
+        { name: "softWrap", type: "bool", description: "Wrap long lines to the viewport width. Defaults to true." },
+        { name: "wordWrap", type: "bool", description: "Break lines at ASCII spaces instead of at any character. Needs softWrap. Defaults to false." },
+        { name: "totalColumns / visibleColumns", type: "int", description: "The numbers for a horizontal scrollbar (needs softWrap: false). scrollToColumn moves there." },
+        { name: "resize(width, height)", type: "ViewportModel", description: "The same content, options and highlights in another size. The text at the top stays at the top." },
       ],
     },
     keybindings: [
       { keys: "↑ / ↓, k / j", action: "Scroll line" },
       { keys: "pgup / pgdn", action: "Scroll page" },
     ],
-    related: ["pager", "text-area"],
+    related: ["app-chrome", "gum-helpers", "text-area"],
   },
   {
     slug: "timer",

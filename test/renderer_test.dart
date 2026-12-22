@@ -723,4 +723,29 @@ void main() {
       });
     }
   });
+
+  test('AnsiRenderer writes long open styles as they are', () {
+    // Style.render shortens these. A frame keeps its bytes.
+    String frame(String top) {
+      final buf = StringBuffer();
+      AnsiRenderer(
+        output: CaptureSink(buf),
+        defaultAltScreen: true,
+        defaultHideCursor: false,
+        terminalLines: () => 80,
+      ).render(newView('$top${'\x1b[31ma\n' * 90}'));
+      AnsiRenderer(
+        output: CaptureSink(buf),
+        defaultAltScreen: false,
+        defaultHideCursor: false,
+        terminalLines: () => 80,
+      ).render(newView('$top${'\x1b[31ma\n' * 70}'));
+      return buf.toString();
+    }
+
+    final out = frame('');
+    const red = '\x1b[31m';
+    expect(out, contains('\x1b[80;1H\x1b[K${red * 80}a\x1b[0m'));
+    expect(out, contains('${red * 70}a\x1b[0m'));
+  });
 }

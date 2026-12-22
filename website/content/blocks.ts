@@ -150,7 +150,7 @@ void main() {
           ["No resize", "The frame is not redrawn when the terminal is resized."],
           ["Process stdin only", "`withInput(stream)` throws `ArgumentError`. `withInput(null)` returns `null` at once."],
           ["One reader at a time", "They throw `StateError` while a `Program` or an async prompt reads stdin (await it first), and under `TuiTester`."],
-          ["Signals from outside", "`kill` or `SIGTERM` during a sync prompt ends the process without restoring the terminal. There is no event loop to handle it."],
+          ["Signals from outside", "`kill` or `SIGTERM` during a sync prompt ends the process without restoring the terminal. There is no event loop to handle it. A hidden answer in plain mode is different: on macOS and Linux the echo comes back."],
           ["No stdin isolate", "They never start one."],
         ],
       },
@@ -161,8 +161,8 @@ void main() {
       },
       {
         type: "callout",
-        variant: "warn",
-        md: "On Windows the raw path is implemented, but only CI unit tests on windows-latest check it. Nobody has run it in an interactive console. The pseudo-terminal tests run on macOS and Linux only.",
+        variant: "note",
+        md: "On Windows, CI runs the sync and async prompts in a real console (ConPTY), from source and compiled.",
       },
     ],
     related: ["forms", "gum-helpers", "migrating-from-mason-logger"],
@@ -229,7 +229,211 @@ return newView(canvas.render());`,
         { name: "render()", description: "Flatten all layers into a single styled string." },
       ],
     },
-    related: ["styling", "showcase"],
+    related: ["styling", "overlays", "showcase"],
+  },
+  {
+    slug: "overlays",
+    name: "Overlays",
+    category: "blocks",
+    order: 4.2,
+    isNew: true,
+    featured: true,
+    tagline: "Modals, dialogs and toasts over your app.",
+    description:
+      "Open any model in a modal: it takes the keyboard and mouse, while ticks and resizes still reach the app behind. Dialogs send their answer back as a message, and toasts expire on their own.",
+    gif: "overlays.gif",
+    snippets: [
+      {
+        label: "Ask before deleting",
+        lang: "dart",
+        code: `final (next, cmd) = modal.update(msg);
+if (modal.captures(msg)) return (copyWith(modal: next), cmd);
+switch (msg) {
+  case KeyPressMsg(key: 'd'):
+    final (opened, openCmd) =
+        next.open(DialogModel.confirm('Delete it?'), id: 'delete');
+    return (copyWith(modal: opened), batch([cmd, openCmd]));
+  case ModalClosedMsg(id: 'delete', value: true):
+    return (copyWith(modal: next, items: const []), cmd);
+}
+return (copyWith(modal: next), cmd);
+
+// In view():
+return modal.over(newView(body));`,
+      },
+      {
+        label: "Show a toast",
+        lang: "dart",
+        code: `final (shown, cmd) =
+    toasts.show('Saved', level: ToastLevel.success);
+return (copyWith(toasts: shown), cmd);
+
+// Forward every message to it, and draw it last:
+return toasts.over(modal.over(newView(body)));`,
+      },
+    ],
+    api: {
+      title: "Overlays",
+      rows: [
+        { name: "ModalModel.open(child, {id, title, closeOnEsc})", type: "(ModalModel, Cmd?)", description: "Show any model in a box. Run the command." },
+        { name: "ModalModel.captures(msg)", type: "bool", description: "True when the app must not act on the message." },
+        { name: "ModalModel.over(view)", type: "View", description: "Draw the modal over the app's view." },
+        { name: "ModalClosedMsg({id, value})", type: "Msg", description: "The modal closed. Without an answer, the value is null." },
+        { name: "DialogModel.confirm(text)", type: "DialogModel<bool>", description: "A yes/no dialog." },
+        { name: "DialogModel.run()", type: "Future<T?>", description: "Ask outside a full-screen app. In plain mode it is a numbered question." },
+        { name: "ToastModel.show(text, {level})", type: "(ToastModel, Cmd?)", description: "Add a message that expires on its own. Run the command." },
+      ],
+    },
+    blocks: [
+      { type: "heading", text: "Good to know" },
+      {
+        type: "table",
+        headers: ["Topic", "How it works"],
+        rows: [
+          ["Esc", "Closes the modal. `open(..., closeOnEsc: false)` turns that off."],
+          ["Ctrl+C", "Still goes to the app, so the app can always be stopped. `passKeys: const {}` changes that."],
+          ["The view behind", "Is faint by default. `dim: false` turns that off."],
+          ["Size", "The result is as large as the terminal. Before the first `WindowSizeMsg`, it is as large as the view behind. When space is short, a dialog gives up blank rows, the end of its text, its title and the other buttons. The focused button always shows. The modal's border goes last, when it would leave less than 4 columns or 1 row."],
+          ["Inline programs", "`fillScreen: false` keeps the height of the program, unless the box needs more rows. Mouse events are dropped then."],
+          ["Plain mode", "A custom `Program` writes only its last frame, so an open modal shows only there. Use `DialogModel.run()`."],
+          ["Light terminals", "The default colours are made for dark terminals. On white, titles, buttons and borders are pale, so pass your own `ModalStyles`, `DialogStyles` and `ToastStyles`."],
+        ],
+      },
+      {
+        type: "callout",
+        variant: "note",
+        md: "When the content returns a command with its answer, `ModalClosedMsg` comes first and the messages of the command after it. If your app quits on `ModalClosedMsg`, a command that still runs is cut off. To finish a save, quit after the message of the save.",
+      },
+    ],
+    related: ["command-palette", "canvas", "forms"],
+  },
+  {
+    slug: "command-palette",
+    name: "Command palette",
+    category: "blocks",
+    order: 4.4,
+    isNew: true,
+    tagline: "Find any command of your app with a few letters.",
+    description:
+      "Give your app one place to find every action. Open a `CommandPaletteModel` in your `ModalModel` when `CommandPaletteModel.openKey` (`ctrl+k`) matches, or use a key of your own. The search ignores case and accents and puts the best match first. The matched letters are underlined, so they show without colour too.",
+    gif: "command_palette.gif",
+    snippets: [
+      {
+        label: "Usage",
+        lang: "dart",
+        code: `case KeyPressMsg() when CommandPaletteModel.openKey.matches(msg):
+  final (opened, openCmd) = next.open(
+    CommandPaletteModel<Action>(commands: [
+      PaletteCommand.forBinding(keys.save, value: Action.save),
+      const PaletteCommand('Quit', keywords: ['exit'], cmd: quit),
+    ]),
+    id: 'palette',
+  );
+  return (copyWith(modal: opened), batch([cmd, openCmd]));
+case ModalClosedMsg(
+    id: 'palette',
+    value: PaletteCommand<Action>(value: final action?),
+  ):
+  return copyWith(modal: next).perform(action);`,
+      },
+    ],
+    keybindings: [
+      { keys: "↑ / ↓, ctrl+p / ctrl+n", action: "Move the selection" },
+      { keys: "pgup / pgdown", action: "Move by a page" },
+      { keys: "ctrl+home / ctrl+end", action: "First / last command" },
+      { keys: "enter, or a click", action: "Choose the command" },
+      { keys: "esc", action: "Close without a choice (via ModalModel)" },
+    ],
+    blocks: [
+      {
+        type: "prose",
+        md: "The chosen `PaletteCommand` comes back as `ModalClosedMsg.value`. One with a `cmd` also runs it. Build commands with `PaletteCommand.forBinding` to show the shortcuts from your `KeyMap`. Without a query, commands are listed in groups, with the ones you pass as `suggested` on top.",
+      },
+      {
+        type: "callout",
+        variant: "note",
+        md: "The app sees keys before its fields do. An app that checks `ctrl+k` first takes it away from a `TextAreaModel`, where it deletes to the end of the line. To keep that, check it only while no field has the focus, or open the palette with another key. The palette is for full-screen apps; in scripts, use `promptSelect`. For light terminals, pass `CommandPaletteStyles.light`.",
+      },
+    ],
+    related: ["overlays", "help", "list"],
+  },
+  {
+    slug: "app-chrome",
+    name: "App chrome",
+    category: "blocks",
+    order: 4.6,
+    isNew: true,
+    tagline: "Split panes, a scrollbar, a status bar and clickable zones.",
+    description:
+      "Build the frame of a full-screen app from four parts. `SplitPaneModel.layout` puts two panes into a `Layout` with a divider to drag. `ScrollbarModel.follow` keeps a scrollbar in step with a viewport. `StatusBarModel` renders one full-width row and decides what gives way in a small window. `markZone` makes any text clickable, and `MouseZones` tells you which one was clicked.",
+    gif: "app_chrome.gif",
+    snippets: [
+      {
+        label: "Layout",
+        lang: "dart",
+        code: `Layout get layout => Layout.column([
+      split.layout(
+        Layout(files),
+        Layout.row([
+          Layout(id: 'text', (w, h) => text.view().content),
+          Layout(
+            id: 'bar',
+            size: const LayoutSize.fixed(1),
+            (w, h) => scrollbar.follow(text).render(h),
+          ),
+        ]),
+      ),
+      Layout(
+        size: const LayoutSize.fixed(1),
+        (w, h) => StatusBarModel(
+          left: markZone('menu', '[ Menu ]'),
+          right: '12:4',
+          hints: HelpModel.fromKeyMap(keys).entries,
+        ).render(w),
+      ),
+    ]);
+
+MouseZones get screen => MouseZones(layout.render(width, height));
+
+@override
+View view() => screen.view();`,
+      },
+      {
+        label: "Mouse and keys",
+        lang: "dart",
+        code: `// In update. Mouse clicks and drags need withMouseCellMotion() (or withMouseAllMotion()) and withAltScreen().
+if (msg case MouseClickMsg(:final mouse)
+    when screen.at(mouse.x, mouse.y) == 'menu') {
+  return openMenu();
+}
+final rects = layout.rects(width, height);
+final (nextSplit, _) = split.copyWith(rect: rects[split.id]).update(msg);
+final (bar, _) =
+    scrollbar.follow(text).copyWith(rect: rects['bar']).update(msg);
+return (
+  copyWith(split: nextSplit, scrollbar: bar, text: text.scrollTo(bar.offset)),
+  null,
+);`,
+      },
+    ],
+    blocks: [
+      {
+        type: "table",
+        headers: ["Part", "Good to know"],
+        rows: [
+          ["`SplitPaneModel`", "Shift+←/→ (Shift+↑/↓ when `stacked`) or the mouse move the divider. `minFirst` and `minSecond` keep a pane usable, and `stacked` puts one above the other. Splits can be nested: give each its own `id` (same-axis splits share default keys unless routed or rebound)."],
+          ["`ScrollbarModel`", "Needs only `total`, `visible` and `offset`, so it works for any list. `horizontal` is for sideways scrolling."],
+          ["`StatusBarModel`", "When space is short, key hints go first, the last one first. Then the centre, the right and the left part are cut."],
+          ["`markZone`, `MouseZones`", "Draw the frame with `MouseZones.view()`, which takes the marks out. A mark that stays in shows no text, but the terminal takes it for a link."],
+          ["Light terminals", "The default colours of the split pane and the scrollbar are made for dark terminals. On a light one, pass your own `SplitPaneStyles` and `ScrollbarStyles`. The status bar has `StatusBarStyles.light`."],
+        ],
+      },
+      {
+        type: "prose",
+        md: "For clicks on whole panes, `Layout.rects` is enough. Zones are for a part inside a pane: a button in a line of styled text, or a row in a scrolled list. A part that is clipped, scrolled away or covered cannot be clicked.",
+      },
+    ],
+    related: ["text-and-layout", "viewport", "overlays"],
   },
   {
     slug: "package-manager",
@@ -278,7 +482,7 @@ make kernel EXAMPLE=showcase && dart run tool/bin/showcase.dill`,
     blocks: [
       {
         type: "prose",
-        md: "See also `example/all_features.dart` for a component-integration demo, and the [Examples](/guides/examples) guide for the full catalogue of 60 runnable programs.",
+        md: "See also `example/all_features.dart` for a component-integration demo, and the [Examples](/guides/examples) guide for the full catalogue of 70 runnable programs.",
       },
     ],
     related: ["canvas", "styling"],

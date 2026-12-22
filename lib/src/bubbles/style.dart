@@ -68,6 +68,8 @@ final class Style {
     this.margin = const EdgeInsets.all(0),
     this.border = Border.none,
     this.borderForeground,
+    this.borderForegroundComplete,
+    this.adaptiveBorderForeground,
     this.borderBackground,
     this.marginBackground,
     this.borderTitle = '',
@@ -148,6 +150,14 @@ final class Style {
 
   /// Foreground (text) color of the border characters themselves.
   final RgbColor? borderForeground;
+
+  /// [borderForeground] per terminal colour profile. Takes precedence over
+  /// [adaptiveBorderForeground] and [borderForeground].
+  final CompleteColor? borderForegroundComplete;
+
+  /// [borderForeground] for a light or dark background, chosen as for
+  /// [adaptiveForeground]. Takes precedence over [borderForeground].
+  final AdaptiveColor? adaptiveBorderForeground;
 
   /// Background color of the border characters.
   final RgbColor? borderBackground;
@@ -278,6 +288,10 @@ final class Style {
       );
   Style withBorderForeground(RgbColor value) =>
       copyWith(borderForeground: value);
+  Style withBorderForegroundComplete(CompleteColor value) =>
+      copyWith(borderForegroundComplete: value);
+  Style withAdaptiveBorderForeground(AdaptiveColor value) =>
+      copyWith(adaptiveBorderForeground: value);
   Style withBorderBackground(RgbColor value) =>
       copyWith(borderBackground: value);
   Style withMarginBackground(RgbColor value) =>
@@ -358,6 +372,8 @@ final class Style {
       margin: margin,
       border: border,
       borderForeground: borderForeground,
+      borderForegroundComplete: borderForegroundComplete,
+      adaptiveBorderForeground: adaptiveBorderForeground,
       borderBackground: borderBackground,
       marginBackground: marginBackground,
       borderTitle: borderTitle,
@@ -403,6 +419,8 @@ final class Style {
     EdgeInsets? margin,
     Border? border,
     RgbColor? borderForeground,
+    CompleteColor? borderForegroundComplete,
+    AdaptiveColor? adaptiveBorderForeground,
     RgbColor? borderBackground,
     RgbColor? marginBackground,
     String? borderTitle,
@@ -446,6 +464,10 @@ final class Style {
       margin: margin ?? this.margin,
       border: border ?? this.border,
       borderForeground: borderForeground ?? this.borderForeground,
+      borderForegroundComplete:
+          borderForegroundComplete ?? this.borderForegroundComplete,
+      adaptiveBorderForeground:
+          adaptiveBorderForeground ?? this.adaptiveBorderForeground,
       borderBackground: borderBackground ?? this.borderBackground,
       marginBackground: marginBackground ?? this.marginBackground,
       borderTitle: borderTitle ?? this.borderTitle,
@@ -499,6 +521,10 @@ final class Style {
       margin: margin,
       border: border,
       borderForeground: borderForeground ?? parent.borderForeground,
+      borderForegroundComplete:
+          borderForegroundComplete ?? parent.borderForegroundComplete,
+      adaptiveBorderForeground:
+          adaptiveBorderForeground ?? parent.adaptiveBorderForeground,
       borderBackground: borderBackground ?? parent.borderBackground,
       marginBackground: marginBackground ?? parent.marginBackground,
       borderTitle: borderTitle.isNotEmpty ? borderTitle : parent.borderTitle,
@@ -537,9 +563,11 @@ final class Style {
       // Word wrap closes every line it returns.
       final isWrapped = !identical(wrapped, lines);
       final padded = _applyPadding(wrapped);
-      final constrained = _applyConstraints(padded, isWrapped);
+      final sized = _applyWidth(padded, isWrapped);
+      final constrained = _applyHeight(sized);
       final closed = isWrapped ? constrained : _closeLinesInFrame(constrained);
-      final withBorder = _applyBorder(closed);
+      final withBorder =
+          _applyBorder(closed, closed.isEmpty ? _widestLine(sized) : 0);
       final withMargin = _applyMargin(withBorder);
       final joined = withMargin.join('\n');
       // Closed lines stay closed, unless the title or a border character opens
@@ -547,7 +575,8 @@ final class Style {
       final isClosed = (isWrapped || !identical(closed, constrained)) &&
           borderTitle.isEmpty &&
           !border._hasEscape;
-      result = _wrapAnsi(isClosed ? joined : balanceAnsiState(joined));
+      result = _wrapAnsi(
+          isClosed ? joined : balanceAnsiState(joined, limitStyles: true));
     }
     return transform != null ? transform!(result) : result;
   }
@@ -602,7 +631,12 @@ final class Style {
     return out;
   }
 
-  List<String> _applyConstraints(List<String> lines, bool isWrapped) {
+  static int _widestLine(List<String> lines) => lines.fold<int>(0, (m, line) {
+        final w = _visibleWidth(line);
+        return w > m ? w : m;
+      });
+
+  List<String> _applyWidth(List<String> lines, bool isWrapped) {
     var result = lines;
 
     // Width constraint
@@ -638,7 +672,11 @@ final class Style {
       }).toList();
     }
 
-    // Height constraint
+    return result;
+  }
+
+  List<String> _applyHeight(List<String> lines) {
+    var result = lines;
     var targetHeight = height ?? maxHeight;
     if (targetHeight != null) {
       if (targetHeight < 0) targetHeight = 0;
@@ -675,19 +713,19 @@ final class Style {
     final tooWide = [for (final line in lines) _visibleWidth(line) > width];
     if (!tooWide.contains(true)) return lines;
     final outerOpen = _outerOpen;
-    var state = AnsiStateTracker();
+    final state = AnsiStateTracker();
     final out = <String>[];
     var reopen = '';
     for (final (i, line) in lines.indexed) {
       if (tooWide[i]) {
         out.add('$reopen${_truncateVisible(line, width, state, outerOpen)}');
-        state = _compactState(state);
+        _limitState(state);
         reopen = state.openSequence;
       } else {
         out.add('$reopen$line');
         reopen = '';
         _acceptLine(state, line);
-        state = _compactState(state);
+        _limitState(state);
       }
     }
     return out;
@@ -724,14 +762,14 @@ final class Style {
   List<String> _closeLines(List<String> lines) {
     if (!lines.any((line) => line.contains('\x1b'))) return lines;
     final outerOpen = _outerOpen;
-    var state = AnsiStateTracker();
+    final state = AnsiStateTracker();
     final out = <String>[];
     for (final line in lines) {
       final reopen = state.openSequence;
       _acceptLine(state, line);
       final close = state.closeSequence;
       out.add('$reopen$line$close${close.isEmpty ? '' : outerOpen}');
-      state = _compactState(state);
+      _limitState(state);
     }
     return out;
   }
@@ -743,18 +781,12 @@ final class Style {
     }
   }
 
-  /// Drops codes that a later identical code repeats. Without this, text that
-  /// ends its colours with `ESC[39m` and never resets would reopen every
-  /// earlier colour on each line.
-  static AnsiStateTracker _compactState(AnsiStateTracker state) {
-    if (state.sgrOpenSequence.length < 256) return state;
-    final codes = {
-      for (final token in tokenizeAnsi(state.openSequence).reversed)
-        token.value,
-    };
-    final compact = AnsiStateTracker();
-    codes.toList().reversed.forEach(compact.accept);
-    return compact;
+  /// Keeps text that ends its colours with `ESC[39m` and never resets from
+  /// opening every earlier colour on each line. Shorter ones stay as written.
+  static void _limitState(AnsiStateTracker state) {
+    if (state.sgrOpenSequence.length >= 256) {
+      state.dropEndedStyles(keepEnds: true);
+    }
   }
 
   static List<String> _distributeVerticalPadding(
@@ -774,28 +806,23 @@ final class Style {
     }
   }
 
-  List<String> _applyBorder(List<String> lines) {
+  /// Draws the border around [lines]. Without any, as with a height of 0, its
+  /// edges are [emptyWidth] wide.
+  List<String> _applyBorder(List<String> lines, int emptyWidth) {
     if (!border.enabled) return lines;
-    final maxW = lines.fold<int>(
-      0,
-      (m, line) {
-        final w = _visibleWidth(line);
-        return w > m ? w : m;
-      },
-    );
+    final maxW = lines.isEmpty ? emptyWidth : _widestLine(lines);
     final horizontal = border.horizontal * maxW;
 
-    // Build top edge with optional title
-    final String topEdge;
-    if (borderTitle.isNotEmpty) {
-      topEdge = _buildBorderTitleEdge(maxW);
-    } else {
-      topEdge = horizontal;
-    }
-
-    // Build ANSI open/close for border characters
+    // The reset after a coloured border also ends the outer style, so that
+    // starts again after it.
     final bOpen = _borderAnsiOpen();
-    final bClose = bOpen.isNotEmpty ? '\x1b[0m' : '';
+    final outerOpen = _outerOpen;
+    final bClose = bOpen.isEmpty ? '' : '$_sgrReset$outerOpen';
+
+    // Build top edge with optional title
+    final topEdge = borderTitle.isNotEmpty
+        ? _buildBorderTitleEdge(maxW, outerOpen, bOpen)
+        : horizontal;
 
     final out = <String>[];
 
@@ -811,7 +838,10 @@ final class Style {
       final vis = _visibleWidth(line);
       final pad = maxW - vis;
       final left = border.showLeft ? '$bOpen${border.vertical}$bClose' : '';
-      final right = border.showRight ? '$bOpen${border.vertical}$bClose' : '';
+      // A reset in the text ends the outer style too.
+      final reopen = _endsOuterStyle(line, outerOpen) ? outerOpen : '';
+      final right =
+          border.showRight ? '$reopen$bOpen${border.vertical}$bClose' : '';
       out.add('$left$line${' ' * pad}$right');
     }
 
@@ -825,28 +855,50 @@ final class Style {
     return out;
   }
 
-  /// Build the top border edge string with the title embedded.
-  String _buildBorderTitleEdge(int innerWidth) {
-    final titleLen = _visibleWidth(borderTitle);
-    final availableForDashes = innerWidth - titleLen;
-    if (availableForDashes <= 0) {
-      // Title too long — truncate it
-      return _truncateVisible(borderTitle, innerWidth);
-    }
+  static final _sgrCode = RegExp('\x1b\\[[0-9;:]*m');
+
+  /// Whether the outer style is off at the end of [line]. Lines with codes are
+  /// closed: either [outerOpen] follows the last one, or a reset ended all.
+  static bool _endsOuterStyle(String line, String outerOpen) =>
+      outerOpen.isNotEmpty &&
+      line.contains(_sgrCode) &&
+      !line.trimRight().endsWith(outerOpen);
+
+  /// Build the top border edge string with the title embedded. The styles of
+  /// the edge start again after a title whose own codes can end them.
+  String _buildBorderTitleEdge(int innerWidth, String outerOpen, String bOpen) {
+    // Title too long — truncate it
+    final title = _truncateVisible(borderTitle, innerWidth);
+    // Without a border colour, a title that leaves its style open gives it to
+    // the edge.
+    final isEnded = outerOpen.isNotEmpty &&
+        title.contains(_sgrCode) &&
+        (bOpen.isNotEmpty || balanceAnsiState(title) == title);
+    final reopen = isEnded ? '$outerOpen$bOpen' : '';
+    final availableForDashes = innerWidth - _visibleWidth(borderTitle);
+    if (availableForDashes <= 0) return '$title$reopen';
     final leftDashes = switch (borderTitleAlignment) {
       Align.left => 0,
       Align.center => availableForDashes ~/ 2,
       Align.right => availableForDashes,
     };
     final rightDashes = availableForDashes - leftDashes;
-    return '${border.horizontal * leftDashes}$borderTitle${border.horizontal * rightDashes}';
+    return '${border.horizontal * leftDashes}$title$reopen${border.horizontal * rightDashes}';
   }
 
   /// Returns ANSI open sequence for border coloring, or empty string.
   String _borderAnsiOpen() {
     final p = profile ?? defaultProfile;
     final open = StringBuffer();
-    if (borderForeground case final c?) open.write(_rgbSgr(c, 38, p));
+    final foreground = _resolveColor(
+      explicitComplete: borderForegroundComplete,
+      explicitRgb: borderForeground,
+      adaptive: adaptiveBorderForeground,
+      isBackground: false,
+    );
+    if (foreground != null) {
+      open.write(_colorCode(foreground, foreground: true));
+    }
     if (borderBackground case final c?) open.write(_rgbSgr(c, 48, p));
     return open.toString();
   }
@@ -864,10 +916,17 @@ final class Style {
     // Build the ANSI open/close sequences for the margin background, if any.
     String mOpen = '';
     String mClose = '';
+    // Its reset ends the outer style, which starts again for the text and
+    // border, and stays out of the right margin.
+    String outerOpen = '';
     if (marginBackground case final c?) {
       mOpen = _rgbSgr(c, 48, profile ?? defaultProfile);
-      if (mOpen.isNotEmpty) mClose = '\x1b[0m';
+      if (mOpen.isNotEmpty) {
+        mClose = '\x1b[0m';
+        outerOpen = _outerOpen;
+      }
     }
+    final textClose = outerOpen.isEmpty ? '' : mClose;
     // Total row width including left+right margins
     final totalW = margin.left + maxW + margin.right;
     final blankRow = '$mOpen${' ' * totalW}$mClose';
@@ -877,8 +936,8 @@ final class Style {
     for (final line in lines) {
       final vis = _visibleWidth(line);
       final pad = maxW - vis;
-      final left = '$mOpen${' ' * margin.left}$mClose';
-      final right = '$mOpen${' ' * pad}${' ' * margin.right}$mClose';
+      final left = '$mOpen${' ' * margin.left}$mClose$outerOpen';
+      final right = '$textClose$mOpen${' ' * pad}${' ' * margin.right}$mClose';
       out.add('$left$line$right');
     }
     for (var i = 0; i < margin.bottom; i++) {
@@ -952,20 +1011,54 @@ final class Style {
         : '${underlineSgr.isEmpty ? '' : '\x1b[59m'}$_sgrReset';
     final close = '$sgrClose${linkOpen.isEmpty ? '' : linkClose}';
     final reOpen = '$linkOpen$sgrOpen';
-    final balancedValue = value.replaceAll('\n', '$close\n$reOpen');
+    final lineBreak = '$close\n$reOpen';
 
-    // When underlineSpaces is false and underline is set, wrap each word
-    // individually.
-    if (effectiveUnderline != UnderlineStyle.none && !underlineSpaces) {
-      final result = balancedValue.replaceAll(' ', '$close $reOpen');
-      return '$reOpen$result$close';
-    }
-    if ((isStrikethrough ?? false) && !strikethroughSpaces) {
-      final result = balancedValue.replaceAll(' ', '$close $reOpen');
-      return '$reOpen$result$close';
+    final isStruck = isStrikethrough ?? false;
+    final skipsUnderline = underlineCode != null && !underlineSpaces;
+    final skipsStrike = isStruck && !strikethroughSpaces;
+    if (skipsUnderline || skipsStrike) {
+      // Spaces inside the escape sequences of [value] are not text.
+      final linesOff =
+          '${skipsUnderline ? '\x1b[24m' : ''}${skipsStrike ? '\x1b[29m' : ''}';
+      final linesOn =
+          '${skipsUnderline ? underlineCode : ''}${skipsStrike ? '\x1b[9m' : ''}';
+      // Whether more of this style than those lines shows on a space.
+      final showsOnSpaces = effectiveBg != null ||
+          linkOpen.isNotEmpty ||
+          (isReverse ?? false) ||
+          (isOverline ?? false) ||
+          (underlineCode != null && !skipsUnderline) ||
+          (isStruck && !skipsStrike);
+      final inner = AnsiStateTracker();
+      var isLinkClosed = false;
+      final out = StringBuffer(reOpen);
+      for (final token in tokenizeAnsi(value)) {
+        if (token.isControl) {
+          inner.accept(token.value);
+          out.write(token.value);
+          if (token.value.startsWith('\x1b]8;')) {
+            isLinkClosed = inner.hyperlinkOpenSequence.isEmpty;
+          }
+        } else if (token.value.startsWith(' ')) {
+          if (!showsOnSpaces && inner.openSequence.isEmpty) {
+            out.write('$close $reOpen${token.value.substring(1)}');
+            continue;
+          }
+          // Only the lines stop, so that a background or link has no gaps. A
+          // reset in [value] ended the outer style; it starts again here.
+          _limitState(inner);
+          final innerOpen = inner.sgrOpenSequence;
+          out.write('$sgrOpen$innerOpen$linesOff${token.value}'
+              '${isLinkClosed ? linkOpen : ''}$linesOn$innerOpen');
+          isLinkClosed = false;
+        } else {
+          out.write(token.value.replaceAll('\n', lineBreak));
+        }
+      }
+      return '$out$close';
     }
 
-    return '$reOpen$balancedValue$close';
+    return '$reOpen${value.replaceAll('\n', lineBreak)}$close';
   }
 
   /// Resolve a color, considering [CompleteColor], adaptive colors, and profile.
@@ -1093,21 +1186,24 @@ List<String> _wordWrapLine(String line, int maxWidth) {
     current.add(token);
     currentWidth += token.width;
     if (token.isSpace) lastSpace = current.length - 1;
-    if (currentWidth <= maxWidth || token.isControl) continue;
+    if (token.isControl) continue;
 
-    if (lastSpace case final breakAt?) {
-      emit(current.sublist(0, breakAt));
-      current = current.sublist(breakAt + 1);
-    } else {
-      final overflow = current.removeLast();
-      if (current.any((item) => item.width > 0)) {
+    // The rest after a break at a space can still be too wide.
+    while (currentWidth > maxWidth) {
+      if (lastSpace case final breakAt?) {
+        emit(current.sublist(0, breakAt));
+        current = current.sublist(breakAt + 1);
+      } else {
+        final overflow = current.removeLast();
+        if (!current.any((item) => item.width > 0)) {
+          current.add(overflow); // Too wide for any line.
+          break;
+        }
         emit(current);
         current = [overflow];
-      } else {
-        current.add(overflow);
       }
+      recalculate();
     }
-    recalculate();
   }
 
   if (result.isNotEmpty && current.every((token) => token.isControl)) {
@@ -1205,6 +1301,8 @@ RgbColor _ansi256ToRgb(int idx) {
   }
 }
 
+/// The nearest of the 16 colours. Only a colour with no channel above 64
+/// becomes black, so a grey line stays visible on a black background.
 int _nearestAnsi16(RgbColor rgb) {
   const palette = [
     RgbColor(0, 0, 0),
@@ -1230,16 +1328,18 @@ int _nearestAnsi16(RgbColor rgb) {
     final d = _colorDist(rgb, palette[i]);
     if (d < bestDist) {
       bestDist = d;
-      best = i < 8 ? i : i - 8;
+      best = i;
     }
   }
   return best;
 }
 
+/// The nearest of the 256 colours, without the first 16: terminal colour
+/// schemes change those.
 int _nearestAnsi256(RgbColor rgb) {
-  var best = 0;
+  var best = 16;
   var bestDist = double.infinity;
-  for (var i = 0; i < 256; i++) {
+  for (var i = 16; i < 256; i++) {
     final c = _ansi256Palette[i];
     final d = _colorDist(rgb, c);
     if (d < bestDist) {
@@ -1348,7 +1448,7 @@ String truncateLeft(String s, int maxWidth) {
     }
     kept.write(token.value);
   }
-  return balanceAnsiState(kept.toString());
+  return balanceAnsiState(kept.toString(), limitStyles: true);
 }
 
 /// Visible display width of [s] (number of printable columns after stripping ANSI).

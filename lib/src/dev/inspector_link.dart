@@ -21,6 +21,7 @@ final class InspectorLink {
     this.onChange = _nothing,
     this.patience = const Duration(seconds: 3),
     this.startPatience = const Duration(seconds: 60),
+    this.readFile = readServiceFile,
   });
 
   static void _nothing(List<LogEntry> added) {}
@@ -42,6 +43,13 @@ final class InspectorLink {
   /// The same for an app that `dart_tui dev` says is starting.
   final Duration startPatience;
 
+  /// Reads the service file; tests give their own.
+  final ServiceFile? Function(String root) readFile;
+
+  /// How many reads in a row must miss the service file before the app counts
+  /// as ended. One can miss it while `dart_tui dev` replaces the file.
+  static const _missesToEnd = 3;
+
   /// Tells this inspector from others that watch the same app.
   late final String _client =
       '$pid-${DateTime.now().microsecondsSinceEpoch}-${identityHashCode(this)}';
@@ -60,13 +68,23 @@ final class InspectorLink {
   Future<void> _run() async {
     final failing = Stopwatch();
     Object? waitingFor;
+    var misses = 0;
     void fail(Duration patience, LinkState state) {
       failing.start();
       _state(failing.elapsed < patience ? state : LinkState.unreachable);
     }
 
     while (!_closed) {
-      final file = uri == null ? readServiceFile(root) : null;
+      final file = uri == null ? readFile(root) : null;
+      if (uri == null && file == null) {
+        if (misses < _missesToEnd) misses++;
+        if (misses < _missesToEnd) {
+          await _sleep(const Duration(milliseconds: 200));
+          continue;
+        }
+      } else {
+        misses = 0;
+      }
       final target = uri ?? file?.uri;
       // Each address, and each start, gets the whole patience.
       final now = target ?? file?.session;

@@ -122,6 +122,22 @@ final class BarChartModel extends Model {
 
   bool get _isAscii => glyphs == ChartGlyphs.ascii;
 
+  /// This chart with other [styles], for example after a change of theme.
+  /// Everything else stays as it is.
+  BarChartModel withStyles(ChartStyles styles) => BarChartModel(
+        bars: bars,
+        width: width,
+        height: height,
+        direction: direction,
+        min: min,
+        max: max,
+        showValues: showValues,
+        formatValue: formatValue,
+        emptyText: emptyText,
+        glyphs: glyphs,
+        styles: styles,
+      );
+
   @override
   (Model, Cmd?) update(Msg msg) => (this, null);
 

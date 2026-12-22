@@ -37,13 +37,13 @@ last releases were in 2023 and 2021.
 
 | Package | Downloads (30 days) | Latest version |
 |---|---|---|
-| mason_logger | 1,538,187 | 0.3.6, Sep 2026 |
-| prompts | 1,285,765 | 2.0.0, Jun 2021 |
-| cli_completion | 894,825 | 0.7.0, Dec 2026 |
-| dart_console | 459,198 | 5.1.2, Oct 2026 |
-| interact | 372,342 | 2.2.0, Feb 2023 |
-| nocterm | 216,490 | 0.9.0, Aug 2026 |
-| dart_tui | 5,484 | 3.3.0, Nov 2026 |
+| mason_logger | 1,494,328 | 0.3.6, Sep 2026 |
+| prompts | 1,252,117 | 2.0.0, Jun 2021 |
+| cli_completion | 871,624 | 0.7.0, Dec 2026 |
+| dart_console | 447,252 | 5.1.2, Oct 2026 |
+| interact | 362,558 | 2.2.0, Feb 2023 |
+| nocterm | 214,181 | 0.9.0, Aug 2026 |
+| dart_tui | 5,436 | 3.5.0, Dec 2026 |
 
 These are pub.dev numbers from 22 December 2026. They include CI machines, so
 they do not count people.
@@ -83,24 +83,24 @@ with a clear error. dart_tui asks a plain text question and reads a line.
 nocterm and dart_tui both do this, in different styles.
 
 nocterm works like Flutter. You write components, call `setState`, and lay things
-out with `Row`, `Column` and `Expanded`. It also has markdown, images, navigation
-and text selection.
+out with `Row`, `Column` and `Expanded`. It also has markdown, images, navigation,
+dialogs and text selection.
 
 dart_tui follows the Elm style. You write a model, an `update` function that
-returns the next model, and a `view` function for what to draw. It has 17
-components, such as a table, a tree and a filtered list. Its layout is simpler:
-you join blocks of text.
+returns the next model, and a `view` function for what to draw. It has 27
+components, such as a table, a tree, charts, dialogs and a command palette. Its flexible
+layout is newer than nocterm's.
 
 Both reload your code while the app runs, and both have test tools that send keys
-and read the screen.
+and read the screen. nocterm shows frame times, memory and CPU in an overlay on
+the app. dart_tui shows messages, commands and frames in a second terminal.
 
 ## Where dart_tui is weaker
 
 - It is young. The first release was in March 2026.
 - It has the fewest downloads of the seven, and one person maintains it.
-- Its layout is more basic than nocterm's.
-- CI runs its unit tests on Windows, but its raw key input was not proven in a
-  real Windows console.
+- Its flexible layout is newer than nocterm's, with fewer layout components.
+- CI tests it in a real Windows console, but it was not tested on Windows 10.
 
 If one of these matters to you, pick one of the others.
 
