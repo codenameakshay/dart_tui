@@ -1,5 +1,6 @@
-/// The `dart_tui` executable: `dart_tui create` makes a starter project and
-/// `dart_tui dev` runs an app with hot reload.
+/// The `dart_tui` executable: `dart_tui create` makes a starter project,
+/// `dart_tui dev` runs an app with hot reload, and `dart_tui devtools` shows
+/// what that app does.
 ///
 /// Internal: bin/dart_tui.dart runs it. Not exported.
 library;
@@ -12,6 +13,7 @@ import 'package:path/path.dart' as p;
 
 import '../cli.dart';
 import '../dev/dev.dart';
+import '../dev/devtools.dart';
 import 'templates.g.dart';
 
 /// Runs [executable] in [workingDirectory], sends each output line to [log]
@@ -37,6 +39,7 @@ class DartTuiRunner extends CliRunner<int> {
             version: packageVersion) {
     addCommand(CreateCommand(runProcess ?? _runProcess));
     addCommand(DevCommand());
+    addCommand(DevtoolsCommand());
   }
 
   @override
