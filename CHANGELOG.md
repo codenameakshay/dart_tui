@@ -79,7 +79,8 @@ No public signature changed, but these change what you see:
 - `stripAnsi`, `getWidth` and everything that reads escape sequences no longer
   slow down sharply on text with many OSC or DCS strings that never end.
 - `ViewportModel`: rows with many styles on at once keep them in tmux.
-<!-- PENDING 3.5.0: TextAreaModel, Up and Down on wrapped lines with wide characters -->
+- `TextAreaModel`: on wrapped lines with wide characters, Up always moves up one
+  row and Down no longer skips one.
 - The cell renderer no longer draws parts of escape sequences such as `ESC ( B`,
   or of broken ones.
 
