@@ -43,7 +43,7 @@ last releases were in 2023 and 2021.
 | dart_console | 459,198 | 5.1.2, Oct 2026 |
 | interact | 372,342 | 2.2.0, Feb 2023 |
 | nocterm | 216,490 | 0.9.0, Aug 2026 |
-| dart_tui | 5,484 | 3.4.0, Dec 2026 |
+| dart_tui | 5,484 | 3.5.0, Dec 2026 |
 
 These are pub.dev numbers from 22 December 2026. They include CI machines, so
 they do not count people.
@@ -87,8 +87,8 @@ out with `Row`, `Column` and `Expanded`. It also has markdown, images, navigatio
 and text selection.
 
 dart_tui follows the Elm style. You write a model, an `update` function that
-returns the next model, and a `view` function for what to draw. It has 20
-components, such as a table, a tree, charts and a filtered list. Its flexible
+returns the next model, and a `view` function for what to draw. It has 27
+components, such as a table, a tree, charts, dialogs and a command palette. Its flexible
 layout is newer than nocterm's.
 
 Both reload your code while the app runs, and both have test tools that send keys
