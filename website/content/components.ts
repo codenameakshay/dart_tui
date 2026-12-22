@@ -565,7 +565,7 @@ final rendered = 'hello\${cursor.view().content}world'; // → hello█world`,
       { keys: "↑ / ↓, k / j", action: "Scroll line" },
       { keys: "pgup / pgdn", action: "Scroll page" },
     ],
-    related: ["pager", "text-area"],
+    related: ["gum-helpers", "text-area"],
   },
   {
     slug: "timer",

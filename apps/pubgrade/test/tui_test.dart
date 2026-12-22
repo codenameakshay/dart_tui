@@ -281,7 +281,7 @@ void main() {
     Future<int> microseconds(TuiTester tester) async {
       final clock = Stopwatch()..start();
       for (final key in ['down', 'up']) {
-        for (var i = 0; i < 20; i++) {
+        for (var i = 0; i < 10; i++) {
           await tester.press(key);
         }
       }
@@ -291,17 +291,17 @@ void main() {
     // Only the rows on screen are drawn, so a key in a long list costs little
     // more than in one that just fills the screen: about 3 times, because the
     // header counts every package. Drawing every row makes it 10 times and
-    // more. The two lists take turns and their best rounds are compared,
+    // more. The two lists take turns, and the best of many short rounds counts,
     // because a limit in milliseconds fails on a busy machine.
     final short = await list(40), long = await list(2000);
     var bestShort = await microseconds(short);
     var bestLong = await microseconds(long);
-    for (var round = 1; round < 8; round++) {
+    for (var round = 1; round < 16; round++) {
       bestShort = math.min(bestShort, await microseconds(short));
       bestLong = math.min(bestLong, await microseconds(long));
     }
     expect(bestLong / bestShort, lessThan(7),
-        reason: '40 keys: $bestLong µs in 2000 packages, '
+        reason: '20 keys: $bestLong µs in 2000 packages, '
             '$bestShort µs in 40');
 
     expect(long.screen, contains('› [ ] package_0000'));
