@@ -51,6 +51,53 @@ void main() {
     );
   });
 
+  group('tab content with a style that does nothing stays byte for byte:', () {
+    const content = 'a\tb\nlonger line\n\n  \x1b[31mred\x1b[0m end ';
+
+    void unchanged(String name, TabsStyles styles, [ColorProfile? profile]) =>
+        test(name, () {
+          if (profile != null) Style.defaultProfile = profile;
+          final view = TabsModel(tabs: const [('One', content)], styles: styles)
+              .view()
+              .content;
+          expect(view.substring(view.indexOf('\n\n') + 2), content);
+        });
+
+    unchanged('default styles', TabsStyles.defaults);
+    unchanged('no styles', const TabsStyles());
+    // ignore: prefer_const_constructors
+    unchanged('a style made at run time', TabsStyles(content: Style()));
+    unchanged(
+        'only a colour, with NO_COLOR',
+        const TabsStyles(content: Style(foregroundRgb: RgbColor(1, 2, 3))),
+        ColorProfile.noColor);
+
+    test('but a limit and a transform still apply', () {
+      for (final (style, expected) in [
+        (const Style(maxWidth: 2), 'ab\ncd'),
+        (const Style(maxHeight: 1), 'abc '),
+        (const Style(inline: true), 'abc cdef'),
+        (Style(transform: (text) => '<$text>'), '<abc \ncdef>'),
+      ]) {
+        final view = TabsModel(
+          tabs: const [('One', 'abc\ncdef')],
+          styles: TabsStyles(content: style),
+        ).view().content;
+        expect(view.substring(view.indexOf('\n\n') + 2), expected);
+      }
+    });
+  });
+
+  test('default text is readable on a white background', () {
+    // Styles that these components did not apply, or only in part, before.
+    for (final style in [
+      TabsStyles.defaults.content,
+      TreeStyles.defaults.label
+    ]) {
+      expect(style.render('x'), 'x', reason: "the terminal's own colour");
+    }
+  });
+
   group('a styled part does not end the style around it:', () {
     const red = Style(foregroundRgb: RgbColor(255, 0, 0));
     const outer = Style(foregroundRgb: RgbColor(0, 0, 255), isBold: true);

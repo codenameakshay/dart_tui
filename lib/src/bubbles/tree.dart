@@ -52,7 +52,8 @@ final class TreeStyles {
   /// Applied to the tree branch characters (`├─`, `└─`, `│ `).
   final Style connector;
 
-  /// Applied to regular (non-selected) node labels.
+  /// Applied to regular (non-selected) node labels. By default they have the
+  /// terminal's own colour, which is readable on light and dark backgrounds.
   final Style label;
 
   /// Applied to the label of the node under the cursor.
@@ -67,7 +68,6 @@ final class TreeStyles {
   /// Beautiful defaults using the Catppuccin Mocha palette.
   static const TreeStyles defaults = TreeStyles(
     connector: Style(foregroundRgb: RgbColor(88, 91, 112)), // Surface2
-    label: Style(foregroundRgb: RgbColor(205, 214, 244)), // Text
     selectedLabel: Style(
       foregroundRgb: RgbColor(30, 30, 46), // Base (dark on accent bg)
       backgroundRgb: RgbColor(203, 166, 247), // Mauve
