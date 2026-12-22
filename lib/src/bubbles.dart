@@ -4,6 +4,7 @@ library;
 export 'bubbles/bar_chart.dart';
 export 'bubbles/canvas.dart';
 export 'bubbles/chart.dart' show ChartGlyphs, ChartStyles, ChartValueFormat;
+export 'bubbles/command_palette.dart';
 export 'bubbles/cursor.dart';
 export 'bubbles/multi_select.dart';
 export 'bubbles/file_picker.dart';
