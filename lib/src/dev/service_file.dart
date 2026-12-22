@@ -28,7 +28,8 @@ typedef ServiceFile = ({String session, Uri? uri});
 /// another machine, so one that does was not written by `dart_tui dev`.
 ServiceFile? readServiceFile(String root) {
   final file = File(serviceFilePath(root));
-  for (var attempt = 1;; attempt++) {
+  final clock = Stopwatch()..start();
+  while (true) {
     try {
       final json = jsonDecode(file.readAsStringSync());
       if (json
@@ -46,9 +47,13 @@ ServiceFile? readServiceFile(String root) {
         }
       }
     } on FileSystemException catch (error) {
-      // On Windows, opening the file while `dart_tui dev` renames over it can
-      // briefly hit ERROR_SHARING_VIOLATION (32).
-      if (Platform.isWindows && error.osError?.errorCode == 32 && attempt < 5) {
+      // While `dart_tui dev` renames over the file, Windows locks it
+      // (ERROR_SHARING_VIOLATION, 32): 3 to 12 ms as a rule, 60 ms at times.
+      // This blocks the inspector's screen, so it gives up after about 50 ms,
+      // the last sleep included. The callers read again.
+      if (Platform.isWindows &&
+          error.osError?.errorCode == 32 &&
+          clock.elapsedMilliseconds < 35) {
         sleep(const Duration(milliseconds: 5));
         continue;
       }
