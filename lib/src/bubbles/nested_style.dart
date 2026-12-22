@@ -1,7 +1,7 @@
 import 'style.dart';
 
 /// A reset, alone or in front of other codes: `ESC[0m`, `ESC[m`, `ESC[0;31m`.
-final _reset = RegExp('\x1b\\[0*(?:;([\\d;:]*))?m');
+final _reset = RegExp('\x1b\\[0*(?:;0*)*(?:;(0*[1-9][\\d;:]*))?m');
 
 /// Renders [text] with [style], like [Style.render], for a [text] that can
 /// hold styled parts of its own.
@@ -20,6 +20,7 @@ String renderAround(Style style, String text) {
       .render('\x00')
       .split('\x00')
       .first;
+  if (open.isEmpty) return style.render(text);
   return style.render(text.replaceAllMapped(_reset, (match) {
     final rest = match[1] ?? '';
     return '\x1b[0m$open${rest.isEmpty ? '' : '\x1b[${rest}m'}';

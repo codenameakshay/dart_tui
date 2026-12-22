@@ -128,20 +128,46 @@ void main() {
         isBold: true,
       );
       final view = TabsModel(
-        tabs: [('One', 'a \x1b[0;31mb\x1b[0m c \x1b[31md\x1b[m e')],
+        tabs: [
+          (
+            'One',
+            'a \x1b[0;31mb\x1b[0m c \x1b[31md\x1b[m e '
+                '\x1b[0;0;31mf\x1b[0;0m g \x1b[0;;31mh\x1b[;;m i'
+          ),
+        ],
         styles: const TabsStyles(content: styled),
       ).view().content;
       final cells = _parseCells(view.split('\n').last);
-      final b = cells.firstWhere((c) => c.char == 'b');
-      expect(b.fg, '31');
-      expect(b.bg, '48;2;40;40;40');
-      expect(b.bold, isTrue);
-      for (final ch in ['c', 'e']) {
+      for (final ch in ['b', 'f', 'h']) {
+        final cell = cells.firstWhere((c) => c.char == ch);
+        expect(cell.fg, '31', reason: ch);
+        expect(cell.bg, '48;2;40;40;40', reason: ch);
+        expect(cell.bold, isTrue, reason: ch);
+      }
+      for (final ch in ['c', 'e', 'g', 'i']) {
         final cell = cells.firstWhere((c) => c.char == ch);
         expect(cell.fg, '38;2;0;0;255', reason: ch);
         expect(cell.bg, '48;2;40;40;40', reason: ch);
         expect(cell.bold, isTrue, reason: ch);
       }
+    });
+
+    test('empty outer style leaves nested resets untouched', () {
+      const input = 'a \x1b[0;31mb\x1b[m c';
+      final plainView = TabsModel(
+        tabs: const [('One', input)],
+        styles: const TabsStyles(content: Style()),
+      ).view().content;
+      expect(plainView, endsWith('\n$input'));
+
+      Style.defaultProfile = ColorProfile.noColor;
+      const colorOnly = Style(foregroundRgb: RgbColor(0, 0, 255));
+      const noColorInput = 'a \x1b[0;1mb\x1b[m c';
+      final noColorView = TabsModel(
+        tabs: const [('One', noColorInput)],
+        styles: const TabsStyles(content: colorOnly),
+      ).view().content;
+      expect(noColorView, endsWith('\n$noColorInput'));
     });
 
     test('padding keeps the outer style with nested parts at start and end',
@@ -184,11 +210,17 @@ void main() {
     });
 
     test('style profile overrides defaultProfile', () {
+      const darkBlue = Style(
+        foregroundRgb: RgbColor(0, 0, 128),
+        isBold: true,
+        profile: ColorProfile.ansi,
+      );
       final ansiView = TabsModel(
         tabs: [('One', 'a ${red.render('b')} c')],
-        styles: TabsStyles(content: outer.withProfile(ColorProfile.ansi)),
+        styles: const TabsStyles(content: darkBlue),
       ).view().content;
       expect(ansiView, contains('b\x1b[0m\x1b[1m\x1b[34m c'));
+      expect(ansiView, isNot(contains('38;2;0;0;128')));
     });
 
     test('underlineSpaces: false keeps spaces un-underlined after a reset', () {

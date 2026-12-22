@@ -94,65 +94,138 @@ void main() {
     const grey = {0, 7, 8, 15};
     int slot(Style style) {
       final code = int.parse(
-          RegExp(r'\x1b\[(3\d|9\d)m').firstMatch(style.render('x'))![1]!);
+          RegExp(r'\x1b\[(3[0-7]|9[0-7])m').firstMatch(style.render('x'))![1]!);
       return code >= 90 ? code - 82 : code - 30;
     }
 
+    void checkSeries(List<Style> series, String name,
+        {bool skipFirst = false}) {
+      final slots = [for (final style in series) slot(style)];
+      final checked = skipFirst ? slots.skip(1) : slots;
+      expect(checked.any(grey.contains), isFalse, reason: '$name: $slots');
+      for (var i = 1; i < slots.length; i++) {
+        expect(slots[i], isNot(slots[i - 1]), reason: '$name: $slots');
+      }
+      expect(slots.last, isNot(slots.first), reason: '$name: $slots');
+    }
+
     Style.defaultProfile = ColorProfile.ansi;
-    for (final theme in Theme.builtIn) {
-      for (final dark in [true, false]) {
-        Style.hasDarkBackground = dark;
+    for (final dark in [true, false]) {
+      Style.hasDarkBackground = dark;
+      checkSeries(ChartStyles.defaults.series, 'ChartStyles.defaults');
+      for (final theme in Theme.builtIn) {
         // On purpose: no green is readable on every dark and light terminal,
         // and high-contrast-light uses black for green and yellow.
-        final statuses = [
-          if (theme != Theme.auto && theme != Theme.highContrastLight) ...[
-            theme.success,
-            theme.warning,
-          ],
-          theme.error,
-        ];
-        for (final style in statuses) {
-          expect(grey, isNot(contains(slot(style))), reason: theme.name);
+        if (theme != Theme.auto && theme != Theme.highContrastLight) {
+          expect(const {2, 10}, contains(slot(theme.success)),
+              reason: '${theme.name} success');
         }
-        for (final styles in [theme.chartStyles, ChartStyles.defaults]) {
-          final slots = [for (final style in styles.series) slot(style)];
-          // The first series can be the accent, which is text on auto.
-          expect(slots.skip(1).any(grey.contains), isFalse,
-              reason: '${theme.name}: $slots');
-          for (var i = 1; i < slots.length; i++) {
-            expect(slots[i], isNot(slots[i - 1]),
-                reason: '${theme.name}: $slots');
-          }
+        if (theme != Theme.highContrastLight) {
+          expect(const {3, 11}, contains(slot(theme.warning)),
+              reason: '${theme.name} warning');
         }
+        expect(const {1, 9}, contains(slot(theme.error)),
+            reason: '${theme.name} error');
+        if (!(theme == Theme.auto && dark)) {
+          expect(grey, isNot(contains(slot(theme.accent))),
+              reason: '${theme.name} accent');
+          expect(grey, isNot(contains(slot(theme.focusBorder))),
+              reason: '${theme.name} focusBorder');
+        }
+        // On auto with a dark background, the first series is the accent (grey).
+        checkSeries(theme.chartStyles.series, theme.name,
+            skipFirst: theme == Theme.auto && dark);
       }
     }
   });
 
   test('a 16-colour slot does not change the other profiles', () {
-    Style plain(Style style) => Style(
-        foregroundRgb: style.foregroundRgb,
-        adaptiveForeground: style.adaptiveForeground);
-    for (final profile in [ColorProfile.trueColor, ColorProfile.ansi256]) {
+    CompleteColor? dropAnsi(CompleteColor? c) =>
+        c == null || (c.trueColor == null && c.ansi256 == null)
+            ? null
+            : CompleteColor(trueColor: c.trueColor, ansi256: c.ansi256);
+    Style withoutAnsi(Style s) => Style(
+          foreground256: s.foreground256,
+          background256: s.background256,
+          foregroundRgb: s.foregroundRgb,
+          backgroundRgb: s.backgroundRgb,
+          foregroundComplete: dropAnsi(s.foregroundComplete),
+          backgroundComplete: dropAnsi(s.backgroundComplete),
+          adaptiveForeground: s.adaptiveForeground,
+          adaptiveBackground: s.adaptiveBackground,
+          isBold: s.isBold,
+          isDim: s.isDim,
+          isItalic: s.isItalic,
+          isUnderline: s.isUnderline,
+          underlineStyle: s.underlineStyle,
+          underlineColor: s.underlineColor,
+          isStrikethrough: s.isStrikethrough,
+          isReverse: s.isReverse,
+          isBlink: s.isBlink,
+          isOverline: s.isOverline,
+          border: s.border,
+          borderForeground: s.borderForeground,
+          borderBackground: s.borderBackground,
+          profile: s.profile,
+        );
+    Theme withoutAnsiTheme(Theme t) => Theme(
+          name: t.name,
+          base: withoutAnsi(t.base),
+          muted: withoutAnsi(t.muted),
+          accent: withoutAnsi(t.accent),
+          highlight: withoutAnsi(t.highlight),
+          success: withoutAnsi(t.success),
+          warning: withoutAnsi(t.warning),
+          error: withoutAnsi(t.error),
+          border: withoutAnsi(t.border),
+          focusBorder: withoutAnsi(t.focusBorder),
+        );
+
+    final fgCode = RegExp(r'\x1b\[(?:38|3[0-7]|9[0-7])');
+    for (final profile in [
+      ColorProfile.trueColor,
+      ColorProfile.ansi256,
+      ColorProfile.noColor,
+    ]) {
       Style.defaultProfile = profile;
-      for (final style in [
-        for (final theme in [
-          Theme.catppuccin,
-          Theme.nord,
-          Theme.dracula,
-          Theme.auto
-        ]) ...[
-          theme.success,
-          theme.warning,
-          theme.error,
-          ...theme.chartStyles.series,
-        ],
-        ...ChartStyles.defaults.series,
-      ]) {
-        final colors = Style(
-            foregroundRgb: style.foregroundRgb,
-            foregroundComplete: style.foregroundComplete,
-            adaptiveForeground: style.adaptiveForeground);
-        expect(colors.render('x'), plain(style).render('x'));
+      for (final dark in [true, false]) {
+        Style.hasDarkBackground = dark;
+        for (final theme in Theme.builtIn) {
+          final stripped = withoutAnsiTheme(theme);
+          final painted = theme.paint(newView('x'));
+          final strippedPainted = stripped.paint(newView('x'));
+          expect(painted.backgroundColor, strippedPainted.backgroundColor,
+              reason: '${theme.name}, ${profile.name}');
+          expect(painted.foregroundColor, strippedPainted.foregroundColor,
+              reason: '${theme.name}, ${profile.name}');
+          expect(_views(theme), _views(stripped),
+              reason: '${theme.name}, ${profile.name}, dark=$dark');
+          for (final style in [
+            theme.accent,
+            theme.success,
+            theme.warning,
+            theme.error,
+            theme.focusBorder,
+            ...theme.chartStyles.series,
+          ]) {
+            final rendered = style.render('x');
+            expect(rendered, withoutAnsi(style).render('x'),
+                reason: '${theme.name}, ${profile.name}, dark=$dark');
+            if (profile != ColorProfile.noColor) {
+              expect(rendered, matches(fgCode),
+                  reason: '${theme.name}, ${profile.name}, dark=$dark');
+            }
+          }
+        }
+        for (final style in ChartStyles.defaults.series) {
+          final rendered = style.render('x');
+          expect(rendered, withoutAnsi(style).render('x'),
+              reason: 'ChartStyles.defaults, ${profile.name}, dark=$dark');
+          if (profile != ColorProfile.noColor) {
+            expect(rendered, matches(fgCode),
+                reason: 'ChartStyles.defaults, ${profile.name}, dark=$dark');
+          }
+        }
       }
     }
   });
