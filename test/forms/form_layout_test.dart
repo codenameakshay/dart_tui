@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dart_tui/dart_tui.dart';
@@ -604,5 +605,189 @@ void main() {
     await t.press('enter');
     final values = (await t.done()).outcome as FormValues;
     expect(values.get<String>('file'), endsWith(p.join('sub', 'notes.txt')));
+  });
+
+  test('a file field that hides itself submits, leaves, and checks page rules',
+      () async {
+    final dir = Directory.systemTemp.createTempSync('form_file_hide');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    File(p.join(dir.path, 'a.txt')).createSync();
+
+    // Last field on a single-page form: hiding itself still submits.
+    final single = TuiTester(Form([
+      Group([
+        Field.input(key: 'prev', title: 'Prev', initial: 'ok'),
+        Field.file(
+          key: 'file',
+          title: 'File',
+          initialDir: dir.path,
+          hidden: (v) => v.get<String>('file') != null,
+        ),
+      ]),
+    ]));
+    addTearDown(single.dispose);
+    await single.waitFor((s) => s.contains('a.txt'));
+    await single.press('tab');
+    await single.press('enter');
+    expect((single.model! as Form).submitted, isTrue);
+    expect(
+        ((await single.done()).outcome as FormValues).toMap(), {'prev': 'ok'});
+
+    // Last field on page 0: hiding itself still runs page 0 rules.
+    final paged = TuiTester(Form([
+      Group([
+        Field.input(key: 'a', title: 'A', initial: 'bad'),
+        Field.file(
+          key: 'file',
+          title: 'File',
+          initialDir: dir.path,
+          hidden: (v) => v.get<String>('file') != null,
+        ),
+      ]),
+      Group([Field.confirm(key: 'b', title: 'B')]),
+    ], validate: (v) => {'a': v.get<String>('a') == 'bad' ? 'Fix A.' : null}));
+    addTearDown(paged.dispose);
+    await paged.waitFor((s) => s.contains('a.txt'));
+    await paged.press('tab');
+    await paged.press('enter');
+    expect((paged.model! as Form).groupIndex, 0);
+    expect(paged.screen, contains('✗ Fix A.'));
+
+    // Hiding its own middle page advances forward to page 2, not back to 0.
+    final three = TuiTester(Form([
+      Group([Field.input(key: 'a', title: 'A')]),
+      Group([
+        Field.file(key: 'file', title: 'File', initialDir: dir.path),
+      ], hidden: (v) => v.get<String>('file') != null),
+      Group([Field.confirm(key: 'c', title: 'C')]),
+    ]));
+    addTearDown(three.dispose);
+    await three.press('enter');
+    await three.waitFor((s) => s.contains('a.txt'));
+    await three.press('enter');
+    expect((three.model! as Form).groupIndex, 2);
+    expect(three.screen, contains('› C'));
+
+    // Hiding itself while an earlier field's check is running waits on page 0.
+    final check = Completer<String?>();
+    final waiting = TuiTester(Form([
+      Group([
+        Field.input(
+          key: 'a',
+          title: 'A',
+          initial: 'x',
+          validateAsync: AsyncCheck((_) => check.future,
+              debounce: const Duration(hours: 1)),
+        ),
+        Field.file(
+          key: 'file',
+          title: 'File',
+          initialDir: dir.path,
+          hidden: (v) => v.get<String>('file') != null,
+        ),
+      ]),
+      Group([Field.confirm(key: 'b', title: 'B')]),
+    ]));
+    addTearDown(waiting.dispose);
+    await waiting.waitFor((s) => s.contains('a.txt'));
+    await waiting.press('tab');
+    await waiting.press('enter');
+    expect((waiting.model! as Form).groupIndex, 0);
+    expect(waiting.screen, contains('checking… · esc cancel'));
+    check.complete(null);
+    await waiting.waitFor((s) => s.contains('› B'));
+    expect((waiting.model! as Form).groupIndex, 1);
+  });
+
+  test('file field in the middle of a page with validate, right, and tiny size',
+      () async {
+    final dir = Directory.systemTemp.createTempSync('form_file_mid');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    File(p.join(dir.path, 'a.bad')).createSync();
+    File(p.join(dir.path, 'b.txt')).createSync();
+
+    final t = TuiTester(Form([
+      Group([
+        Field.text(key: 'note', title: 'Note'),
+        Field.file(
+          key: 'file',
+          title: 'File',
+          initialDir: dir.path,
+          validate: (path) =>
+              path != null && path.endsWith('.bad') ? 'Wrong file.' : null,
+        ),
+        Field.confirm(key: 'ok', title: 'OK?'),
+      ]),
+    ]));
+    addTearDown(t.dispose);
+    expect(t.screen, contains('enter new line'));
+    await t.waitFor((s) => s.contains('a.bad'));
+    await t.press('tab');
+    await t.press('right');
+    expect(t.screen, contains('› File'));
+    expect(t.screen, contains('(•) a.bad'));
+    await t.press('enter');
+    expect(t.screen, contains('✗ Wrong file.'));
+    expect(t.screen, contains('› File'));
+
+    // Tiny sizes with loaded entries, a selected file, and an error stay in bounds.
+    final withErr = t.model! as Form;
+    for (final (w, h) in [(1, 1), (5, 2), (16, 4), (20, 5)]) {
+      final view = sized(withErr, w, h).view();
+      final rows = view.content.split('\n');
+      expect(rows.length, lessThanOrEqualTo(h), reason: '$w x $h');
+      expect(rows.map(getWidth), everyElement(lessThanOrEqualTo(w)),
+          reason: '$w x $h');
+    }
+
+    await t.press('down');
+    await t.press('enter');
+    expect(t.screen, contains('› OK?'));
+    expect(t.screen, contains('(•) b.txt'));
+    await t.press('enter');
+    final values = (await t.done()).outcome as FormValues;
+    expect(values.get<String>('file'), endsWith('b.txt'));
+  });
+
+  test('enter on a file with validateAsync starts the check without a debounce',
+      () async {
+    final dir = Directory.systemTemp.createTempSync('form_file_async');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    File(p.join(dir.path, 'a.txt')).createSync();
+
+    var form = Form([
+      Group([
+        Field.file(
+          key: 'file',
+          title: 'File',
+          initialDir: dir.path,
+          validateAsync:
+              AsyncCheck((_) => null, debounce: const Duration(hours: 1)),
+        ),
+      ]),
+    ]);
+    final loaded = await form.init()!();
+    form = form.update(loaded!).$1 as Form;
+    final (next, cmd) = form.update(keyPressFor('enter'));
+    expect((next as Form).submitted, isFalse);
+    final msg = await cmd!();
+    expect(msg, isNot(isA<BatchMsg>()));
+    final done = next.update(msg!).$1 as Form;
+    expect(done.submitted, isTrue);
+  });
+
+  test('hidden file or text fields on a note-only form still submit on enter',
+      () {
+    for (final hidden in [
+      Field.file(key: 'f'),
+      Field.text(key: 't'),
+    ]) {
+      final form = Form([
+        Group([hidden], hidden: (_) => true),
+        Group([Field.note(title: 'Done')]),
+      ]);
+      expect(lines(form).last, contains('enter submit'));
+      expect(press(form, ['enter']).submitted, isTrue);
+    }
   });
 }

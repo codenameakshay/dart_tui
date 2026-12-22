@@ -449,11 +449,18 @@ void _requireUniqueOptionValues<T>(List<Option<T>> options) {
 Future<FormField?> askPlainField(
   FormField field,
   PlainSession io,
-  FormValues values,
-) async {
+  FormValues values, {
+  bool requireInput = false,
+}) async {
   var asked = field;
   for (var isFirst = true;; isFirst = false) {
-    final answer = await _askOnce(asked, io, values, describe: isFirst);
+    final answer = await _askOnce(
+      asked,
+      io,
+      values,
+      describe: isFirst,
+      requireInput: requireInput,
+    );
     if (answer == null) return null;
     var error = answer.validate();
     asked = field;
@@ -489,6 +496,7 @@ Future<FormField?> _askOnce(
   PlainSession io,
   FormValues values, {
   required bool describe,
+  bool requireInput = false,
 }) async {
   final title = field.titleText(values);
   final description = field.descriptionText(values) ?? '';
@@ -505,6 +513,7 @@ Future<FormField?> _askOnce(
 
   switch (field) {
     case _NoteField():
+      if (requireInput) return null;
       for (final line in heading) {
         if (line.isNotEmpty) io.writeln(line);
       }
@@ -568,7 +577,7 @@ Future<FormField?> _askOnce(
         }
       }
     case _SelectField():
-      if (field.options.isEmpty) return field;
+      if (field.options.isEmpty) return requireInput ? null : field;
       final i = await io.askChoice(
         heading,
         [for (final o in field.options) o.label],
@@ -576,7 +585,7 @@ Future<FormField?> _askOnce(
       );
       return i == null ? null : field._pick(i);
     case _MultiSelectField():
-      if (field.options.isEmpty) return field;
+      if (field.options.isEmpty) return requireInput ? null : field;
       final picks = await io.askMany(
         heading,
         [for (final o in field.options) o.label],

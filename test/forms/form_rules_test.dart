@@ -230,4 +230,251 @@ void main() {
     );
     expect(await run('2026-03-14\n2026-03-13\n'), isNull);
   });
+
+  test('submit checks earlier pages before waiting for checks or running rules',
+      () async {
+    final answers = <Completer<String?>>[];
+    final t = TuiTester(Form([
+      Group([date('departure', 14)]),
+      Group([
+        Field.input(
+          key: 'code',
+          title: 'Code',
+          validateAsync: AsyncCheck((_) {
+            answers.add(Completer());
+            return answers.last.future;
+          }, debounce: const Duration(hours: 1)),
+        ),
+      ]),
+    ], validate: (v) {
+      return {
+        'departure': v.get<String>('code') == 'x' ? 'Closed.' : null,
+      };
+    }));
+    addTearDown(t.dispose);
+    await t.press('enter');
+    await t.type('x');
+    await t.press('enter');
+    expect((t.model! as Form).groupIndex, 0);
+    expect(t.screen, contains('✗ Closed.'));
+    expect(t.screen, isNot(contains('checking… · esc cancel')));
+  });
+
+  test('submit validates late-revealed earlier fields before running rules',
+      () async {
+    Form build() => Form([
+          Group([
+            Field.date(
+              key: 'departure',
+              title: 'Departure',
+              hidden: (v) => v.get<bool>('book') != true,
+            ),
+          ]),
+          Group([
+            Field.confirm(key: 'book', title: 'Book?'),
+            date('return', 13),
+          ]),
+        ], validate: (v) => !v.has('departure') ? const {} : returnRule(v));
+
+    final tui = press(build(), ['y', 'tab', 'enter']);
+    expect(tui.groupIndex, 0);
+    expect(errorOf(tui, 'departure'), 'Enter a date.');
+
+    final out = CaptureSink();
+    final values = await build().run(options: [
+      withPlainMode(),
+      withEnvironment(const {}),
+      withInput(Stream.value(utf8.encode('y\n\n2026-03-14\n2026-03-15\n'))),
+      withOutput(out),
+    ]);
+    expect(values!.toMap(), {
+      'departure': CalendarDate(2026, 3, 14),
+      'book': true,
+      'return': CalendarDate(2026, 3, 15),
+    });
+  });
+
+  test('submit checks all pages at once and focuses the first broken field',
+      () {
+    var calls = 0;
+    var form = Form([
+      Group([Field.input(key: 'a', title: 'A', initial: '1')]),
+      Group([Field.input(key: 'b', title: 'B', initial: '2')]),
+    ], validate: (v) {
+      calls++;
+      return v.get<String>('b') == '2x'
+          ? {'a': 'Err A.', 'b': 'Err B.'}
+          : const {};
+    });
+    form = press(form, ['enter']);
+    expect(calls, 1);
+    form = press(form, ['x', 'enter']);
+    expect(calls, 2);
+    expect(form.groupIndex, 0);
+    expect(errorOf(form, 'a'), 'Err A.');
+    expect(errorOf(form, 'b'), 'Err B.');
+  });
+
+  test('passing rules on retry clears old rule errors on submit', () {
+    var blocked = true;
+    var form = Form([
+      Group([Field.input(key: 'a', title: 'A', initial: 'x')]),
+    ], validate: (_) => {'a': blocked ? 'Wait.' : null});
+    form = press(form, ['enter']);
+    expect(errorOf(form, 'a'), 'Wait.');
+    blocked = false;
+    form = press(form, ['enter']);
+    expect(form.submitted, isTrue);
+    expect(errorOf(form, 'a'), isNull);
+  });
+
+  test('clearing a rule error keeps a failed check with the same message',
+      () async {
+    final answers = <Completer<String?>>[];
+    final t = TuiTester(Form([
+      Group([
+        Field.confirm(key: 'gift', title: 'Gift?'),
+        Field.input(
+          key: 'code',
+          title: 'Code',
+          initial: 'x',
+          validateAsync: AsyncCheck((_) {
+            answers.add(Completer());
+            return answers.last.future;
+          }, debounce: const Duration(hours: 1)),
+        ),
+      ]),
+    ],
+        validate: (v) => v.get<bool>('gift')!
+            ? const {}
+            : {'gift': 'Check gift.', 'code': 'Not allowed.'}));
+    addTearDown(t.dispose);
+    await t.press('tab');
+    await t.press('enter');
+    expect(t.screen, contains('› Gift?'));
+    expect(t.screen, contains('✗ Not allowed.'));
+    answers.single.complete('Not allowed.');
+    await t.waitFor((s) => !s.contains('checking'));
+    await t.press('y');
+    expect(t.screen, isNot(contains('Check gift.')));
+    expect(t.screen, contains('✗ Not allowed.'));
+  });
+
+  test('multi-select no-op keys keep rule errors and changes clear them', () {
+    var form = Form([
+      Group([
+        Field.multiSelect(
+          key: 'tags',
+          title: 'Tags',
+          options: ['a', 'b'],
+          initial: {'a'},
+          limit: 1,
+        ),
+      ]),
+    ],
+        validate: (v) => v.get<List<String>>('tags')!.contains('b')
+            ? const {}
+            : {'tags': 'Pick b.'});
+    form = press(form, ['enter']);
+    expect(errorOf(form, 'tags'), 'Pick b.');
+    form = press(form, ['down']);
+    expect(errorOf(form, 'tags'), 'Pick b.');
+    form = press(form, ['space']);
+    expect(errorOf(form, 'tags'), 'Pick b.');
+    form = press(form, ['up', 'space']);
+    expect(errorOf(form, 'tags'), isNull);
+  });
+
+  test('plain mode cancels instead of looping on an empty select rule error',
+      () async {
+    for (final field in [
+      Field.selectOf<String>(key: 'pick', title: 'Pick', options: const []),
+      Field.multiSelectOf<String>(
+          key: 'pick', title: 'Pick', options: const []),
+    ]) {
+      var calls = 0;
+      final out = CaptureSink();
+      final values = await Form([
+        Group([field]),
+      ], validate: (_) {
+        if (++calls > 3) throw StateError('endless loop');
+        return {'pick': 'No options.'};
+      }).run(options: [
+        withPlainMode(),
+        withEnvironment(const {}),
+        withInput(Stream.value(utf8.encode('1\n2\n'))),
+        withOutput(out),
+      ]);
+      expect(values, isNull);
+      expect(calls, 1);
+      expect(out.text, '✗ No options.\n');
+    }
+  });
+
+  test('leaving a field clears a stale paste error even when rules failed', () {
+    var form = Form([
+      Group([
+        date('departure', 14),
+        date('return', 13),
+        Field.input(key: 'note', title: 'Note'),
+      ]),
+    ], validate: returnRule);
+    form = press(form, ['tab', 'tab', 'enter']);
+    expect(errorOf(form, 'return'), early);
+    form = form.update(PasteMsg('bad')).$1 as Form;
+    expect(errorOf(form, 'return'), contains('YYYY-MM-DD'));
+    form = press(form, ['tab', 'shift+tab', 'shift+tab', 'end', 'down']);
+    expect(errorOf(form, 'return'), isNull);
+  });
+
+  test('going back to an earlier page without editing keeps a rule error',
+      () async {
+    final answers = <Completer<String?>>[];
+    final t = TuiTester(Form([
+      Group([
+        Field.input(
+          key: 'a',
+          title: 'A',
+          initial: '1',
+          validateAsync: AsyncCheck((_) {
+            answers.add(Completer());
+            return answers.last.future;
+          }, debounce: const Duration(hours: 1)),
+        ),
+      ]),
+      Group([Field.input(key: 'b', title: 'B', initial: '2')]),
+    ],
+        validate: (v) => {
+              'b': v.get<String>('a') == '1' && v.get<String>('b') == '2'
+                  ? 'Conflict.'
+                  : null
+            }));
+    addTearDown(t.dispose);
+    await t.press('enter');
+    answers.last.complete(null);
+    await t.waitFor((s) => s.contains('› B'));
+    await t.press('enter');
+    expect(t.screen, contains('✗ Conflict.'));
+    await t.press('shift+tab');
+    await t.press('enter');
+    expect(t.screen, contains('› B'));
+    expect(t.screen, contains('✗ Conflict.'));
+  });
+
+  test('cancelled and submitted forms with rules stay editable', () {
+    var form = Form([
+      Group([Field.input(key: 'a', title: 'A', initial: 'bad')]),
+    ], validate: (v) => {'a': v.get<String>('a') == 'bad' ? 'Bad.' : null});
+    form = press(form, ['enter', 'esc']);
+    expect(form.cancelled, isTrue);
+    expect(errorOf(form, 'a'), 'Bad.');
+    form = press(form, ['x']);
+    expect(form.values.get<String>('a'), 'badx');
+    expect(errorOf(form, 'a'), isNull);
+    form = press(form, ['enter']);
+    expect(form.submitted, isTrue);
+    form = press(form, ['backspace', 'enter']);
+    expect(form.values.get<String>('a'), 'bad');
+    expect(errorOf(form, 'a'), 'Bad.');
+  });
 }
