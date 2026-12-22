@@ -267,7 +267,13 @@ bool matchesCommandLine(String commandLine, String arguments, {String? tool}) {
 /// Whether process [pid] runs a command with [arguments]. Process ids are used
 /// again, so check before stopping one from an earlier run.
 Future<bool> isRunning(int pid, String arguments, {String? tool}) async {
-  if (arguments.isEmpty) return false;
+  if (pid <= 0 || arguments.isEmpty) return false;
+  if (Platform.isLinux) {
+    final command = readProcCommandLine(pid);
+    if (command != null) {
+      return matchesCommandLine(command, arguments, tool: tool);
+    }
+  }
   try {
     final result = Platform.isWindows
         ? await Process.run('powershell', [
@@ -283,16 +289,71 @@ Future<bool> isRunning(int pid, String arguments, {String? tool}) async {
   }
 }
 
+/// Reads the command line of [pid] from Linux `/proc`, or null if unavailable.
+String? readProcCommandLine(int pid, {String procPath = '/proc'}) {
+  if (pid <= 0) return null;
+  try {
+    final bytes = File(p.join(procPath, '$pid', 'cmdline')).readAsBytesSync();
+    return utf8.decode([for (final b in bytes) b == 0 ? 0x20 : b],
+        allowMalformed: true).trim();
+  } on FileSystemException {
+    return null;
+  }
+}
+
+final _procPid = RegExp(r'^[1-9]\d*$');
+
+/// Reads `pid ppid stat` lines from Linux `/proc`, or null if unavailable.
+/// Avoids relying on `ps` options that BusyBox does not support.
+String? readProcProcesses({String procPath = '/proc'}) {
+  final dir = Directory(procPath);
+  if (!dir.existsSync()) return null;
+  final List<FileSystemEntity> entries;
+  try {
+    entries = dir.listSync(followLinks: false);
+  } on FileSystemException {
+    return null;
+  }
+  final out = StringBuffer();
+  for (final entry in entries) {
+    final name = p.basename(entry.path);
+    if (!_procPid.hasMatch(name)) continue;
+    final List<int> bytes;
+    try {
+      bytes = File(p.join(entry.path, 'stat')).readAsBytesSync();
+    } on FileSystemException {
+      continue;
+    }
+    // The process name in parentheses can hold spaces, `)` and any byte.
+    final end = bytes.lastIndexOf(0x29);
+    if (end < 0) continue;
+    final rest =
+        latin1.decode(bytes.sublist(end + 1)).trimLeft().split(RegExp(r'\s+'));
+    if (rest.length < 2) continue;
+    final stat = rest[0];
+    final parent = int.tryParse(rest[1]);
+    if (stat.isEmpty || parent == null) continue;
+    out.writeln('$name $parent $stat');
+  }
+  return out.isEmpty ? null : '$out';
+}
+
+bool _isDead(String stat) => stat.startsWith('Z') || stat.startsWith('X');
+bool _isStopped(String stat) => stat.startsWith('T') || stat.startsWith('t');
+
 /// Stops [pid] and every process below it, and waits until they are gone.
 /// `flutter pub get` runs pub in a child process that outlives its parent.
-Future<void> killTree(int pid,
-    {Future<ProcessResult> Function() ps = _ps}) async {
-  if (pid == io.pid) return;
+Future<void> killTree(
+  int pid, {
+  Future<ProcessResult> Function() ps = _ps,
+  bool Function(int pid, ProcessSignal signal) kill = Process.killPid,
+}) async {
+  if (pid <= 0 || pid == io.pid) return;
   if (Platform.isWindows) {
     try {
       await Process.run('taskkill', ['/PID', '$pid', '/T', '/F']);
     } on ProcessException {
-      Process.killPid(pid, ProcessSignal.sigkill);
+      kill(pid, ProcessSignal.sigkill);
     }
     return;
   }
@@ -300,10 +361,11 @@ Future<void> killTree(int pid,
   // has a new parent then, and is never found. So first freeze them all, and
   // list again until nothing is new. A frozen process also dies without running
   // its SIGTERM handler: flutter starts pub in there.
-  Process.killPid(pid, ProcessSignal.sigstop);
   var tree = {pid};
-  final frozen = {pid};
+  final cantStop = <int>{};
+  if (!kill(pid, ProcessSignal.sigstop)) cantStop.add(pid);
   var isFrozen = false;
+  var wasStopped = false;
   var failures = 0;
   final clock = Stopwatch()..start();
   while (true) {
@@ -318,8 +380,8 @@ Future<void> killTree(int pid,
         await Future<void>.delayed(const Duration(milliseconds: 40));
         continue;
       }
-      for (final id in tree) {
-        Process.killPid(id, ProcessSignal.sigkill);
+      for (final id in tree.toList().reversed) {
+        kill(id, ProcessSignal.sigkill);
       }
       return;
     }
@@ -329,11 +391,11 @@ Future<void> killTree(int pid,
       if (parts.length < 3) continue;
       final id = int.tryParse(parts[0]);
       final parent = int.tryParse(parts[1]);
-      // A zombie has ended; only its exit code is left.
-      if (id != null && parent != null && !parts[2].startsWith('Z')) {
+      if (id != null && id > 0 && parent != null) {
         processes[id] = (parent: parent, stat: parts[2]);
       }
     }
+    final previous = tree;
     for (var size = -1; size != tree.length;) {
       size = tree.length;
       tree = {
@@ -342,35 +404,61 @@ Future<void> killTree(int pid,
           if (tree.contains(process.parent) && id != io.pid) id,
       };
     }
-    // Drop dead PIDs so a reused PID cannot be pulled into the tree.
+    // Drop dead PIDs so a reused PID cannot be pulled into the tree. A zombie
+    // (Z) or dead (X) process has ended; only its exit code is left.
     tree = {
       for (final id in tree)
-        if (id != io.pid && processes.containsKey(id)) id,
+        if (id != io.pid &&
+            processes[id] != null &&
+            !_isDead(processes[id]!.stat))
+          id,
     };
+    cantStop.retainAll(tree);
     if (tree.isEmpty) return;
     if (!isFrozen) {
-      final fresh = tree.where(frozen.add).toList();
-      for (final id in fresh) {
-        Process.killPid(id, ProcessSignal.sigstop);
+      final added = tree.any((id) => !previous.contains(id));
+      var stopped = true;
+      for (final id in tree) {
+        if (cantStop.contains(id) || _isStopped(processes[id]!.stat)) continue;
+        stopped = false;
+        if (!kill(id, ProcessSignal.sigstop)) cantStop.add(id);
       }
-      // One that is busy in the kernel stops a little later, or never.
-      isFrozen = clock.elapsed > const Duration(seconds: 1) ||
-          fresh.isEmpty &&
-              tree.every((id) => processes[id]!.stat.startsWith('T'));
-      if (!isFrozen) continue;
+      // Wait for one clean list after everything is already stopped, because
+      // `ps` is not atomic and can miss a wrapped-around child PID forked right
+      // before its parent stopped. One busy in the kernel (or a vfork parent
+      // waiting on a frozen child) stops later or never, so cap the wait.
+      if (clock.elapsed > const Duration(seconds: 1) ||
+          (stopped && wasStopped && !added)) {
+        isFrozen = true;
+      } else {
+        wasStopped = stopped;
+        if (!stopped) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        continue;
+      }
     }
-    for (final id in tree) {
-      Process.killPid(id, ProcessSignal.sigkill);
+    var killedAny = false;
+    // Children before parents, so killing a parent does not orphan a stopped
+    // child's process group and wake it with SIGCONT before its own SIGKILL.
+    for (final id in tree.toList().reversed) {
+      if (kill(id, ProcessSignal.sigkill)) killedAny = true;
     }
     // ponytail: a process stuck in the kernel ignores even SIGKILL; stop
-    // waiting for it.
-    if (clock.elapsed > const Duration(seconds: 6)) return;
+    // waiting for it. Also stop when no remaining process can be signalled
+    // (already gone or permission denied).
+    if (!killedAny || clock.elapsed > const Duration(seconds: 6)) return;
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
 }
 
-Future<ProcessResult> _ps() =>
-    Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
+Future<ProcessResult> _ps() async {
+  if (Platform.isLinux) {
+    final proc = readProcProcesses();
+    if (proc != null) return ProcessResult(0, 0, proc, '');
+  }
+  return Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
+}
 
 /// The `dart` or `flutter` to run for the project in [root].
 String sdkTool(String root, {required bool flutter}) {

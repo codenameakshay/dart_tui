@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -238,22 +239,49 @@ void main() {
   }, testOn: '!windows');
 
   group('stopping leaves nothing behind that still writes:', () {
+    Future<Process> start(String executable, List<String> arguments,
+        {String? workingDirectory}) async {
+      final process = await Process.start(executable, arguments,
+          workingDirectory: workingDirectory);
+      var exited = false;
+      unawaited(process.exitCode.whenComplete(() => exited = true));
+      addTearDown(() async {
+        if (!exited) {
+          await killTree(process.pid);
+          process.kill(ProcessSignal.sigkill);
+          await process.exitCode;
+        }
+      });
+      return process;
+    }
+
+    Future<ProcessResult> listProcesses() async {
+      if (Platform.isLinux) {
+        final proc = readProcProcesses();
+        if (proc != null) return ProcessResult(0, 0, proc, '');
+      }
+      return Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
+    }
+
     test('a child that starts another one after ps listed them', () async {
       final root = makeProject({
-        'tool.sh': 'sh child.sh & echo go; wait',
-        'child.sh': 'while [ ! -e start ]; do sleep 0.02; done\n'
+        'tool.sh': 'sh child.sh & wait',
+        'child.sh': 'echo go\n'
+            'while [ ! -e start ]; do sleep 0.02; done\n'
             '(echo x > started; sleep 1; echo x > late) & wait',
       });
       bool exists(String name) => File(p.join(root, name)).existsSync();
-      final tool =
-          await Process.start('sh', ['tool.sh'], workingDirectory: root);
+      final tool = await start('sh', ['tool.sh'], workingDirectory: root);
       await tool.stdout.first;
+      var triggered = false;
       await killTree(tool.pid, ps: () async {
-        final list = await Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
-        File(p.join(root, 'start')).writeAsStringSync('');
-        // Frozen before it could start one is fine too.
-        for (var i = 0; i < 25 && !exists('started'); i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
+        final list = await listProcesses();
+        if (!triggered) {
+          triggered = true;
+          File(p.join(root, 'start')).writeAsStringSync('');
+          for (var i = 0; i < 250 && !exists('started'); i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
         }
         return list;
       });
@@ -270,6 +298,7 @@ void main() {
             'echo go; while :; do sleep 0.05; done',
       });
       final cancel = Cancel();
+      addTearDown(cancel.request);
       final result = await runTool('sh', ['tool.sh'],
           workingDirectory: root,
           onLine: (_) => cancel.request(),
@@ -283,15 +312,14 @@ void main() {
       final root = makeProject({
         'tool.sh': 'sh -c "echo go; sleep 1; echo x > late" & wait',
       });
-      final tool =
-          await Process.start('sh', ['tool.sh'], workingDirectory: root);
+      final tool = await start('sh', ['tool.sh'], workingDirectory: root);
       await tool.stdout.first;
       var calls = 0;
       await killTree(tool.pid, ps: () async {
         calls++;
         if (calls == 1) throw const ProcessException('ps', []);
         if (calls == 2) return ProcessResult(0, 1, '', '');
-        return Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
+        return listProcesses();
       });
       expect(calls, greaterThan(2));
       await tool.exitCode;
@@ -300,7 +328,7 @@ void main() {
     });
 
     test('when ps never works, the tool itself still ends', () async {
-      final tool = await Process.start('sleep', ['20']);
+      final tool = await start('sleep', ['20']);
       await killTree(tool.pid, ps: () async => ProcessResult(0, 1, '', ''));
       expect(await tool.exitCode, isNot(0));
     });
@@ -308,10 +336,9 @@ void main() {
     test('a tool that an earlier run left frozen', () async {
       final root = makeProject({
         'pubspec.yaml': 'name: x\n',
-        'tool.sh': 'echo go; sleep 1; echo x > late',
+        'tool.sh': 'echo go; sleep 20; echo x > late',
       });
-      final tool =
-          await Process.start('sh', ['tool.sh'], workingDirectory: root);
+      final tool = await start('sh', ['tool.sh'], workingDirectory: root);
       await tool.stdout.first;
       Process.killPid(tool.pid, ProcessSignal.sigstop);
       Backup.create(root, ['pubspec.yaml'])
@@ -319,6 +346,283 @@ void main() {
       await Backup.find(root)!.stopLeftoverTool();
       expect(await tool.exitCode, isNot(0));
       expect(File(p.join(root, 'late')).existsSync(), isFalse);
+    });
+
+    test('ignores non-positive pids', () async {
+      var called = false;
+      for (final bad in [0, -1, -42]) {
+        await killTree(
+          bad,
+          ps: () async {
+            called = true;
+            return ProcessResult(0, 0, '', '');
+          },
+          kill: (id, sig) {
+            called = true;
+            return true;
+          },
+        );
+        expect(await isRunning(bad, 'test'), isFalse);
+      }
+      expect(called, isFalse);
+    });
+
+    test('treats Linux traced (t) and dead (X) states as stopped or gone',
+        () async {
+      final signals = <(int, ProcessSignal)>[];
+      var alive = true;
+      final clock = Stopwatch()..start();
+      await killTree(
+        100,
+        ps: () async => ProcessResult(
+          0,
+          0,
+          alive ? '100 1 tl\n101 100 X\n' : '',
+          '',
+        ),
+        kill: (id, sig) {
+          signals.add((id, sig));
+          if (sig == ProcessSignal.sigkill) alive = false;
+          return true;
+        },
+      );
+      expect(clock.elapsed, lessThan(const Duration(milliseconds: 500)));
+      expect(signals, contains((100, ProcessSignal.sigkill)));
+      expect(signals.where((s) => s.$1 == 101), isEmpty);
+    });
+
+    test('does not wait for a process that cannot be signalled (EPERM)',
+        () async {
+      final signals = <(int, ProcessSignal)>[];
+      var parentAlive = true;
+      final clock = Stopwatch()..start();
+      await killTree(
+        100,
+        ps: () async => ProcessResult(
+          0,
+          0,
+          parentAlive ? '100 1 T\n200 100 S\n' : '200 1 S\n',
+          '',
+        ),
+        kill: (id, sig) {
+          signals.add((id, sig));
+          if (id == 200) return false;
+          if (id == 100 && sig == ProcessSignal.sigkill) parentAlive = false;
+          return true;
+        },
+      );
+      expect(clock.elapsed, lessThan(const Duration(milliseconds: 500)));
+      expect(parentAlive, isFalse);
+      expect(signals, contains((100, ProcessSignal.sigkill)));
+    });
+
+    test('waits for uninterruptible sleep (D) without spinning in a tight loop',
+        () async {
+      var psCalls = 0;
+      var alive = true;
+      final kills = <int>[];
+      await killTree(
+        100,
+        ps: () async {
+          psCalls++;
+          return ProcessResult(0, 0, alive ? '100 1 D\n' : '', '');
+        },
+        kill: (id, sig) {
+          if (sig == ProcessSignal.sigkill) {
+            kills.add(id);
+            alive = false;
+          }
+          return true;
+        },
+      );
+      expect(kills, [100]);
+      // ~100 iterations over 1 s at 10 ms/iter, never a tight spin loop.
+      expect(psCalls, lessThan(180));
+    });
+
+    test('re-freezes a child woken by SIGCONT before killing', () async {
+      final stops = <int>[];
+      var stage = 0;
+      final clock = Stopwatch()..start();
+      await killTree(
+        100,
+        ps: () async {
+          stage++;
+          // Stage 1: running -> first SIGSTOP; 2: stopped; 3: woke up (e.g.
+          // orphaned process group SIGCONT); 4-5: re-stopped and confirmed.
+          final out = switch (stage) {
+            1 || 3 => '100 1 T\n200 100 S\n',
+            2 || 4 || 5 => '100 1 T\n200 100 T\n',
+            _ => '',
+          };
+          return ProcessResult(0, 0, out, '');
+        },
+        kill: (id, sig) {
+          if (sig == ProcessSignal.sigstop) stops.add(id);
+          if (sig == ProcessSignal.sigkill) stage = 10;
+          return true;
+        },
+      );
+      expect(stops.where((id) => id == 200).length, 2);
+      expect(clock.elapsed, lessThan(const Duration(milliseconds: 500)));
+    });
+
+    test('confirms with a second ps before killing to catch lower-PID children',
+        () async {
+      final killed = <int>[];
+      final stopped = <int>[];
+      var calls = 0;
+      var childAlive = true;
+      var parentAlive = true;
+      await killTree(
+        100,
+        ps: () async {
+          calls++;
+          // Call 1 missed wrapped-around PID 50 forked just before 100 froze.
+          if (calls == 1) return ProcessResult(0, 0, '100 1 T\n', '');
+          final lines = <String>[
+            if (childAlive) '50 100 ${stopped.contains(50) ? 'T' : 'S'}',
+            if (parentAlive) '100 1 T',
+          ];
+          return ProcessResult(0, 0, lines.join('\n'), '');
+        },
+        kill: (id, sig) {
+          if (sig == ProcessSignal.sigstop) stopped.add(id);
+          if (sig == ProcessSignal.sigkill) {
+            killed.add(id);
+            if (id == 50) childAlive = false;
+            if (id == 100) parentAlive = false;
+          }
+          return true;
+        },
+      );
+      expect(stopped, contains(50));
+      expect(killed, [50, 100]);
+    });
+
+    test('sends SIGKILL to children before their parents', () async {
+      final killed = <int>[];
+      var alive = true;
+      await killTree(
+        100,
+        ps: () async => ProcessResult(
+          0,
+          0,
+          alive ? '300 200 T\n200 100 T\n100 1 T\n' : '',
+          '',
+        ),
+        kill: (id, sig) {
+          if (sig == ProcessSignal.sigkill) {
+            killed.add(id);
+            if (id == 100) alive = false;
+          }
+          return true;
+        },
+      );
+      expect(killed, [300, 200, 100]);
+    });
+
+    test('finds a live grandchild behind a parent that became a zombie',
+        () async {
+      final killed = <int>[];
+      final stopped = <int>[];
+      var grandAlive = true;
+      var rootAlive = true;
+      await killTree(
+        100,
+        ps: () async {
+          final lines = <String>[
+            if (grandAlive) '50 101 ${stopped.contains(50) ? 'T' : 'S'}',
+            '101 100 Z',
+            if (rootAlive) '100 1 T',
+          ];
+          return ProcessResult(0, 0, lines.join('\n'), '');
+        },
+        kill: (id, sig) {
+          if (sig == ProcessSignal.sigstop) stopped.add(id);
+          if (sig == ProcessSignal.sigkill) {
+            killed.add(id);
+            if (id == 50) grandAlive = false;
+            if (id == 100) rootAlive = false;
+          }
+          return true;
+        },
+      );
+      expect(stopped, contains(50));
+      expect(stopped, isNot(contains(101)));
+      expect(killed, [50, 100]);
+    });
+
+    test('kills every frozen child when ps fails half-way', () async {
+      final killed = <int>[];
+      var calls = 0;
+      await killTree(
+        100,
+        ps: () async {
+          calls++;
+          if (calls == 1) {
+            return ProcessResult(0, 0, '100 1 T\n200 100 S\n', '');
+          }
+          return ProcessResult(0, 1, '', '');
+        },
+        kill: (id, sig) {
+          if (sig == ProcessSignal.sigkill) killed.add(id);
+          return true;
+        },
+      );
+      expect(killed, [200, 100]);
+    });
+
+    test('returns immediately when the root process is already gone', () async {
+      final killed = <int>[];
+      var calls = 0;
+      await killTree(
+        999,
+        ps: () async {
+          calls++;
+          return ProcessResult(0, 0, '1 0 S\n', '');
+        },
+        kill: (id, sig) {
+          if (sig == ProcessSignal.sigkill) killed.add(id);
+          return false;
+        },
+      );
+      expect(calls, 1);
+      expect(killed, isEmpty);
+    });
+
+    test('readProcProcesses and readProcCommandLine parse Linux /proc', () {
+      final proc = makeProject({
+        '1/stat': '1 (systemd) S 0 1 1 0\n',
+        '42/stat': '42 (my (weird) proc) t 1 42 42 0\n',
+        '42/cmdline': 'dart\x00pub\x00get\x00',
+        '99/stat': '99 (zombie) Z 42 42 42 0\n',
+        '99/cmdline': '',
+        'self/stat': 'ignored',
+        'cpuinfo': 'ignored',
+      });
+      // Non-UTF-8 bytes in process name must not crash the parser.
+      File(p.join(proc, '77', 'stat'))
+        ..parent.createSync()
+        ..writeAsBytesSync([
+          ...'77 (bad '.codeUnits,
+          0xFF,
+          0xFE,
+          ...') T 42 42\n'.codeUnits,
+        ]);
+
+      final lines = const LineSplitter()
+          .convert(readProcProcesses(procPath: proc)!)
+          .toSet();
+      expect(lines, {'1 0 S', '42 1 t', '99 42 Z', '77 42 T'});
+      expect(readProcCommandLine(42, procPath: proc), 'dart pub get');
+      expect(readProcCommandLine(99, procPath: proc), '');
+      expect(readProcCommandLine(404, procPath: proc), isNull);
+      expect(readProcCommandLine(0, procPath: proc), isNull);
+
+      final empty = makeProject({});
+      expect(readProcProcesses(procPath: empty), isNull);
+      expect(readProcProcesses(procPath: p.join(empty, 'missing')), isNull);
     });
   }, testOn: '!windows');
 
