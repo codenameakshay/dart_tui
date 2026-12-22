@@ -65,6 +65,12 @@ final class Form extends Model implements OutcomeModel<FormValues> {
   Form _withGroups(List<Group> next) =>
       Form._(next, styles, groupIndex, fieldIndex, submitted, cancelled);
 
+  /// This form with other [styles], for example after a change of theme.
+  ///
+  /// The page, the focus, the answers and the errors stay as they are.
+  Form withStyles(FormStyles styles) =>
+      Form._(groups, styles, groupIndex, fieldIndex, submitted, cancelled);
+
   /// The values of every visible, keyed field (hidden fields excluded).
   FormValues get values {
     final rv = _rawValues;

@@ -1,12 +1,55 @@
+import 'dart:math' as math;
+
+import '../forms/form_styles.dart';
+import '../msg.dart' show ColorProfile;
+import '../view.dart';
+import 'chart.dart';
+import 'cursor.dart';
+import 'help.dart';
+import 'list.dart';
+import 'multi_select.dart';
+import 'progress.dart';
+import 'select_list.dart';
+import 'spinner.dart';
 import 'style.dart';
+import 'table.dart';
+import 'tabs.dart';
+import 'text_area.dart';
+import 'text_input.dart';
+import 'tree.dart';
 
 /// A named collection of [Style] presets for common semantic roles.
 ///
-/// Use the built-in themes ([catppuccin], [nord], [dracula]) or construct
-/// your own. Component `XxxStyles.defaults` are pre-wired with
-/// [catppuccin] colors so you get beautiful output out of the box — no
-/// configuration required.
+/// Use a built-in theme (see [builtIn]) or construct your own. Component
+/// `XxxStyles.defaults` are pre-wired with [catppuccin] colors so you get
+/// beautiful output out of the box — no configuration required.
+///
+/// To theme a whole app, keep one [Theme] in your model, give each component
+/// the styles made from it, and [paint] the view:
+///
+/// ```dart
+/// final list = ListModel(items: items, styles: theme.listStyles);
+/// final form = Form(groups, styles: theme.formStyles);
+///
+/// @override
+/// View view() => theme.paint(newView(
+///     theme.pane(focused: true).render(list.view().content)));
+/// ```
+///
+/// A component keeps the styles it was made with, so after a switch to another
+/// theme, make the components again with the new styles. [auto] needs no
+/// switch: its colours follow the terminal background on every render.
+///
+/// The themes other than [catppuccin], [nord] and [dracula] have a contrast of
+/// at least 4.5:1 for text and 3:1 for borders. The component styles also mark
+/// the selected and focused item without colour (reverse video, bold,
+/// underline or a pointer), so they work with `NO_COLOR` and in 16-colour
+/// terminals.
 final class Theme {
+  /// Creates a theme from one [Style] per role.
+  ///
+  /// Set only colours and text attributes, and a [Style.border] in [border]
+  /// and [focusBorder].
   const Theme({
     required this.name,
     required this.base,
@@ -20,9 +63,12 @@ final class Theme {
     required this.focusBorder,
   });
 
+  /// An identifier such as `nord`, for a settings file or a `--theme` option.
   final String name;
 
-  /// Normal body text.
+  /// Normal body text, on the theme's background.
+  ///
+  /// A theme without a background colour here sits on the terminal's own.
   final Style base;
 
   /// Secondary / dimmed text.
@@ -140,6 +186,473 @@ final class Theme {
     ),
   );
 
+  /// Catppuccin Latte — light, soft purples. Some colours are darker than
+  /// in the original palette, which is too pale for text.
+  static const Theme catppuccinLatte = Theme(
+    name: 'catppuccin-latte',
+    base: Style(
+      foregroundRgb: RgbColor(76, 79, 105), // #4C4F69 Text
+      backgroundRgb: RgbColor(239, 241, 245), // #EFF1F5 Base
+    ),
+    muted: Style(foregroundRgb: RgbColor(92, 95, 119)), // #5C5F77 Subtext1
+    accent: Style(
+      foregroundRgb: RgbColor(136, 46, 239), // Mauve, darker
+      isBold: true,
+    ),
+    highlight: Style(
+      backgroundRgb: RgbColor(204, 208, 218), // #CCD0DA Surface0
+    ),
+    success: Style(foregroundRgb: RgbColor(40, 104, 40)), // Green, darker
+    warning: Style(foregroundRgb: RgbColor(142, 85, 8)), // Yellow, darker
+    error: Style(foregroundRgb: RgbColor(210, 15, 57)), // #D20F39 Red
+    border: Style(
+      foregroundRgb: RgbColor(124, 127, 147), // #7C7F93 Overlay2
+      border: Border.rounded,
+    ),
+    focusBorder: Style(
+      foregroundRgb: RgbColor(136, 46, 239), // Mauve, darker
+      border: Border.thick,
+    ),
+  );
+
+  /// GitHub Light — near-black text on white, with a blue accent.
+  static const Theme githubLight = Theme(
+    name: 'github-light',
+    base: Style(
+      foregroundRgb: RgbColor(31, 35, 40), // #1F2328
+      backgroundRgb: RgbColor(255, 255, 255),
+    ),
+    muted: Style(foregroundRgb: RgbColor(89, 99, 110)), // #59636E
+    accent: Style(
+      foregroundRgb: RgbColor(5, 80, 174), // #0550AE
+      // The nearest of the 16 colours is cyan, which is pale in many terminals.
+      foregroundComplete: CompleteColor(ansi: 4),
+      isBold: true,
+    ),
+    highlight: Style(backgroundRgb: RgbColor(221, 244, 255)), // #DDF4FF
+    success: Style(foregroundRgb: RgbColor(17, 99, 41)), // #116329
+    warning: Style(foregroundRgb: RgbColor(125, 78, 0)), // #7D4E00
+    error: Style(foregroundRgb: RgbColor(164, 14, 38)), // #A40E26
+    border: Style(
+      foregroundRgb: RgbColor(110, 119, 129), // #6E7781
+      border: Border.rounded,
+    ),
+    focusBorder: Style(
+      foregroundRgb: RgbColor(5, 80, 174), // #0550AE
+      foregroundComplete: CompleteColor(ansi: 4),
+      border: Border.thick,
+    ),
+  );
+
+  /// White on black, with a contrast of at least 7:1 for all text. The
+  /// selected row is in reverse video.
+  static const Theme highContrastDark = Theme(
+    name: 'high-contrast-dark',
+    base: Style(
+      foregroundRgb: RgbColor(255, 255, 255),
+      foregroundComplete: CompleteColor(ansi256: 231, ansi: 15),
+      backgroundRgb: RgbColor(0, 0, 0),
+    ),
+    muted: Style(foregroundRgb: RgbColor(208, 208, 208)),
+    accent: Style(
+      foregroundRgb: RgbColor(86, 214, 255),
+      foregroundComplete: CompleteColor(ansi: 14),
+      isBold: true,
+    ),
+    highlight: Style(isReverse: true),
+    success: Style(
+      foregroundRgb: RgbColor(120, 255, 140),
+      foregroundComplete: CompleteColor(ansi: 10),
+    ),
+    warning: Style(
+      foregroundRgb: RgbColor(255, 215, 0),
+      foregroundComplete: CompleteColor(ansi: 11),
+    ),
+    error: Style(
+      foregroundRgb: RgbColor(255, 160, 160),
+      foregroundComplete: CompleteColor(ansi: 9),
+    ),
+    border: Style(
+      foregroundRgb: RgbColor(208, 208, 208),
+      border: Border.rounded,
+    ),
+    focusBorder: Style(
+      foregroundRgb: RgbColor(86, 214, 255),
+      foregroundComplete: CompleteColor(ansi: 14),
+      border: Border.thick,
+    ),
+  );
+
+  /// Black on white, with a contrast of at least 7:1 for all text. The
+  /// selected row is in reverse video.
+  static const Theme highContrastLight = Theme(
+    name: 'high-contrast-light',
+    base: Style(
+      foregroundRgb: RgbColor(0, 0, 0),
+      foregroundComplete: CompleteColor(ansi256: 16),
+      backgroundRgb: RgbColor(255, 255, 255),
+    ),
+    muted: Style(foregroundRgb: RgbColor(60, 60, 60)),
+    accent: Style(foregroundRgb: RgbColor(0, 0, 160), isBold: true),
+    highlight: Style(isReverse: true),
+    // Green and yellow are pale in many 16-colour palettes: use black there.
+    success: Style(
+      foregroundRgb: RgbColor(0, 80, 0),
+      foregroundComplete: CompleteColor(ansi: 0),
+    ),
+    warning: Style(
+      foregroundRgb: RgbColor(92, 46, 0),
+      foregroundComplete: CompleteColor(ansi: 0),
+    ),
+    error: Style(foregroundRgb: RgbColor(150, 0, 0)),
+    border: Style(
+      foregroundRgb: RgbColor(60, 60, 60),
+      border: Border.rounded,
+    ),
+    focusBorder: Style(
+      foregroundRgb: RgbColor(0, 0, 160),
+      border: Border.thick,
+    ),
+  );
+
+  /// Follows the terminal background: the colours of [catppuccinLatte] on a
+  /// light terminal, and Catppuccin Mocha on a dark one.
+  ///
+  /// It has no background of its own, and [paint] changes nothing. Each colour
+  /// is an [AdaptiveColor], chosen from [Style.hasDarkBackground] when a
+  /// component renders, so an app restyles on the next frame after a
+  /// `BackgroundColorMsg`, and its components can stay as they are.
+  ///
+  /// Limits:
+  /// - The terminal's answer arrives after the first frame. Until then, and in
+  ///   a terminal that never answers, `COLORFGBG` decides, and otherwise the
+  ///   background counts as dark.
+  /// - A `Program` asks once, at the start. To notice a background that changes
+  ///   later, send `requestBackgroundColor` again, for example on a `FocusMsg`.
+  ///   Do not ask while another theme is painted: the terminal answers with
+  ///   the painted colour.
+  /// - Only light and dark are told apart. On a mid-grey background the
+  ///   contrast is lower.
+  /// - Code that reads [Style.foregroundRgb] finds null here. For a border, use
+  ///   [pane].
+  static const Theme auto = Theme(
+    name: 'auto',
+    base: Style(
+      adaptiveForeground: AdaptiveColor(
+        light: RgbColor(76, 79, 105),
+        dark: RgbColor(205, 214, 244),
+      ),
+    ),
+    muted: Style(
+      adaptiveForeground: AdaptiveColor(
+        light: RgbColor(92, 95, 119),
+        dark: RgbColor(166, 173, 200),
+      ),
+    ),
+    accent: Style(
+      adaptiveForeground: AdaptiveColor(
+        light: RgbColor(136, 46, 239),
+        dark: RgbColor(203, 166, 247),
+      ),
+      isBold: true,
+    ),
+    highlight: Style(
+      adaptiveBackground: AdaptiveColor(
+        light: RgbColor(204, 208, 218),
+        dark: RgbColor(49, 50, 68),
+      ),
+    ),
+    success: Style(
+      adaptiveForeground: AdaptiveColor(
+        light: RgbColor(40, 104, 40),
+        dark: RgbColor(166, 227, 161),
+      ),
+    ),
+    warning: Style(
+      adaptiveForeground: AdaptiveColor(
+        light: RgbColor(142, 85, 8),
+        dark: RgbColor(249, 226, 175),
+      ),
+    ),
+    error: Style(
+      adaptiveForeground: AdaptiveColor(
+        light: RgbColor(210, 15, 57),
+        dark: RgbColor(243, 139, 168),
+      ),
+    ),
+    border: Style(
+      adaptiveForeground: _autoBorder,
+      border: Border.rounded,
+    ),
+    focusBorder: Style(
+      adaptiveForeground: AdaptiveColor(
+        light: RgbColor(136, 46, 239),
+        dark: RgbColor(203, 166, 247),
+      ),
+      border: Border.thick,
+    ),
+  );
+
+  // A darker grey becomes black, on a black background, at 16 colours.
+  static const _autoBorder = AdaptiveColor(
+    light: RgbColor(124, 127, 147),
+    dark: RgbColor(148, 154, 180),
+  );
+
   /// Alias for [catppuccin] — the default theme applied to all component styles.
   static const Theme defaultTheme = catppuccin;
+
+  /// Every built-in theme, [auto] first. Each has a different [name].
+  static const List<Theme> builtIn = [
+    auto,
+    catppuccin,
+    nord,
+    dracula,
+    catppuccinLatte,
+    githubLight,
+    highContrastDark,
+    highContrastLight,
+  ];
+
+  // ── Whole view ───────────────────────────────────────────────────────────
+
+  /// Gives [view] this theme's background and text colour, and returns it.
+  ///
+  /// It sets [View.backgroundColor] and [View.foregroundColor], which change
+  /// the terminal's own colours while the program runs, so a light theme works
+  /// on a dark terminal and the other way round. Colours that [view] already
+  /// has are kept.
+  ///
+  /// It does nothing for a theme without a background colour, such as [auto],
+  /// when [Style.defaultProfile] is [ColorProfile.noColor], and in plain mode.
+  /// In a terminal that cannot change its colours, the theme sits on the
+  /// terminal's own background: use [auto] there.
+  View paint(View view) {
+    final background = base.backgroundRgb;
+    if (background == null || Style.defaultProfile == ColorProfile.noColor) {
+      return view;
+    }
+    view.backgroundColor ??= _packed(background);
+    final text = _rgb(base);
+    if (text != null) view.foregroundColor ??= _packed(text);
+    return view;
+  }
+
+  /// A bordered container, with [focusBorder] when [focused] and [border]
+  /// otherwise.
+  ///
+  /// Unlike those two styles it colours only the border, so the content can
+  /// have its own styles. The focused pane also has a different border shape:
+  /// [Border.thick] when the theme uses one shape for both.
+  ///
+  /// Call it in `view`: with [auto] the colour is the one for the background
+  /// at the time of the call.
+  Style pane({bool focused = false}) {
+    final style = focused ? focusBorder : border;
+    return Style(
+      border: focused && identical(focusBorder.border, border.border)
+          ? Border.thick
+          : style.border,
+      borderForeground: _rgb(style),
+    );
+  }
+
+  // ── Component styles ─────────────────────────────────────────────────────
+
+  /// Styles for a [ListModel].
+  FullListStyles get listStyles => FullListStyles(
+        title: _text.bold(),
+        selectedTitle: _selected,
+        normalTitle: _text,
+        description: muted,
+        cursor: accent,
+        filterPrompt: accent,
+        filterInput: _text,
+        statusBar: muted,
+        noResults: muted,
+      );
+
+  /// Styles for a [SelectListModel].
+  ListStyles get selectListStyles => ListStyles(
+        title: _text.bold(),
+        selectedItem: _selected,
+        normalItem: _text,
+        cursor: accent,
+      );
+
+  /// Styles for a [MultiSelectModel].
+  MultiSelectStyles get multiSelectStyles => MultiSelectStyles(
+        title: _text.bold(),
+        cursor: accent,
+        selectedItem: accent,
+        normalItem: _text,
+        checkedBox: success.bold(),
+        uncheckedBox: muted,
+        statusBar: muted,
+      );
+
+  /// Styles for a [TableModel]. The selected row has the [highlight].
+  TableStyles get tableStyles => TableStyles(
+        header: _text.bold().underline(),
+        selectedRow: highlight.inherit(_text).bold(),
+        normalRow: _text,
+        separator: _line,
+      );
+
+  /// Styles for a [TabsModel].
+  TabsStyles get tabsStyles => TabsStyles(
+        activeTab: accent.underline(),
+        inactiveTab: muted,
+        divider: _line,
+        content: _text,
+      );
+
+  /// Styles for a [TreeModel].
+  TreeStyles get treeStyles => TreeStyles(
+        connector: _line,
+        label: _text,
+        selectedLabel: _selected,
+        expandedIcon: accent,
+        collapsedIcon: muted,
+      );
+
+  /// Styles for a [TextInputModel].
+  InputStyles get inputStyles => InputStyles(
+        label: muted,
+        focusedLabel: accent,
+        text: _text,
+        placeholder: muted.italic(),
+        suggestion: muted,
+      );
+
+  /// Styles for a [TextAreaModel].
+  TextAreaStyles get textAreaStyles =>
+      TextAreaStyles(text: _text, placeholder: muted.italic());
+
+  /// Styles for a [CursorModel].
+  CursorStyles get cursorStyles =>
+      CursorStyles(focused: accent, blurred: muted);
+
+  /// Styles for a [HelpModel].
+  HelpStyles get helpStyles => HelpStyles(
+        title: accent,
+        key: accent,
+        description: muted,
+        separator: _line,
+      );
+
+  /// Styles for a [ProgressModel].
+  ProgressStyles get progressStyles => ProgressStyles(
+        filled: accent.unsetBold(),
+        empty: _line,
+        label: muted,
+        percent: _text.bold(),
+      );
+
+  /// Styles for a [SpinnerModel].
+  SpinnerStyles get spinnerStyles =>
+      SpinnerStyles(frame: accent, prefix: _text, suffix: _text);
+
+  /// Styles for a [SparklineModel], [BarChartModel] and [LineChartModel].
+  ///
+  /// The first series has the [accent] colour. The others are those of
+  /// [ChartStyles.defaults], without any that look like the accent.
+  ChartStyles get chartStyles {
+    final background = base.backgroundRgb;
+    final dark = background == null
+        ? Style.hasDarkBackground
+        : isDarkRgb(_packed(background));
+    final first = _rgb(accent);
+    return ChartStyles(
+      series: [
+        accent.unsetBold(),
+        for (final color in _series)
+          if (first == null ||
+              _distance(first, dark ? color.dark : color.light) > 60)
+            // On the terminal's background the colour stays adaptive.
+            background == null
+                ? Style(adaptiveForeground: color)
+                : Style(foregroundRgb: dark ? color.dark : color.light),
+      ],
+      axis: _line,
+      label: muted,
+      value: _text,
+    );
+  }
+
+  /// Styles for a `Form`. For a form that is already on screen, use
+  /// `Form.withStyles`.
+  FormStyles get formStyles => FormStyles(
+        title: _text,
+        activeTitle: accent,
+        description: muted,
+        error: error,
+        cursor: accent,
+        option: _text,
+        selectedOption: success.bold(),
+        checkedBox: success.bold(),
+        uncheckedBox: muted,
+        help: muted,
+        pageIndicator: accent,
+        input: inputStyles,
+        textArea: textAreaStyles,
+      );
+
+  // The series of [ChartStyles.defaults]. The dark magenta is lighter, because
+  // the original becomes black, on a black background, at 16 colours.
+  static const _series = [
+    AdaptiveColor(
+      light: RgbColor(122, 76, 232), // Violet
+      dark: RgbColor(163, 132, 245),
+    ),
+    AdaptiveColor(
+      light: RgbColor(200, 80, 0), // Orange
+      dark: RgbColor(236, 122, 51),
+    ),
+    AdaptiveColor(
+      light: RgbColor(0, 132, 106), // Aqua
+      dark: RgbColor(0, 176, 146),
+    ),
+    AdaptiveColor(
+      light: RgbColor(154, 112, 0), // Gold
+      dark: RgbColor(201, 143, 16),
+    ),
+    AdaptiveColor(
+      light: RgbColor(37, 125, 224), // Blue
+      dark: RgbColor(74, 155, 240),
+    ),
+    AdaptiveColor(
+      light: RgbColor(201, 58, 120), // Magenta
+      dark: RgbColor(238, 116, 164),
+    ),
+  ];
+
+  // [base] without its background, which [paint] gives to the whole view.
+  Style get _text => Style(
+        foreground256: base.foreground256,
+        foregroundRgb: base.foregroundRgb,
+        foregroundComplete: base.foregroundComplete,
+        adaptiveForeground: base.adaptiveForeground,
+        isBold: base.isBold,
+        isDim: base.isDim,
+        isItalic: base.isItalic,
+      );
+
+  // Reverse video has the contrast of the accent colour on the background,
+  // and shows without colours too.
+  Style get _selected => accent.reverse();
+
+  Style get _line => border.copyWith(border: Border.none);
+
+  static int _packed(RgbColor c) => c.r << 16 | c.g << 8 | c.b;
+
+  static RgbColor? _rgb(Style style) => switch (style.adaptiveForeground) {
+        final color? => Style.hasDarkBackground ? color.dark : color.light,
+        null => style.foregroundRgb ?? style.foregroundComplete?.trueColor,
+      };
+
+  static double _distance(RgbColor a, RgbColor b) {
+    final r = a.r - b.r, g = a.g - b.g, blue = a.b - b.b;
+    return math.sqrt(r * r + g * g + blue * blue);
+  }
 }

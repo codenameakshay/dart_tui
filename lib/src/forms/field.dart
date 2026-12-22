@@ -519,7 +519,10 @@ final class _InputField extends FormField with _FieldCommon {
     final b = StringBuffer('$marker${titleStyle.render(titleText(values))}\n');
     // TextInputModel only shows its placeholder when unfocused, but the form
     // keeps it focused; render it unfocused while empty so the placeholder shows.
-    final shown = input.value.isEmpty ? input.copyWith(focused: false) : input;
+    final shown = input.copyWith(
+      focused: input.value.isEmpty ? false : null,
+      styles: styles.input,
+    );
     b.write('    ${shown.view().content}');
     final d = descriptionText(values);
     if (d != null) b.write('\n    ${styles.description.render(d)}');
@@ -582,8 +585,13 @@ final class _TextField extends FormField with _FieldCommon {
   String render(bool active, FormStyles styles, FormValues values) {
     final titleStyle = active ? styles.activeTitle : styles.title;
     final marker = active ? '${styles.cursor.render('›')} ' : '  ';
-    final body =
-        area.view().content.split('\n').map((l) => '    $l').join('\n');
+    final body = area
+        .copyWith(styles: styles.textArea)
+        .view()
+        .content
+        .split('\n')
+        .map((l) => '    $l')
+        .join('\n');
     final b =
         StringBuffer('$marker${titleStyle.render(titleText(values))}\n$body');
     if (error != null) b.write('\n    ${styles.error.render('✗ $error')}');
