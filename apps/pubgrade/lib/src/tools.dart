@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:io' as io show pid;
 
@@ -7,6 +8,7 @@ import 'package:dart_tui/dart_tui.dart' show stripAnsi;
 import 'package:path/path.dart' as p;
 
 import 'errors.dart';
+import 'pubspec.dart';
 
 /// Asks a running tool to stop, and tells who is running.
 final class Cancel {
@@ -40,6 +42,7 @@ typedef RunTool = Future<ToolResult> Function(
   String executable,
   List<String> arguments, {
   required String workingDirectory,
+  Map<String, String>? environment,
   void Function(String line)? onLine,
   Cancel? cancel,
 });
@@ -56,6 +59,34 @@ bool needsWindowsShell(String executable, {bool? isWindows}) {
           .contains(context.extension(executable).toLowerCase());
 }
 
+/// The path to pass to `cmd.exe` for [executable] from [workingDirectory].
+/// `cmd.exe` cuts a path at `&`, `=`, `;` and more, also inside quotes, so a
+/// relative path keeps the project's folder names out of it.
+String windowsShellCommand(String executable, String workingDirectory,
+    {p.Context? context}) {
+  final ctx = context ?? p.context;
+  if (workingDirectory.isEmpty ||
+      !ctx.isAbsolute(executable) ||
+      !needsWindowsShell(executable, isWindows: true)) {
+    return executable;
+  }
+  bool isUnc(String path) => path.startsWith(r'\\') || path.startsWith('//');
+  // cmd.exe rejects UNC cwds (defaulting to Windows\), and package:path
+  // treats drive-relative paths like `D:dir` as on cwd's drive.
+  final driveRelative = workingDirectory.length >= 2 &&
+      workingDirectory[1] == ':' &&
+      !ctx.isAbsolute(workingDirectory);
+  if (driveRelative ||
+      isUnc(workingDirectory) ||
+      isUnc(ctx.absolute(workingDirectory))) {
+    return executable;
+  }
+  final relative = ctx.relative(executable, from: workingDirectory);
+  return !ctx.isAbsolute(relative) && ctx.dirname(relative) == '.'
+      ? ctx.join('.', relative)
+      : relative;
+}
+
 /// The real [RunTool]. When [cancel] is requested it stops the program and
 /// everything the program started, and returns only when they are all gone, so
 /// nothing can write to the project afterwards.
@@ -65,18 +96,23 @@ Future<ToolResult> runTool(
   String executable,
   List<String> arguments, {
   required String workingDirectory,
+  Map<String, String>? environment,
   void Function(String line)? onLine,
   Cancel? cancel,
 }) async {
   if (cancel?.requested ?? false) {
     return ToolResult(ExitCode.cancelled, '', const []);
   }
+  final command = Platform.isWindows
+      ? windowsShellCommand(executable, workingDirectory)
+      : executable;
   final Process process;
   try {
     process = await Process.start(
-      executable,
+      command,
       arguments,
       workingDirectory: workingDirectory,
+      environment: environment,
       runInShell: needsWindowsShell(executable),
     );
   } on ProcessException {
@@ -85,16 +121,24 @@ Future<ToolResult> runTool(
         'Cannot run "$executable". '
         'Check that it is installed and in your PATH.');
   }
-  if (cancel?.requested ?? false) {
+  final job = _WindowsJob.of(process.pid);
+  Future<void> stop() async {
     await killTree(process.pid);
+    job?.kill();
+  }
+
+  if (cancel?.requested ?? false) {
+    await stop();
     await process.exitCode;
+    job?.close();
     return ToolResult(ExitCode.cancelled, '', const []);
   }
   try {
     cancel?.onStart?.call(process.pid);
   } catch (_) {
-    await killTree(process.pid);
+    await stop();
     await process.exitCode;
+    job?.close();
     rethrow;
   }
   // The child never reads the terminal.
@@ -136,16 +180,17 @@ Future<ToolResult> runTool(
   var exited = false;
   Future<void>? killed;
   unawaited(cancel?.future.then((_) {
-    if (!exited) killed ??= killTree(process.pid);
+    if (!exited) killed ??= stop();
   }));
   var code = await process.exitCode;
   if (cancel?.requested ?? false) {
-    killed ??= killTree(process.pid);
+    killed ??= stop();
     await killed;
     code = ExitCode.cancelled;
   } else {
     exited = true;
   }
+  job?.close();
   // A background process the tool left behind can keep its pipes open.
   await output.timeout(const Duration(seconds: 2), onTimeout: () => []);
   closed = true;
@@ -153,6 +198,52 @@ Future<ToolResult> runTool(
     unawaited(sub.cancel());
   }
   return ToolResult(code, '$stdout', lines);
+}
+
+/// Everything a program starts on Windows, in a job object. `taskkill /T` lists
+/// the processes once, and misses a child that starts while it stops them:
+/// `flutter.bat` starts Dart, which starts pub.
+final class _WindowsJob {
+  _WindowsJob._(this._handle);
+  final int _handle;
+
+  static final _k32 = DynamicLibrary.open('kernel32.dll');
+  static final _close = _k32
+      .lookupFunction<Int32 Function(IntPtr), int Function(int)>('CloseHandle');
+
+  /// Puts process [pid] and what it starts from now on in a job. Null when
+  /// that fails, and off Windows.
+  static _WindowsJob? of(int pid) {
+    if (!Platform.isWindows) return null;
+    // PROCESS_TERMINATE | PROCESS_SET_QUOTA
+    final process = _k32.lookupFunction<IntPtr Function(Uint32, Int32, Uint32),
+        int Function(int, int, int)>('OpenProcess')(0x0101, 0, pid);
+    if (process == 0) return null;
+    final job = _k32.lookupFunction<
+        IntPtr Function(Pointer<Void>, Pointer<Void>),
+        int Function(Pointer<Void>, Pointer<Void>)>('CreateJobObjectW')(
+      nullptr,
+      nullptr,
+    );
+    final assigned = job != 0 &&
+        _k32.lookupFunction<Int32 Function(IntPtr, IntPtr),
+                int Function(int, int)>('AssignProcessToJobObject')(
+              job,
+              process,
+            ) !=
+            0;
+    _close(process);
+    if (assigned) return _WindowsJob._(job);
+    if (job != 0) _close(job);
+    return null;
+  }
+
+  /// Ends every process in the job.
+  void kill() => _k32.lookupFunction<Int32 Function(IntPtr, Uint32),
+      int Function(int, int)>('TerminateJobObject')(_handle, 1);
+
+  /// Lets go of the job. What still runs in it goes on.
+  void close() => _close(_handle);
 }
 
 /// Whether [commandLine] matches a tool run with [arguments] (and optional
@@ -176,7 +267,7 @@ bool matchesCommandLine(String commandLine, String arguments, {String? tool}) {
 /// Whether process [pid] runs a command with [arguments]. Process ids are used
 /// again, so check before stopping one from an earlier run.
 Future<bool> isRunning(int pid, String arguments, {String? tool}) async {
-  if (arguments.isEmpty) return false;
+  if (pid <= 0 || arguments.isEmpty) return false;
   try {
     final result = Platform.isWindows
         ? await Process.run('powershell', [
@@ -192,74 +283,124 @@ Future<bool> isRunning(int pid, String arguments, {String? tool}) async {
   }
 }
 
+bool _isDead(String stat) => stat.startsWith('Z') || stat.startsWith('X');
+bool _isStopped(String stat) => stat.startsWith('T') || stat.startsWith('t');
+
 /// Stops [pid] and every process below it, and waits until they are gone.
 /// `flutter pub get` runs pub in a child process that outlives its parent.
-Future<void> killTree(int pid) async {
-  if (pid == io.pid) return;
+Future<void> killTree(
+  int pid, {
+  Future<ProcessResult> Function() ps = _ps,
+  bool Function(int pid, ProcessSignal signal) kill = Process.killPid,
+}) async {
+  if (pid <= 0 || pid == io.pid) return;
   if (Platform.isWindows) {
     try {
       await Process.run('taskkill', ['/PID', '$pid', '/T', '/F']);
     } on ProcessException {
-      Process.killPid(pid, ProcessSignal.sigkill);
+      kill(pid, ProcessSignal.sigkill);
     }
     return;
   }
+  // A process can start another one between the list and its own end. That one
+  // has a new parent then, and is never found. So first freeze them all, and
+  // list again until nothing is new. A frozen process also dies without running
+  // its SIGTERM handler: flutter starts pub in there.
   var tree = {pid};
+  final cantStop = <int>{};
+  if (!kill(pid, ProcessSignal.sigstop)) cantStop.add(pid);
+  var isFrozen = false;
+  var wasStopped = false;
+  var failures = 0;
   final clock = Stopwatch()..start();
-  final signalled = <int>{};
   while (true) {
-    final processes = <int, int>{};
-    final ProcessResult ps;
+    ProcessResult? list;
     try {
-      ps = await Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
+      list = await ps();
     } on ProcessException {
-      Process.killPid(pid, ProcessSignal.sigkill);
+      // Tried again below.
+    }
+    if (list == null || list.exitCode != 0) {
+      if (++failures < 5) {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        continue;
+      }
+      for (final id in tree.toList().reversed) {
+        kill(id, ProcessSignal.sigkill);
+      }
       return;
     }
-    if (ps.exitCode != 0) {
-      Process.killPid(pid, ProcessSignal.sigkill);
-      return;
-    }
-    for (final line in const LineSplitter().convert('${ps.stdout}')) {
+    final processes = <int, ({int parent, String stat})>{};
+    for (final line in const LineSplitter().convert('${list.stdout}')) {
       final parts = line.trim().split(RegExp(r'\s+'));
       if (parts.length < 3) continue;
       final id = int.tryParse(parts[0]);
       final parent = int.tryParse(parts[1]);
-      final stat = parts[2];
-      // A zombie has ended; only its exit code is left.
-      if (id != null && parent != null && !stat.startsWith('Z')) {
-        processes[id] = parent;
+      if (id != null && id > 0 && parent != null) {
+        processes[id] = (parent: parent, stat: parts[2]);
       }
     }
-    for (var before = -1; before != tree.length;) {
-      before = tree.length;
+    final previous = tree;
+    for (var size = -1; size != tree.length;) {
+      size = tree.length;
       tree = {
         ...tree,
-        for (final MapEntry(key: id, value: parent) in processes.entries)
-          if (tree.contains(parent) && id != io.pid) id,
+        for (final MapEntry(key: id, value: process) in processes.entries)
+          if (tree.contains(process.parent) && id != io.pid) id,
       };
     }
-    final alive = [
+    // Drop dead PIDs so a reused PID cannot be pulled into the tree. A zombie
+    // (Z) or dead (X) process has ended; only its exit code is left.
+    tree = {
       for (final id in tree)
-        if (id != io.pid && processes.containsKey(id)) id,
-    ];
-    if (alive.isEmpty) return;
-    // Drop dead PIDs so a reused PID cannot be pulled into the tree.
-    tree = alive.toSet();
-    final force = clock.elapsed > const Duration(seconds: 3);
-    for (final id in alive) {
-      if (force) {
-        Process.killPid(id, ProcessSignal.sigkill);
-      } else if (signalled.add(id)) {
-        Process.killPid(id);
+        if (id != io.pid &&
+            processes[id] != null &&
+            !_isDead(processes[id]!.stat))
+          id,
+    };
+    cantStop.retainAll(tree);
+    if (tree.isEmpty) return;
+    if (!isFrozen) {
+      final added = tree.any((id) => !previous.contains(id));
+      var stopped = true;
+      for (final id in tree) {
+        if (cantStop.contains(id) || _isStopped(processes[id]!.stat)) continue;
+        stopped = false;
+        if (!kill(id, ProcessSignal.sigstop)) cantStop.add(id);
+      }
+      // Wait for one clean list after everything is already stopped, because
+      // `ps` is not atomic and can miss a wrapped-around child PID forked right
+      // before its parent stopped. One busy in the kernel (or a vfork parent
+      // waiting on a frozen child) stops later or never, so cap the wait.
+      if (clock.elapsed > const Duration(seconds: 1) ||
+          (stopped && wasStopped && !added)) {
+        isFrozen = true;
+      } else {
+        wasStopped = stopped;
+        if (!stopped) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        continue;
       }
     }
+    var killedAny = false;
+    // Children before parents, so killing a parent does not orphan a stopped
+    // child's process group and wake it with SIGCONT before its own SIGKILL.
+    for (final id in tree.toList().reversed) {
+      if (kill(id, ProcessSignal.sigkill)) killedAny = true;
+    }
     // ponytail: a process stuck in the kernel ignores even SIGKILL; stop
-    // waiting for it.
-    if (clock.elapsed > const Duration(seconds: 6)) return;
-    await Future<void>.delayed(const Duration(milliseconds: 40));
+    // waiting for it. Also stop when no remaining process can be signalled
+    // (already gone or permission denied).
+    if (!killedAny || clock.elapsed > const Duration(seconds: 6)) return;
+    await Future<void>.delayed(const Duration(milliseconds: 10));
   }
 }
+
+// ponytail: busybox has no such options, so there only the first process is
+// stopped. Read /proc if someone runs this on Alpine.
+Future<ProcessResult> _ps() =>
+    Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
 
 /// The `dart` or `flutter` to run for the project in [root].
 String sdkTool(String root, {required bool flutter}) {
@@ -271,4 +412,46 @@ String sdkTool(String root, {required bool flutter}) {
   }
   final exe = Platform.resolvedExecutable;
   return p.basenameWithoutExtension(exe) == 'dart' ? exe : 'dart';
+}
+
+/// What a user types to run the tool that [sdkTool] picks. A plain `flutter`
+/// is the one on PATH, not the one that fvm set up for the project.
+String typedTool(String root, {required bool flutter}) => !flutter
+    ? 'dart'
+    : sdkTool(root, flutter: true) == 'flutter'
+        ? 'flutter'
+        : 'fvm flutter';
+
+const _maxFvmrcBytes = 64 * 1024;
+
+/// What to say when [project] asks fvm for a Flutter version and
+/// `.fvm/flutter_sdk` is missing, so [sdkTool] takes the one on PATH; null
+/// when all is well.
+String? fvmNotice(Project project) {
+  final root = project.root;
+  if (sdkTool(root, flutter: project.usesFlutter) != 'flutter') return null;
+  final path = p.join(root, '.fvmrc');
+  try {
+    final stat = FileStat.statSync(path);
+    if (stat.type != FileSystemEntityType.file || stat.size > _maxFvmrcBytes) {
+      return null;
+    }
+    final file = File(path).openSync();
+    final List<int> bytes;
+    try {
+      bytes = file.readSync(_maxFvmrcBytes + 1);
+    } finally {
+      file.closeSync();
+    }
+    if (bytes.length > _maxFvmrcBytes) return null;
+    final json = jsonDecode(utf8.decode(bytes)) as Object?;
+    if (json case {'flutter': final String version}
+        when RegExp(r'^[\w.+@/-]{1,40}$').hasMatch(version)) {
+      return 'fvm asks for Flutter $version; this is the one on PATH. '
+          'Run `fvm install`.';
+    }
+  } on Exception {
+    // No .fvmrc, or not a valid one.
+  }
+  return null;
 }

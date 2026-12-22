@@ -1,3 +1,4 @@
+import 'package:characters/characters.dart';
 import 'package:dart_tui/dart_tui.dart' show getWidth;
 import 'package:dart_tui/src/grapheme_width.dart';
 import 'package:test/test.dart';
@@ -69,6 +70,90 @@ void main() {
       expectWidth('ｱ ﾡ ￩ 〿', 1);
       // Wide since Unicode 16. None of these terminals draws them so yet.
       expectWidth('☰ ☷ ⚊', 2);
+    });
+  });
+
+  // Cursor columns after the text in tmux 3.4, xterm 390, libvterm 0.3, and
+  // xterm.js 6.0 with its Unicode 11 and its grapheme addon.
+  group('letters with marks, and joined letters', () {
+    for (final (text, width, terminals) in [
+      ('हिन्दी', 5, [5, 5, 5, 5, 3]),
+      ('नमस्ते', 4, [4, 4, 4, 4, 4]),
+      ('भारत', 4, [4, 4, 4, 4, 3]),
+      ('क्ष', 2, [2, 2, 2, 2, 2]),
+      ('कि', 2, [2, 2, 2, 2, 1]),
+      ('की', 2, [2, 2, 2, 2, 1]),
+      ('कं', 1, [1, 1, 1, 1, 1]),
+      ('न्दी', 3, [3, 3, 3, 3, 2]),
+      ('क्\u200dष', 2, [1, 2, 2, 2, 2]),
+      ('क्\u200cष', 2, [2, 2, 2, 2, 2]),
+      ('বাংলা', 5, [5, 5, 5, 5, 2]),
+      ('ক্ষ', 2, [2, 2, 2, 2, 2]),
+      ('ਪੰਜਾਬੀ', 5, [5, 5, 5, 5, 3]),
+      ('ગુજરાતી', 6, [6, 6, 6, 6, 4]),
+      ('ଓଡ଼ିଆ', 3, [3, 3, 3, 3, 3]),
+      ('தமிழ்', 4, [4, 4, 4, 4, 3]),
+      ('கி', 2, [2, 2, 2, 2, 1]),
+      ('తెలుగు', 5, [5, 5, 5, 5, 3]),
+      ('స్త్రీ', 3, [3, 3, 3, 3, 3]),
+      ('ಕನ್ನಡ', 4, [4, 4, 4, 4, 4]),
+      ('മലയാളം', 6, [6, 6, 6, 6, 4]),
+      ('ക്ഷ', 2, [2, 2, 2, 2, 2]),
+      ('සිංහල', 4, [4, 4, 4, 4, 3]),
+      ('ภาษาไทย', 7, [7, 7, 7, 7, 7]),
+      ('กำ', 2, [2, 2, 2, 2, 1]),
+      ('น้ำ', 2, [2, 2, 2, 2, 1]),
+      ('ที่', 1, [1, 1, 1, 1, 1]),
+      ('ລາວ', 3, [3, 3, 3, 3, 3]),
+      ('ນ້ຳ', 2, [2, 2, 2, 2, 1]),
+      ('བོད་ཡིག', 5, [5, 5, 5, 5, 5]),
+      ('ខ្មែរ', 4, [4, 4, 4, 4, 3]),
+      ('ភាសា', 4, [4, 4, 4, 4, 2]),
+      ('ꦗꦮ', 2, [2, 2, 2, 2, 2]),
+      ('עִבְרִית', 5, [5, 5, 5, 5, 5]),
+      ('العَرَبِيَّة', 7, [7, 7, 7, 7, 7]),
+      ('ދިވެހި', 3, [3, 3, 3, 3, 3]),
+      ('Việt', 4, [4, 4, 4, 4, 4]),
+      ('ｶﾞｷﾞ', 4, [4, 4, 4, 4, 2]),
+      ('ﾊﾟ', 2, [2, 2, 2, 2, 1]),
+      ('한글', 4, [4, 4, 4, 4, 4]),
+      ('\u1112\u1161\u11ab', 2, [2, 2, 2, 2, 2]),
+      ('か\u3099', 2, [2, 2, 4, 2, 2]),
+      ('\ufeff', 0, [0, 0, 0, 0, 0]),
+      ('カ\uff9e', 3, [3, 3, 3, 3, 2]),
+      ('한\u0903', 3, [3, 3, 3, 3, 2]),
+      // Without a letter.
+      ('\u0e49\u0e33', 1, [1, 1, 1, 2, 1]),
+      ('\u0902\u093f', 1, [1, 1, 1, 2, 1]),
+      ('\u200d\u093f', 1, [1, 1, 1, 2, 1]),
+      ('\u093e\u093f', 2, [2, 2, 2, 2, 1]),
+    ]) {
+      test('$text takes $width', () {
+        expect(textWidth(text), width);
+        expect(terminals.where((cells) => cells == width).length,
+            greaterThanOrEqualTo(4));
+      });
+    }
+
+    test('are as wide in one string as cluster by cluster', () {
+      const text = 'aहिन्दी กำ b';
+      expect(textWidth(text),
+          text.characters.fold(0, (sum, char) => sum + graphemeWidth(char)));
+    });
+
+    test('zero-width space takes no cell', () {
+      // None after a letter in tmux 3.4 and 3.8, xterm, libvterm, xterm.js with
+      // its Unicode 11 addon and Ghostty. One in Apple Terminal.
+      expect(textWidth('\u200b'), 0);
+      expect(textWidth('a\u200bb'), 2);
+    });
+
+    test('other marks and sequences keep their width', () {
+      expect(textWidth('\u0e34'), 1); // Thai vowel without a letter
+      expect(textWidth('⛹\u200d♀'), 1);
+      // Two in all of them, but it joins a letter before it once colour codes
+      // between them are gone, so its own width would not add up.
+      expect(textWidth('\u{1f3fb}'), 0);
     });
   });
 

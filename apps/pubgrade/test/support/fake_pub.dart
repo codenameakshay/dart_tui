@@ -96,8 +96,16 @@ final class FakePub {
         // JSON is YAML.
         'pubspec.yaml': jsonEncode(_pubspec(name, version)),
         'lib/$name.dart': "const version = '$version';\n",
+        if (name == 'alpha') 'CHANGELOG.md': _changelog,
         if (name == 'test') 'bin/test.dart': _testRunner,
       }));
+
+  /// Like a real one: Windows line ends and an escape sequence in between.
+  static const _changelog = '# Changelog\r\n\r\n'
+      '## 2.0.0\r\n\r\n- **BREAKING**: remove `oldName`.\r\n\r\n'
+      '## 1.2.0\r\n\r\n- Add \x1b[2J`newName`.\r\n\r\n'
+      '## 1.0.1\r\n\r\n- Fix a typo.\r\n\r\n'
+      '## 1.0.0\r\n\r\n- The first release.\r\n';
 
   /// Fails when the lockfile has a line that is also in `test/fails_with.txt`.
   static const _testRunner = r'''

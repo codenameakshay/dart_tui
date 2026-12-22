@@ -169,9 +169,13 @@ final class Canvas {
         if (row == height - 1 && col >= width && last < 0) return;
         continue;
       }
+      // Whether an escape sequence, or a character that is dropped, may have
+      // split the next grapheme from the one before it.
+      var isSplit = true;
       for (final char in text.substring(i, end).characters) {
         if (char == '\t') {
           last = -1;
+          isSplit = true;
           if (col >= width) break;
           final stop = col + 8 - (col - layer.x) % 8;
           for (; col < stop && col < width; col++) {
@@ -180,24 +184,29 @@ final class Canvas {
           continue;
         }
         final cells = graphemeWidth(char);
-        if (cells == 0) {
+        // A mark such as U+0E31 has a cell only when measured alone: in a row
+        // it joins what is on its left.
+        if (cells == 0 || isSplit && _marksRe.hasMatch(char)) {
           if (last >= 0) grid.combine(last, char);
+          isSplit = true;
           continue;
         }
+        isSplit = false;
         if (col >= width) {
           last = -1;
           break;
         }
-        if (cells == 2 && (col < 0 || col + 1 >= width)) {
-          // Half of it is outside the canvas.
-          final visible = col < 0 ? col + 1 : col;
-          if (visible >= 0) grid.put(row * width + visible, ' ', pen);
+        if (cells > 1 && (col < 0 || col + cells > width)) {
+          // Part of it is outside the canvas.
+          for (var c = col < 0 ? 0 : col; c < col + cells && c < width; c++) {
+            grid.put(row * width + c, ' ', pen);
+          }
           last = -1;
         } else if (col >= 0) {
           last = row * width + col;
           final cellChar =
               char.endsWith('\u200d') ? _stripTrailingZwj(char) : char;
-          grid.put(last, cellChar, pen, wide: cells == 2);
+          grid.put(last, cellChar, pen, cells: cells);
         }
         col += cells;
       }
@@ -206,6 +215,8 @@ final class Canvas {
     }
   }
 }
+
+final _marksRe = RegExp(r'^[\p{Mn}\p{Me}\u200c\u200d]+$', unicode: true);
 
 String _stripTrailingZwj(String char) {
   var end = char.length;
@@ -300,8 +311,8 @@ final class _Pen {
   }
 }
 
-/// The painted cells, row by row. The second cell of a double-width
-/// grapheme holds ''.
+/// The painted cells, row by row. The cells of a wide grapheme after its first
+/// one hold ''.
 final class _Grid {
   _Grid(this.width, int height)
       : _chars = List.filled(width * height, ' '),
@@ -313,32 +324,48 @@ final class _Grid {
   final List<String> _sgr;
   final List<String> _links;
 
-  void put(int cell, String char, _Pen pen, {bool wide = false}) {
+  void put(int cell, String char, _Pen pen, {int cells = 1}) {
     _split(cell);
     _chars[cell] = char;
     _sgr[cell] = pen.sgr;
     _links[cell] = pen.link;
-    if (!wide) return;
-    _split(cell + 1);
-    _chars[cell + 1] = '';
-    _sgr[cell + 1] = pen.sgr;
-    _links[cell + 1] = pen.link;
-  }
-
-  /// Turns a double-width grapheme that covers [cell] into two blanks.
-  void _split(int cell) {
-    if (_chars[cell].isEmpty) {
-      _chars[cell - 1] = _chars[cell] = ' ';
-    } else if ((cell + 1) % width != 0 && _chars[cell + 1].isEmpty) {
-      _chars[cell] = _chars[cell + 1] = ' ';
+    if (cells == 1) return;
+    for (var i = cell + 1; i < cell + cells; i++) {
+      _split(i);
+      _chars[i] = '';
+      _sgr[i] = pen.sgr;
+      _links[i] = pen.link;
     }
   }
 
-  /// Adds the zero-width [mark] to the grapheme at [cell]. Control characters
-  /// and joiners that could change its width are dropped.
+  /// Turns a grapheme of several cells that covers [cell] into blanks.
+  void _split(int cell) {
+    if (_chars[cell].isNotEmpty &&
+        ((cell + 1) % width == 0 || _chars[cell + 1].isNotEmpty)) {
+      return;
+    }
+    _blank(cell);
+  }
+
+  // Apart from [_split], which runs for every cell, so that can be inlined.
+  void _blank(int cell) {
+    var start = cell, end = cell + 1;
+    while (_chars[start].isEmpty) {
+      start--;
+    }
+    while (end % width != 0 && _chars[end].isEmpty) {
+      end++;
+    }
+    _chars.fillRange(start, end, ' ');
+  }
+
+  /// Adds the zero-width [mark] to the grapheme at [cell]. Control characters,
+  /// joiners that could change its width, and zero-width spaces are dropped.
   void combine(int cell, String mark) {
     for (final rune in mark.runes) {
-      if (rune < 0xa0 || rune == 0x200d) return;
+      if (rune < 0xa0 || rune == 0x200b || rune == 0x200d || rune == 0xfeff) {
+        return;
+      }
     }
     final joined = _chars[cell] + mark;
     if (graphemeWidth(joined) == graphemeWidth(_chars[cell])) {

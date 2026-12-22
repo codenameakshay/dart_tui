@@ -1,25 +1,30 @@
 # pubgrade
 
-Upgrade the dependencies of a Dart or Flutter project from the terminal: pick
-packages, look at the pubspec diff, apply it, run the tests, and go back when
-something breaks.
+**See what an upgrade changes before you take it, and undo it with one key when
+it breaks something.** For Dart and Flutter projects.
 
-![pubgrade upgrades everything, the tests fail, it rolls back, and then takes only the safe upgrades](https://raw.githubusercontent.com/codenameakshay/dart_tui/main/website/public/gifs/pubgrade.gif)
-
-It is built with [dart_tui](https://pub.dev/packages/dart_tui) and is also its
-largest example app.
-
-## Install
-
-It is not on pub.dev yet. From a checkout of the dart_tui repository:
+![pubgrade: read the changelog of a breaking upgrade, apply it, see the tests fail, roll back, and take the safe upgrades](https://raw.githubusercontent.com/codenameakshay/dart_tui/main/website/public/gifs/pubgrade.gif)
 
 ```sh
-dart pub global activate --source path apps/pubgrade
+dart pub global activate --source path apps/pubgrade   # from a checkout of dart_tui
 ```
 
-## Use it
+Run `pubgrade` in the folder with your `pubspec.yaml`. Three keys are enough:
 
-Run `pubgrade` in the folder with your `pubspec.yaml`.
+| | |
+| --- | --- |
+| `space` | select a package |
+| `c` | read what changed between your version and the new one |
+| `enter` | see the diff, and `enter` again to apply it |
+
+No file changes before the second `enter`. When `pub get` or your tests fail,
+`r` puts every file back, byte for byte. `?` shows help.
+
+It is not on pub.dev yet. It is built with
+[dart_tui](https://pub.dev/packages/dart_tui) and is also its largest example
+app.
+
+## All keys
 
 | Key | What it does |
 | --- | --- |
@@ -27,12 +32,20 @@ Run `pubgrade` in the folder with your `pubspec.yaml`.
 | `space` | select a package |
 | `a` | select all, or none (pinned and held back packages stay out) |
 | `b` | select only non-breaking upgrades |
+| `c` | what changed between the version you use and the target |
 | `t` | change the target: compatible, resolvable or latest |
 | `/` | filter; `a` and `b` then mean the packages on show |
 | `enter` | review the diff, then apply it |
 | `ctrl+c` | stop, and roll back if files were changed |
 
-In the review, `t` turns the test run on or off.
+`ctrl+c` ends pub and your tests at once, so tests cannot clean up temporary
+files or containers.
+
+In the review, `t` turns the test run on or off, and `c` opens the changelogs
+of the selected packages, the breaking ones first.
+
+In a changelog, `n` goes to the next breaking change, `tab` to the next package,
+and `esc` back.
 
 **Breaking** means what it means to pub: a new major version, or a new minor
 version of a 0.x package.
@@ -48,6 +61,22 @@ version of a 0.x package.
 **Pinned** packages, such as `foo: 1.2.3`, are only upgraded when you select
 them one by one. The comment on the same line shows up in the details.
 
+## Changelogs
+
+`c` shows only the versions between the one you use and the target, newest
+first. A `!` marks a version that is breaking by its number, and a line that
+says so. No mark is no proof: a changelog can leave a breaking change out.
+
+The changelog comes from the package itself. When the new version is not in
+pub's cache yet, pubgrade runs `dart pub cache add` for it: that is the archive
+the upgrade needs anyway, and it works with private servers and their tokens.
+It happens only when you press `c`, and your project does not change. `esc`
+stops it, and it gives up after a minute. A version that is in the cache also
+works offline.
+
+When the headings have no version numbers, you see the whole file. When there is
+no changelog, you get a link.
+
 ## In CI, scripts and AI agents
 
 Without a terminal, or with `--all`, `--safe`, `--package`, `--dry-run` or
@@ -59,6 +88,7 @@ pubgrade --json                       # what can be upgraded?
 pubgrade --safe --dry-run             # the diff, and nothing else
 pubgrade --safe --test                # upgrade, test, roll back on failure
 pubgrade -p http -p lints@latest      # only these packages
+pubgrade changelog http --json        # what changed since the version in use?
 ```
 
 | Flag | Meaning |
@@ -76,7 +106,8 @@ pubgrade -p http -p lints@latest      # only these packages
 | `-C`, `--directory dir` | the project folder |
 
 The JSON has a `status`: `report`, `dry-run`, `nothing`, `upgraded`,
-`rolled-back`, `failed`, `cancelled` or `error`.
+`rolled-back`, `failed`, `cancelled` or `error`; for `pubgrade changelog` it is
+`changelog`, `cancelled` or `error`.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -86,7 +117,7 @@ The JSON has a `status`: `report`, `dry-run`, `nothing`, `upgraded`,
 | 64 | wrong flags, or a package that has no such upgrade |
 | 65 | a `pubspec.yaml` cannot be read or edited safely |
 | 66 | no `pubspec.yaml` |
-| 69 | `pub outdated` failed (often: no network), or `dart` or `flutter` is missing |
+| 69 | `pub outdated` or a download failed (often: no network), or `dart` or `flutter` is missing |
 | 74 | a file could not be read or written |
 | 75 | an earlier upgrade did not finish, another one is running, or a file changed in between |
 | 129, 130, 143 | stopped by a closed terminal, Ctrl+C or SIGTERM; the files were restored |
@@ -105,13 +136,15 @@ The JSON has a `status`: `report`, `dry-run`, `nothing`, `upgraded`,
 - When it is killed in the middle, the next run offers to restore the files.
   `pubgrade restore` does it too, and `pubgrade restore --discard` keeps the
   files as they are.
+- After an upgrade that worked, the backup is gone. Use git to go back then.
 - It never writes to git. It only warns about uncommitted changes.
 
 In a pub workspace it upgrades the workspace as a whole, from whichever member
 you start it, and changes every `pubspec.yaml` that declares a package.
 
 For a Flutter project it runs `flutter pub`, with the SDK in
-`.fvm/flutter_sdk` when there is one.
+`.fvm/flutter_sdk` when there is one. When `.fvmrc` asks for a version and
+`.fvm/flutter_sdk` is missing, it says so and uses the `flutter` on your PATH.
 
 ## Not upgraded
 

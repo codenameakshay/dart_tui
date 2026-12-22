@@ -1,4 +1,4 @@
-pubgrade  my_app  7 upgrades, 3 breaking  0 selected
+pubgrade  my_app  0 selected  7 upgrades, 3 breaking
 
 dependencies                                                │ collection
 › [ ] collection    1.17.0 → 1.19.1  minor                  │
@@ -20,5 +20,5 @@ not upgraded here                                           │
                                                             │
                                                             │
                                                             │
-
-space select   enter review   a all   b non-breaking   t target   / filter   q quit
+Enter shows the diff. Files change only after that.
+space select  enter review  c changelog  ? help  q quit  a all  b non-breaking  t target  / filter

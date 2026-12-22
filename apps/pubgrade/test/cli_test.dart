@@ -1,10 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dart_tui/cli.dart';
+import 'package:dart_tui/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:pubgrade/src/backup.dart';
 import 'package:pubgrade/src/cli.dart';
 import 'package:pubgrade/src/errors.dart';
+import 'package:pubgrade/src/pubspec.dart';
 import 'package:pubgrade/src/tools.dart';
 import 'package:test/test.dart';
 
@@ -121,6 +124,81 @@ void main() {
     expect(tools.calls.last, 'dart pub upgrade yaml --no-example');
     expect(result.out, contains('Upgraded 4 packages.'));
     expect(Backup.find(root), isNull);
+  });
+
+  test('after a success, says which tests to run when none were', () async {
+    Future<String> out(Map<String, String> files, [String? flag]) async {
+      final root = makeProject(
+          {'pubspec.yaml': 'dependencies:\n  a: ^1.0.0\n', ...files});
+      return (await runCli(['--all', if (flag != null) flag, '-C', root],
+              FakeTools([pub('a', '1.0.0', resolvable: '2.0.0')]).run))
+          .out;
+    }
+
+    const test = {'test/a_test.dart': ''};
+    expect(await out(test), endsWith('Tests were not run. Next: dart test\n'));
+    expect(await out(test, '--test'), isNot(contains('were not run')));
+    expect(await out({}), isNot(contains('were not run')));
+    expect(await out({'test': 'not a directory'}),
+        isNot(contains('were not run')));
+    expect(
+        await out({
+          'pubspec.yaml': 'workspace: [app]\ndependencies:\n  a: ^1.0.0\n',
+          'app/pubspec.yaml': 'name: app\nresolution: workspace\n'
+              'dependencies: {flutter: {sdk: flutter}}\n',
+          'app/test/a_test.dart': '',
+        }),
+        endsWith('Next: flutter test in app\n'));
+    expect(
+        await out({
+          'pubspec.yaml': 'workspace: [pkg, app]\ndependencies:\n  a: ^1.0.0\n',
+          'pkg/pubspec.yaml': 'name: pkg\nresolution: workspace\n',
+          'pkg/test/a_test.dart': '',
+          'app/pubspec.yaml': 'name: app\nresolution: workspace\n'
+              'dependencies: {flutter: {sdk: flutter}}\n',
+          'app/test/a_test.dart': '',
+        }),
+        endsWith('Next: dart test in pkg; flutter test in app\n'));
+    expect(
+        await out({
+          'pubspec.yaml': 'workspace: [pkg]\ndependencies:\n'
+              '  flutter: {sdk: flutter}\n  a: ^1.0.0\n',
+          'test/root_test.dart': '',
+          'pkg/pubspec.yaml': 'name: pkg\nresolution: workspace\n',
+          'pkg/test/a_test.dart': '',
+        }),
+        endsWith('Next: dart test in pkg; flutter test in .\n'));
+  });
+
+  test('full-screen success respects toggled test run in next-step hint',
+      () async {
+    Future<String> runFullScreen({required bool toggleTests}) async {
+      final root = makeProject({
+        'pubspec.yaml': 'dependencies:\n  a: ^1.0.0\n',
+        'test/a_test.dart': '',
+      });
+      final out = CaptureSink();
+      final err = CaptureSink();
+      final logger = Logger(stdout: out, stderr: err, environment: const {});
+      final tools = FakeTools([pub('a', '1.0.0', resolvable: '2.0.0')]);
+      final t = TuiTester.run(
+        () => createRunner(logger: logger, run: tools.run, isTerminal: true)
+            .run(['upgrade', '-C', root]),
+      );
+      addTearDown(t.dispose);
+      await t.waitFor((s) => s.contains('selected'));
+      await t.press('a');
+      await t.press('enter');
+      if (toggleTests) await t.press('t');
+      await t.press('enter');
+      expect((await t.done(timeout: const Duration(seconds: 10))).value, 0);
+      return plainScreen(out.text);
+    }
+
+    expect(await runFullScreen(toggleTests: false),
+        endsWith('Tests were not run. Next: dart test\n'));
+    expect(await runFullScreen(toggleTests: true),
+        isNot(contains('were not run')));
   });
 
   test('--package picks by name, also pinned and held back ones', () async {
@@ -242,7 +320,7 @@ void main() {
     final root = makeProject({'pubspec.yaml': samplePubspec});
     final fake = FakeTools(sampleOutdated());
     final result = await runCli(['--all', '-C', root], (exe, args,
-        {required workingDirectory, onLine, cancel}) async {
+        {required workingDirectory, environment, onLine, cancel}) async {
       if (exe == 'git') {
         File(p.join(root, 'pubspec.yaml'))
             .writeAsStringSync('$samplePubspec# edited\n');
@@ -279,7 +357,11 @@ void main() {
       final before = snapshot(root);
       final result = await runCli(
           ['--all', '-C', root],
-          (_, __, {required workingDirectory, onLine, cancel}) async =>
+          (_, __,
+                  {required workingDirectory,
+                  environment,
+                  onLine,
+                  cancel}) async =>
               ToolResult(
                   69, '', ['Got socket error trying to find package http.']));
       expect(result.code, ExitCode.unavailable);
@@ -329,6 +411,34 @@ dependency_overrides:
       // These still fit their new constraints, so pub get would keep them.
       expect(tools.calls.last,
           'dart pub upgrade any_thing range retracted --no-example');
+    });
+
+    test('rolls back when only some pubspecs could be written', () async {
+      final root = makeProject({
+        'pubspec.yaml': 'name: root\nworkspace: [a, b]\n',
+        'a/pubspec.yaml': 'name: a\nresolution: workspace\n'
+            'dependencies:\n  http: ^0.13.0\n',
+        'b/pubspec.yaml': 'name: b\nresolution: workspace\n'
+            'dependencies:\n  http: ^0.13.0\n',
+      });
+      final before = snapshot(root);
+      final locked = p.join(root, 'b', 'pubspec.yaml');
+      void readOnly(bool on) => Platform.isWindows
+          ? Process.runSync('attrib', [on ? '+R' : '-R', locked])
+          : Process.runSync('chmod', [on ? '444' : '644', locked]);
+      readOnly(true);
+      addTearDown(() => readOnly(false));
+      final tools = FakeTools([pub('http', '0.13.6', resolvable: '1.7.0')]);
+      final result = await runCli(['--all', '--json', '-C', root], tools.run);
+      expect(jsonOf(result)['status'], 'rolled-back');
+      expect(result.code, ExitCode.rolledBack);
+      expect(snapshot(root), before);
+      expect(Backup.find(root), isNull);
+      expect(
+          tools.calls.where((call) =>
+              call.startsWith('dart pub get') ||
+              call.startsWith('dart pub up')),
+          isEmpty);
     });
 
     test('a workspace changes every member that declares the package',
@@ -422,7 +532,7 @@ dev_dependencies:
       final root = makeProject({'pubspec.yaml': flutterApp});
       final fake = FakeTools([pub('meta', '1.9.0', resolvable: '1.16.0')]);
       final result = await runCli(['--json', '-C', root], (exe, args,
-          {required workingDirectory, onLine, cancel}) async {
+          {required workingDirectory, environment, onLine, cancel}) async {
         final result =
             await fake.run(exe, args, workingDirectory: workingDirectory);
         return ToolResult(
@@ -435,7 +545,8 @@ dev_dependencies:
       final root = makeProject({'pubspec.yaml': flutterApp});
       final result = await runCli(
           ['--all', '-C', root],
-          (exe, args, {required workingDirectory, onLine, cancel}) =>
+          (exe, args,
+                  {required workingDirectory, environment, onLine, cancel}) =>
               // The real runner, with a tool that is not there.
               runTool('no-such-$exe', args,
                   workingDirectory: workingDirectory));
@@ -450,6 +561,202 @@ dev_dependencies:
           p.join(root, '.fvm', 'flutter_sdk', 'bin', name));
       expect(sdkTool(makeProject({}), flutter: true), 'flutter');
     });
+
+    test('names the Flutter of fvm in what it tells the user to run', () async {
+      final name = Platform.isWindows ? 'flutter.bat' : 'flutter';
+      final root = makeProject({
+        'pubspec.yaml': 'workspace: [app, pkg]\ndependencies:\n  a: ^1.0.0\n',
+        'app/pubspec.yaml': 'name: app\nresolution: workspace\n'
+            'dependencies: {flutter: {sdk: flutter}}\n',
+        'app/test/a_test.dart': '',
+        'pkg/pubspec.yaml': 'name: pkg\nresolution: workspace\n',
+        'pkg/test/a_test.dart': '',
+        '.fvm/flutter_sdk/bin/$name': '',
+      });
+      final stale = await runCli(
+          ['-C', root],
+          (_, __,
+                  {required workingDirectory,
+                  environment,
+                  onLine,
+                  cancel}) async =>
+              ToolResult(69, '', [
+                'Package not available (the pubspec for sky_engine from sdk).'
+              ]));
+      expect(stale.err, contains('Run `fvm flutter pub get` and try again.'));
+
+      final done = await runCli(['--all', '-C', root],
+          FakeTools([pub('a', '1.0.0', resolvable: '2.0.0')]).run);
+      expect(done.out,
+          endsWith('Next: dart test in pkg; fvm flutter test in app\n'));
+    });
+
+    test('advises pub get when the lockfile is from another SDK', () async {
+      Future<String> err(String pubspec, List<String> lines) async {
+        final root = makeProject({'pubspec.yaml': pubspec});
+        final result = await runCli(
+            ['-C', root],
+            (_, __,
+                    {required workingDirectory,
+                    environment,
+                    onLine,
+                    cancel}) async =>
+                ToolResult(69, '', lines));
+        expect(result.code, ExitCode.unavailable);
+        expect(result.err, contains(lines.last));
+        return result.err;
+      }
+
+      const flutter = 'dependencies:\n  flutter:\n    sdk: flutter\n';
+      const stale = 'Package not available (the pubspec for sky_engine '
+          'from sdk has no version).';
+      expect(await err(flutter, [stale]),
+          contains('Run `flutter pub get` and try again.'));
+      expect(await err('{}', [stale]),
+          contains('Run `dart pub get` and try again.'));
+      // A URL in an earlier Flutter notice must not hide a stale lockfile.
+      expect(
+          await err(flutter, ['See https://flutter.dev for details.', stale]),
+          contains('Run `flutter pub get` and try again.'));
+      for (final other in [
+        'Got socket error trying to find package http at https://pub.dev.',
+        'Package not available (Got socket error trying to find package http).',
+        'Package not available (Got TLS error trying to find package http at '
+            'https://pub.dev).',
+        'Package not available (Got badly formatted response trying to find '
+            'package path at http://127.0.0.1:8080).',
+        'Package not available (500 Internal Server Error trying to find '
+            'package http at https://pub.dev).',
+        'Package not available (authentication failed).',
+        'Package not available (authorization failed).',
+        'Package not available (could not find package http at '
+            'https://pub.dev).',
+        'Package not available (Failed host lookup: \'pub.dev\').',
+        'Because x depends on a any which does not exist, solving failed.',
+      ]) {
+        expect(await err(flutter, [other]), isNot(contains('try again')),
+            reason: other);
+      }
+    });
+
+    test('says when the Flutter that fvm should use is not set up', () async {
+      const pubspec = 'dependencies:\n  flutter:\n    sdk: flutter\n'
+          '  a: ^1.0.0\n';
+      String at(String fvmrc, [Map<String, String> more = const {}]) =>
+          makeProject({'pubspec.yaml': pubspec, '.fvmrc': fvmrc, ...more});
+      final tools = FakeTools([pub('a', '1.0.0', resolvable: '2.0.0')]);
+      final root = at('{"flutter": "3.24.0"}');
+      const notice = 'fvm asks for Flutter 3.24.0; this is the one on PATH. '
+          'Run `fvm install`.';
+      expect((await runCli(['-C', root], tools.run)).err, contains(notice));
+      final json = await runCli(['--json', '-C', root], tools.run);
+      expect(json.err, isEmpty);
+      expect(jsonOf(json)['notices'], [notice]);
+
+      // Warns even when `pub outdated` fails (e.g. no flutter on PATH).
+      Future<ToolResult> failing(String exe, List<String> args,
+              {required String workingDirectory,
+              Map<String, String>? environment,
+              void Function(String line)? onLine,
+              Cancel? cancel}) async =>
+          ToolResult(69, '', ['Cannot run "$exe".']);
+      final failedPlain = await runCli(['-C', root], failing);
+      expect(failedPlain.code, ExitCode.unavailable);
+      expect(failedPlain.err, contains(notice));
+      final failedJson = await runCli(['--json', '-C', root], failing);
+      expect(failedJson.err, isEmpty);
+      expect(jsonOf(failedJson)['status'], 'error');
+
+      // Full-screen mode warns even when nothing is upgradable and it quits.
+      final out = CaptureSink();
+      final err = CaptureSink();
+      final logger = Logger(stdout: out, stderr: err, environment: const {});
+      final t = TuiTester.run(
+        () => createRunner(
+                logger: logger, run: FakeTools([]).run, isTerminal: true)
+            .run(['upgrade', '-C', root]),
+      );
+      addTearDown(t.dispose);
+      expect((await t.done(timeout: const Duration(seconds: 10))).value, 0);
+      expect(plainScreen(err.text), contains(notice));
+      expect(plainScreen(out.text), contains('Everything is up to date.'));
+
+      // Workspace with `.fvmrc` at root and Flutter only in a member.
+      final ws = makeProject({
+        'pubspec.yaml': 'workspace: [app]\n',
+        '.fvmrc': '{"flutter": "3.24.0"}',
+        'app/pubspec.yaml': 'name: app\nresolution: workspace\n'
+            'dependencies:\n  flutter:\n    sdk: flutter\n  a: ^1.0.0\n',
+      });
+      final wsJson =
+          await runCli(['--json', '-C', p.join(ws, 'app')], tools.run);
+      expect(wsJson.err, isEmpty);
+      expect(jsonOf(wsJson)['notices'], [notice]);
+
+      // `changelog` command emits the fvm notice in plain and --json modes.
+      final cachedRoot = at('{"flutter": "3.24.0"}', {
+        'cache/a-2.0.0/pubspec.yaml': '',
+        'cache/a-2.0.0/CHANGELOG.md': '## 2.0.0\n- change\n',
+      });
+      Directory(p.join(cachedRoot, '.dart_tool')).createSync();
+      File(p.join(cachedRoot, '.dart_tool', 'package_config.json'))
+          .writeAsStringSync(jsonEncode({
+        'packages': [
+          {
+            'name': 'a',
+            'rootUri': '${p.toUri(p.join(cachedRoot, 'cache/a-1.0.0'))}',
+          },
+        ],
+      }));
+      final clPlain =
+          await runCli(['changelog', 'a', '-C', cachedRoot], tools.run);
+      expect(clPlain.code, 0);
+      expect(clPlain.err, contains(notice));
+      final clJson = await runCli(
+          ['changelog', 'a', '--json', '-C', cachedRoot], tools.run);
+      expect(clJson.code, 0);
+      expect(clJson.err, isEmpty);
+      expect(jsonOf(clJson)['notices'], [notice]);
+      final clFailed = await runCli(['changelog', 'a', '-C', root], failing);
+      expect(clFailed.code, ExitCode.unavailable);
+      expect(clFailed.err, contains(notice));
+      final clFailedJson =
+          await runCli(['changelog', 'a', '--json', '-C', root], failing);
+      expect(clFailedJson.err, isEmpty);
+      expect(jsonOf(clFailedJson)['status'], 'error');
+
+      final dirFvmrc = makeProject({'pubspec.yaml': pubspec});
+      Directory(p.join(dirFvmrc, '.fvmrc')).createSync();
+      final badUtf8 = makeProject({'pubspec.yaml': pubspec});
+      File(p.join(badUtf8, '.fvmrc')).writeAsBytesSync([0xFF, 0xFE]);
+
+      final name = Platform.isWindows ? 'flutter.bat' : 'flutter';
+      for (final fine in [
+        at('{"flutter": "3.24.0"}', {'.fvm/flutter_sdk/bin/$name': ''}),
+        at('{"flutter": "3.24.0", "pad": "${'x' * 70000}"}'),
+        at('{"flutter": "\\u001b[2J"}'),
+        at('[]'),
+        at('no json'),
+        dirFvmrc,
+        badUtf8,
+        makeProject({'pubspec.yaml': pubspec}),
+        makeProject({'pubspec.yaml': '{}', '.fvmrc': '{"flutter": "3.24.0"}'}),
+      ]) {
+        expect(fvmNotice(Project.load(fine)), isNull);
+      }
+    });
+
+    test('fvmNotice ignores a named pipe or device symlink .fvmrc', () {
+      const pubspec = 'dependencies:\n  flutter:\n    sdk: flutter\n';
+      final pipeRoot = makeProject({'pubspec.yaml': pubspec});
+      expect(
+          Process.runSync('mkfifo', [p.join(pipeRoot, '.fvmrc')]).exitCode, 0);
+      expect(fvmNotice(Project.load(pipeRoot)), isNull);
+
+      final devRoot = makeProject({'pubspec.yaml': pubspec});
+      Link(p.join(devRoot, '.fvmrc')).createSync('/dev/zero');
+      expect(fvmNotice(Project.load(devRoot)), isNull);
+    }, testOn: '!windows');
 
     test('a project that does not resolve today can still be fixed', () async {
       final root =
@@ -510,6 +817,9 @@ dev_dependencies:
       ['--json', '--no-such-flag', '-C', root],
       ['--json', 'extra_arg', '-C', root],
       ['--json', '--all', '-p', 'http', '-C', root],
+      ['changelog', '--json', '-C', root],
+      ['changelog', 'a', 'b', '--json', '-C', root],
+      ['changelog', '--json', '--no-such-flag', '-C', root],
     ]) {
       final result = await runCli(args, FakeTools(sampleOutdated()).run);
       expect(result.code, ExitCode.usage, reason: '$args');
@@ -518,6 +828,38 @@ dev_dependencies:
       expect((json['error']! as Map)['code'], ExitCode.usage);
       expect(result.err, isEmpty);
     }
+    final noPubspec = await runCli(
+        ['changelog', 'http', '--json', '-C', makeProject({})],
+        FakeTools([]).run);
+    expect(noPubspec.code, ExitCode.noPubspec);
+    expect(jsonOf(noPubspec)['status'], 'error');
+    expect(noPubspec.err, isEmpty);
+  });
+
+  test('changelog omits the link line when no valid server URL exists',
+      () async {
+    final root = makeProject({
+      'pubspec.yaml': 'name: x\ndependencies:\n'
+          '  alpha:\n    hosted: "https:///bad"\n    version: ^1.0.0\n',
+      'cache/alpha-2.0.0/pubspec.yaml': '',
+    });
+    Directory(p.join(root, '.dart_tool')).createSync();
+    File(p.join(root, '.dart_tool', 'package_config.json'))
+        .writeAsStringSync(jsonEncode({
+      'packages': [
+        {
+          'name': 'alpha',
+          'rootUri': '${p.toUri(p.join(root, 'cache/alpha-1.0.0'))}',
+        },
+      ],
+    }));
+    final result = await runCli(
+      ['changelog', 'alpha', '-C', root],
+      FakeTools([pub('alpha', '1.0.0', resolvable: '2.0.0')]).run,
+    );
+    expect(result.code, 0);
+    expect(result.out, isEmpty);
+    expect(result.err, contains('alpha 2.0.0 has no changelog.'));
   });
 
   test('restore rejects unexpected positional arguments', () async {

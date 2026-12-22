@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 import 'package:pubgrade/src/apply.dart';
@@ -178,7 +180,7 @@ void main() {
         joinReport(project, [pub('a', '1.0.0', resolvable: '2.0.0')]);
     final plan = Plan(project, {report.candidates.first: Target.resolvable});
     final upgrade = Upgrade(plan, (e, a,
-        {required workingDirectory, onLine, cancel}) async {
+        {required workingDirectory, environment, onLine, cancel}) async {
       Directory(p.join(root, '.dart_tool', 'pubgrade', 'backup'))
           .deleteSync(recursive: true);
       return ToolResult(0, '', []);
@@ -234,6 +236,355 @@ void main() {
     );
     expect(result.exitCode, ExitCode.cancelled);
     expect(File(p.join(root, 'ran.txt')).existsSync(), isFalse);
+  }, testOn: '!windows');
+
+  group('stopping leaves nothing behind that still writes:', () {
+    Future<Process> start(String executable, List<String> arguments,
+        {String? workingDirectory}) async {
+      final process = await Process.start(executable, arguments,
+          workingDirectory: workingDirectory);
+      var exited = false;
+      unawaited(process.exitCode.whenComplete(() => exited = true));
+      addTearDown(() async {
+        if (!exited) {
+          await killTree(process.pid);
+          process.kill(ProcessSignal.sigkill);
+          await process.exitCode;
+        }
+      });
+      return process;
+    }
+
+    Future<ProcessResult> listProcesses() =>
+        Process.run('ps', ['-A', '-o', 'pid=,ppid=,stat=']);
+
+    test('a child that starts another one after ps listed them', () async {
+      final root = makeProject({
+        'tool.sh': 'sh child.sh & wait',
+        'child.sh': 'echo go\n'
+            'while [ ! -e start ]; do sleep 0.02; done\n'
+            '(echo x > started; sleep 1; echo x > late) & wait',
+      });
+      bool exists(String name) => File(p.join(root, name)).existsSync();
+      final tool = await start('sh', ['tool.sh'], workingDirectory: root);
+      await tool.stdout.first;
+      var triggered = false;
+      await killTree(tool.pid, ps: () async {
+        final list = await listProcesses();
+        if (!triggered) {
+          triggered = true;
+          File(p.join(root, 'start')).writeAsStringSync('');
+          for (var i = 0; i < 250 && !exists('started'); i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+        }
+        return list;
+      });
+      expect(exists('started'), isTrue);
+      await tool.exitCode;
+      await Future<void>.delayed(const Duration(milliseconds: 1300));
+      expect(exists('late'), isFalse);
+    });
+
+    test('a SIGTERM handler that starts a job, like the one of flutter',
+        () async {
+      final root = makeProject({
+        'tool.sh': 'trap "(sleep 1; echo x > late) & exit" TERM\n'
+            'echo go; while :; do sleep 0.05; done',
+      });
+      final cancel = Cancel();
+      addTearDown(cancel.request);
+      final result = await runTool('sh', ['tool.sh'],
+          workingDirectory: root,
+          onLine: (_) => cancel.request(),
+          cancel: cancel);
+      expect(result.exitCode, ExitCode.cancelled);
+      await Future<void>.delayed(const Duration(milliseconds: 1300));
+      expect(File(p.join(root, 'late')).existsSync(), isFalse);
+    });
+
+    test('when ps fails at first', () async {
+      final root = makeProject({
+        'tool.sh': 'sh -c "echo go; sleep 1; echo x > late" & wait',
+      });
+      final tool = await start('sh', ['tool.sh'], workingDirectory: root);
+      await tool.stdout.first;
+      var calls = 0;
+      await killTree(tool.pid, ps: () async {
+        calls++;
+        if (calls == 1) throw const ProcessException('ps', []);
+        if (calls == 2) return ProcessResult(0, 1, '', '');
+        return listProcesses();
+      });
+      expect(calls, greaterThan(2));
+      await tool.exitCode;
+      await Future<void>.delayed(const Duration(milliseconds: 1300));
+      expect(File(p.join(root, 'late')).existsSync(), isFalse);
+    });
+
+    test('when ps never works, the tool itself still ends', () async {
+      final tool = await start('sleep', ['20']);
+      await killTree(tool.pid, ps: () async => ProcessResult(0, 1, '', ''));
+      expect(await tool.exitCode, isNot(0));
+    });
+
+    test('a tool that an earlier run left frozen', () async {
+      final root = makeProject({
+        'pubspec.yaml': 'name: x\n',
+        'tool.sh': 'echo go; sleep 20; echo x > late',
+      });
+      final tool = await start('sh', ['tool.sh'], workingDirectory: root);
+      await tool.stdout.first;
+      Process.killPid(tool.pid, ProcessSignal.sigstop);
+      Backup.create(root, ['pubspec.yaml'])
+          .toolStarted(tool.pid, 'tool.sh', tool: 'sh');
+      await Backup.find(root)!.stopLeftoverTool();
+      expect(await tool.exitCode, isNot(0));
+      expect(File(p.join(root, 'late')).existsSync(), isFalse);
+    });
+
+    test('ignores non-positive pids', () async {
+      var called = false;
+      for (final bad in [0, -1, -42]) {
+        await killTree(
+          bad,
+          ps: () async {
+            called = true;
+            return ProcessResult(0, 0, '', '');
+          },
+          kill: (id, sig) {
+            called = true;
+            return true;
+          },
+        );
+        expect(await isRunning(bad, 'test'), isFalse);
+      }
+      expect(called, isFalse);
+    });
+
+    test('treats Linux traced (t) and dead (X) states as stopped or gone',
+        () async {
+      final signals = <(int, ProcessSignal)>[];
+      var alive = true;
+      final clock = Stopwatch()..start();
+      await killTree(
+        100,
+        ps: () async => ProcessResult(
+          0,
+          0,
+          alive ? '100 1 tl\n101 100 X\n' : '',
+          '',
+        ),
+        kill: (id, sig) {
+          signals.add((id, sig));
+          if (sig == ProcessSignal.sigkill) alive = false;
+          return true;
+        },
+      );
+      expect(clock.elapsed, lessThan(const Duration(milliseconds: 500)));
+      expect(signals, contains((100, ProcessSignal.sigkill)));
+      expect(signals.where((s) => s.$1 == 101), isEmpty);
+    });
+
+    test('does not wait for a process that cannot be signalled (EPERM)',
+        () async {
+      final signals = <(int, ProcessSignal)>[];
+      var parentAlive = true;
+      final clock = Stopwatch()..start();
+      await killTree(
+        100,
+        ps: () async => ProcessResult(
+          0,
+          0,
+          parentAlive ? '100 1 T\n200 100 S\n' : '200 1 S\n',
+          '',
+        ),
+        kill: (id, sig) {
+          signals.add((id, sig));
+          if (id == 200) return false;
+          if (id == 100 && sig == ProcessSignal.sigkill) parentAlive = false;
+          return true;
+        },
+      );
+      expect(clock.elapsed, lessThan(const Duration(milliseconds: 500)));
+      expect(parentAlive, isFalse);
+      expect(signals, contains((100, ProcessSignal.sigkill)));
+    });
+
+    test('waits for uninterruptible sleep (D) without spinning in a tight loop',
+        () async {
+      var psCalls = 0;
+      var alive = true;
+      final kills = <int>[];
+      await killTree(
+        100,
+        ps: () async {
+          psCalls++;
+          return ProcessResult(0, 0, alive ? '100 1 D\n' : '', '');
+        },
+        kill: (id, sig) {
+          if (sig == ProcessSignal.sigkill) {
+            kills.add(id);
+            alive = false;
+          }
+          return true;
+        },
+      );
+      expect(kills, [100]);
+      // ~100 iterations over 1 s at 10 ms/iter, never a tight spin loop.
+      expect(psCalls, lessThan(180));
+    });
+
+    test('re-freezes a child woken by SIGCONT before killing', () async {
+      final stops = <int>[];
+      var stage = 0;
+      final clock = Stopwatch()..start();
+      await killTree(
+        100,
+        ps: () async {
+          stage++;
+          // Stage 1: running -> first SIGSTOP; 2: stopped; 3: woke up (e.g.
+          // orphaned process group SIGCONT); 4-5: re-stopped and confirmed.
+          final out = switch (stage) {
+            1 || 3 => '100 1 T\n200 100 S\n',
+            2 || 4 || 5 => '100 1 T\n200 100 T\n',
+            _ => '',
+          };
+          return ProcessResult(0, 0, out, '');
+        },
+        kill: (id, sig) {
+          if (sig == ProcessSignal.sigstop) stops.add(id);
+          if (sig == ProcessSignal.sigkill) stage = 10;
+          return true;
+        },
+      );
+      expect(stops.where((id) => id == 200).length, 2);
+      expect(clock.elapsed, lessThan(const Duration(milliseconds: 500)));
+    });
+
+    test('confirms with a second ps before killing to catch lower-PID children',
+        () async {
+      final killed = <int>[];
+      final stopped = <int>[];
+      var calls = 0;
+      var childAlive = true;
+      var parentAlive = true;
+      await killTree(
+        100,
+        ps: () async {
+          calls++;
+          // Call 1 missed wrapped-around PID 50 forked just before 100 froze.
+          if (calls == 1) return ProcessResult(0, 0, '100 1 T\n', '');
+          final lines = <String>[
+            if (childAlive) '50 100 ${stopped.contains(50) ? 'T' : 'S'}',
+            if (parentAlive) '100 1 T',
+          ];
+          return ProcessResult(0, 0, lines.join('\n'), '');
+        },
+        kill: (id, sig) {
+          if (sig == ProcessSignal.sigstop) stopped.add(id);
+          if (sig == ProcessSignal.sigkill) {
+            killed.add(id);
+            if (id == 50) childAlive = false;
+            if (id == 100) parentAlive = false;
+          }
+          return true;
+        },
+      );
+      expect(stopped, contains(50));
+      expect(killed, [50, 100]);
+    });
+
+    test('sends SIGKILL to children before their parents', () async {
+      final killed = <int>[];
+      var alive = true;
+      await killTree(
+        100,
+        ps: () async => ProcessResult(
+          0,
+          0,
+          alive ? '300 200 T\n200 100 T\n100 1 T\n' : '',
+          '',
+        ),
+        kill: (id, sig) {
+          if (sig == ProcessSignal.sigkill) {
+            killed.add(id);
+            if (id == 100) alive = false;
+          }
+          return true;
+        },
+      );
+      expect(killed, [300, 200, 100]);
+    });
+
+    test('finds a live grandchild behind a parent that became a zombie',
+        () async {
+      final killed = <int>[];
+      final stopped = <int>[];
+      var grandAlive = true;
+      var rootAlive = true;
+      await killTree(
+        100,
+        ps: () async {
+          final lines = <String>[
+            if (grandAlive) '50 101 ${stopped.contains(50) ? 'T' : 'S'}',
+            '101 100 Z',
+            if (rootAlive) '100 1 T',
+          ];
+          return ProcessResult(0, 0, lines.join('\n'), '');
+        },
+        kill: (id, sig) {
+          if (sig == ProcessSignal.sigstop) stopped.add(id);
+          if (sig == ProcessSignal.sigkill) {
+            killed.add(id);
+            if (id == 50) grandAlive = false;
+            if (id == 100) rootAlive = false;
+          }
+          return true;
+        },
+      );
+      expect(stopped, contains(50));
+      expect(stopped, isNot(contains(101)));
+      expect(killed, [50, 100]);
+    });
+
+    test('kills every frozen child when ps fails half-way', () async {
+      final killed = <int>[];
+      var calls = 0;
+      await killTree(
+        100,
+        ps: () async {
+          calls++;
+          if (calls == 1) {
+            return ProcessResult(0, 0, '100 1 T\n200 100 S\n', '');
+          }
+          return ProcessResult(0, 1, '', '');
+        },
+        kill: (id, sig) {
+          if (sig == ProcessSignal.sigkill) killed.add(id);
+          return true;
+        },
+      );
+      expect(killed, [200, 100]);
+    });
+
+    test('returns immediately when the root process is already gone', () async {
+      final killed = <int>[];
+      var calls = 0;
+      await killTree(
+        999,
+        ps: () async {
+          calls++;
+          return ProcessResult(0, 0, '1 0 S\n', '');
+        },
+        kill: (id, sig) {
+          if (sig == ProcessSignal.sigkill) killed.add(id);
+          return false;
+        },
+      );
+      expect(calls, 1);
+      expect(killed, isEmpty);
+    });
   }, testOn: '!windows');
 
   test('runTool stops the child if onStart throws', () async {
@@ -320,6 +671,62 @@ void main() {
     );
   });
 
+  test(
+      'windowsShellCommand handles drives, workspaces, UNC, relative and bare files',
+      () {
+    final win = p.Context(style: p.Style.windows, current: r'C:\work\app');
+    String cmd(String exe, String cwd) =>
+        windowsShellCommand(exe, cwd, context: win);
+
+    // Project root and workspace member on another drive than current dir.
+    expect(
+      cmd(r'D:\a=b\.fvm\flutter_sdk\bin\flutter.bat', r'D:\a=b'),
+      r'.fvm\flutter_sdk\bin\flutter.bat',
+    );
+    expect(
+      cmd(r'D:\a=b\.fvm\flutter_sdk\bin\flutter.bat', r'd:\a=b\packages\sub=1'),
+      r'..\..\.fvm\flutter_sdk\bin\flutter.bat',
+    );
+    // Different drives keep the absolute path unchanged.
+    expect(
+      cmd(r'D:\a=b\.fvm\flutter.bat', r'C:\other'),
+      r'D:\a=b\.fvm\flutter.bat',
+    );
+    expect(
+      cmd(r'C:\a=b\.fvm\flutter.bat', r'D:\other'),
+      r'C:\a=b\.fvm\flutter.bat',
+    );
+    // A batch file directly in workingDirectory gets .\ so cmd.exe never
+    // falls back to PATH under NoDefaultCurrentDirectoryInExePath.
+    expect(cmd(r'C:\a=b\tool.bat', r'C:\a=b'), r'.\tool.bat');
+    expect(cmd(r'D:\a=b\tool.bat', r'D:\a=b'), r'.\tool.bat');
+    // Relative workingDirectory resolves against current dir.
+    expect(cmd(r'C:\work\app\.fvm\flutter.bat', '.'), r'.fvm\flutter.bat');
+    expect(cmd(r'C:\work\app\.fvm\flutter.bat', 'pkg'), r'..\.fvm\flutter.bat');
+    // Empty and drive-relative workingDirectory stay unchanged.
+    expect(cmd(r'C:\a=b\.fvm\flutter.bat', ''), r'C:\a=b\.fvm\flutter.bat');
+    expect(
+        cmd(r'C:\a=b\.fvm\flutter.bat', 'D:sub'), r'C:\a=b\.fvm\flutter.bat');
+    // UNC working directories stay absolute because cmd.exe resets cwd to Windows\.
+    expect(
+      cmd(r'\\server\share\proj\.fvm\flutter.bat', r'\\server\share\proj'),
+      r'\\server\share\proj\.fvm\flutter.bat',
+    );
+    expect(
+      cmd('//server/share/proj/.fvm/flutter.bat', '//server/share/proj'),
+      '//server/share/proj/.fvm/flutter.bat',
+    );
+    final uncWin =
+        p.Context(style: p.Style.windows, current: r'\\server\share\proj');
+    expect(
+      windowsShellCommand(r'\\server\share\proj\.fvm\flutter.bat', '.',
+          context: uncWin),
+      r'\\server\share\proj\.fvm\flutter.bat',
+    );
+    // Native .exe paths do not use cmd.exe.
+    expect(cmd(r'C:\a=b\dart.exe', r'C:\a=b'), r'C:\a=b\dart.exe');
+  });
+
   test('matchesCommandLine checks tool name and token boundaries', () {
     expect(
       matchesCommandLine('/opt/bin/dart test', 'test', tool: 'dart'),
@@ -363,4 +770,175 @@ void main() {
     );
     expect(matchesCommandLine('/opt/bin/dart test', ''), isFalse);
   });
+
+  group('Upgrade._write failures', () {
+    Plan planFor(String root) {
+      final project = Project.load(root);
+      final report =
+          joinReport(project, [pub('a', '1.0.0', resolvable: '2.0.0')]);
+      return Plan(project, {report.candidates.first: Target.resolvable});
+    }
+
+    final realIo = _RealIo();
+
+    test('a write that fails halfway leaves the backup open and rolls back',
+        () async {
+      const original = 'name: x\ndependencies:\n  a: ^1.0.0\n';
+      final root = makeProject({'pubspec.yaml': original});
+      final upgrade = Upgrade(planFor(root), FakeTools([]).run);
+      addTearDown(() async {
+        if (upgrade.isOpen) await upgrade.rollBack();
+      });
+      final status = await IOOverrides.runZoned(
+        () => upgrade.run(),
+        createFile: (path) => _InterceptFile(
+          realIo.createFile(path),
+          onWrite: (inner, bytes) {
+            if (p.basename(path) == 'pubspec.yaml') {
+              inner.writeAsBytesSync(bytes.sublist(0, 5), flush: true);
+              throw FileSystemException('No space left on device', path);
+            }
+            inner.writeAsBytesSync(bytes, flush: true);
+          },
+        ),
+      );
+      expect(status, ApplyStatus.failed);
+      expect(upgrade.isOpen, isTrue);
+      expect(upgrade.errorCode, ExitCode.io);
+      await upgrade.rollBack();
+      expect(File(p.join(root, 'pubspec.yaml')).readAsStringSync(), original);
+      expect(Backup.find(root), isNull);
+    });
+
+    test('when changed() throws, keeps the backup open and the write error',
+        () async {
+      const original = 'name: x\ndependencies:\n  a: ^1.0.0\n';
+      final root = makeProject({'pubspec.yaml': original});
+      final upgrade = Upgrade(planFor(root), FakeTools([]).run);
+      var writeFailed = false;
+      final status = await IOOverrides.runZoned(
+        () => upgrade.run(),
+        createFile: (path) => _InterceptFile(
+          realIo.createFile(path),
+          onWrite: (inner, bytes) {
+            if (p.basename(path) == 'pubspec.yaml') {
+              writeFailed = true;
+              throw FileSystemException('write denied', path);
+            }
+            inner.writeAsBytesSync(bytes, flush: true);
+          },
+          onRead: (inner) {
+            if (writeFailed && p.basename(path) == 'pubspec.yaml') {
+              throw FileSystemException('read locked', path);
+            }
+            return inner.readAsBytesSync();
+          },
+        ),
+      );
+      expect(status, ApplyStatus.failed);
+      expect(upgrade.isOpen, isTrue);
+      expect(upgrade.errorCode, ExitCode.io);
+      expect(upgrade.output.single, contains('write denied'));
+      await upgrade.rollBack();
+      expect(File(p.join(root, 'pubspec.yaml')).readAsStringSync(), original);
+      expect(Backup.find(root), isNull);
+    });
+
+    test('when discarding backup throws, keeps it open and preserves error',
+        () async {
+      const original = 'name: x\ndependencies:\n  a: ^1.0.0\n';
+      final root = makeProject({'pubspec.yaml': original});
+      final upgrade = Upgrade(planFor(root), FakeTools([]).run);
+      addTearDown(() async {
+        if (upgrade.isOpen) await upgrade.rollBack();
+      });
+      final status = await IOOverrides.runZoned(
+        () => upgrade.run(),
+        createFile: (path) => _InterceptFile(
+          realIo.createFile(path),
+          onWrite: (inner, bytes) {
+            if (p.basename(path) == 'pubspec.yaml') {
+              throw FileSystemException('write denied', path);
+            }
+            inner.writeAsBytesSync(bytes, flush: true);
+          },
+          onDelete: (inner) {
+            if (p.basename(path) == 'manifest.json') {
+              throw FileSystemException('manifest locked', path);
+            }
+            inner.deleteSync();
+          },
+        ),
+      );
+      expect(status, ApplyStatus.failed);
+      expect(upgrade.isOpen, isTrue);
+      expect(Backup.find(root), isNotNull);
+      expect(upgrade.errorCode, ExitCode.io);
+      expect(upgrade.output.single, contains('write denied'));
+      // Once the transient lock on manifest.json clears, rollBack cleans up.
+      await upgrade.rollBack();
+      expect(Backup.find(root), isNull);
+    });
+  });
+}
+
+final class _RealIo extends IOOverrides {}
+
+final class _InterceptFile implements File {
+  _InterceptFile(this._inner, {this.onWrite, this.onRead, this.onDelete});
+  final File _inner;
+  final void Function(File inner, List<int> bytes)? onWrite;
+  final List<int> Function(File inner)? onRead;
+  final void Function(File inner)? onDelete;
+
+  @override
+  String get path => _inner.path;
+  @override
+  Directory get parent => _inner.parent;
+  @override
+  bool existsSync() => _inner.existsSync();
+  @override
+  RandomAccessFile openSync({FileMode mode = FileMode.read}) =>
+      _inner.openSync(mode: mode);
+  @override
+  String readAsStringSync({Encoding encoding = utf8}) =>
+      _inner.readAsStringSync(encoding: encoding);
+  @override
+  void writeAsStringSync(String contents,
+          {FileMode mode = FileMode.write,
+          Encoding encoding = utf8,
+          bool flush = false}) =>
+      _inner.writeAsStringSync(contents,
+          mode: mode, encoding: encoding, flush: flush);
+  @override
+  File renameSync(String newPath) => _inner.renameSync(newPath);
+  @override
+  void setLastModifiedSync(DateTime time) => _inner.setLastModifiedSync(time);
+
+  @override
+  void writeAsBytesSync(List<int> bytes,
+      {FileMode mode = FileMode.write, bool flush = false}) {
+    if (onWrite != null) {
+      onWrite!(_inner, bytes);
+    } else {
+      _inner.writeAsBytesSync(bytes, mode: mode, flush: flush);
+    }
+  }
+
+  @override
+  Uint8List readAsBytesSync() => onRead != null
+      ? Uint8List.fromList(onRead!(_inner))
+      : _inner.readAsBytesSync();
+
+  @override
+  void deleteSync({bool recursive = false}) {
+    if (onDelete != null) {
+      onDelete!(_inner);
+    } else {
+      _inner.deleteSync(recursive: recursive);
+    }
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

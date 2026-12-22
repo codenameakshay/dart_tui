@@ -1,0 +1,24 @@
+pubgrade  my_app  0 selected  7 upgrades, 3 breaking
+
+dependencies                                                │ collection
+› [ ] collection    1.17.0 → 1.19.1  minor                  │
+  [ ] http          0.13.6 → 1.7.0   breaking               │ current     1.17.0
+  [ ] old_thing  ╭─────────────────────────────────────────────────────────────────╮
+  [ ] pinned_thin│ How pubgrade works                                              │target
+  [ ] yaml       │                                                                 │
+dev_dependencies │ space selects, c shows what changed, enter shows the diff, and  │
+  [ ] lints      │ enter again applies it.                                         │
+  [ ] stuck      │                                                                 │
+not upgraded here│ Nothing is written before that. A backup comes first: if pub or │
+      local_kit c│ your tests fail, r puts every file back. ctrl+c does too.       │
+                 │                                                                 │
+                 │ b selects only what should not break your code. t changes the   │
+                 │ target: compatible fits your constraints, resolvable works      │
+                 │ together, latest is the newest.                                 │
+                 │                                                                 │
+                 │                            [ Close ]                            │
+                 ╰─────────────────────────────────────────────────────────────────╯
+                                                            │
+                                                            │
+Enter shows the diff. Files change only after that.
+space select  enter review  c changelog  ? help  q quit  a all  b non-breaking  t target  / filter

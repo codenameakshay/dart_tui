@@ -145,13 +145,16 @@ final class ChartGrid {
   /// Writes [char], which must be one cell wide.
   void put(int x, int y, String char, Style style) {
     if (x < 0 || y < 0 || x >= width || y >= height) return;
-    if (_chars[y][x].isEmpty && x > 0) {
-      _chars[y][x - 1] = ' ';
-      _styles[y][x - 1] = null;
-    } else if (x + 1 < width && _chars[y][x + 1].isEmpty) {
-      _chars[y][x + 1] = ' ';
-      _styles[y][x + 1] = null;
+    // Blank all cells of a wide character that this one covers in part.
+    var start = x, end = x + 1;
+    while (start > 0 && _chars[y][start].isEmpty) {
+      start--;
     }
+    while (end < width && _chars[y][end].isEmpty) {
+      end++;
+    }
+    _chars[y].fillRange(start, end, ' ');
+    _styles[y].fillRange(start, end, null);
     _chars[y][x] = char;
     _styles[y][x] = style;
   }
@@ -165,8 +168,10 @@ final class ChartGrid {
       final cells = graphemeWidth(char);
       if (cells == 0) continue;
       put(column, y, char, style);
-      // The right half of a wide character: no text of its own.
-      if (cells == 2) put(column + 1, y, '', style);
+      // The other cells of a wide character: no text of their own.
+      for (var i = 1; i < cells; i++) {
+        put(column + i, y, '', style);
+      }
       column += cells;
     }
   }

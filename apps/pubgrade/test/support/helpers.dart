@@ -88,6 +88,7 @@ final class FakeTools {
     String executable,
     List<String> arguments, {
     required String workingDirectory,
+    Map<String, String>? environment,
     void Function(String line)? onLine,
     Cancel? cancel,
   }) async {

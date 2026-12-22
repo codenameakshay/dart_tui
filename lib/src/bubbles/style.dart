@@ -492,16 +492,37 @@ final class Style {
   ///
   /// For every property that is `null` (unset) in `this`, the value from
   /// [parent] is used. Explicitly-set values (including `false`) are kept.
+  ///
+  /// The text colour counts as one property, however it is set: when `this`
+  /// has any of [foreground256], [foregroundRgb], [foregroundComplete] and
+  /// [adaptiveForeground], it keeps exactly those and takes none of them from
+  /// [parent], even if a [CompleteColor] has no value for the terminal. The
+  /// background works the same, and so does the border with [borderForeground],
+  /// [borderForegroundComplete] and [adaptiveBorderForeground].
   Style inherit(Style parent) {
+    final hasForeground = foreground256 != null ||
+        foregroundRgb != null ||
+        foregroundComplete != null ||
+        adaptiveForeground != null;
+    final hasBackground = background256 != null ||
+        backgroundRgb != null ||
+        backgroundComplete != null ||
+        adaptiveBackground != null;
+    final hasBorderForeground = borderForeground != null ||
+        borderForegroundComplete != null ||
+        adaptiveBorderForeground != null;
+    final text = hasForeground ? this : parent;
+    final back = hasBackground ? this : parent;
+    final edge = hasBorderForeground ? this : parent;
     return Style(
-      foreground256: foreground256 ?? parent.foreground256,
-      background256: background256 ?? parent.background256,
-      foregroundRgb: foregroundRgb ?? parent.foregroundRgb,
-      backgroundRgb: backgroundRgb ?? parent.backgroundRgb,
-      foregroundComplete: foregroundComplete ?? parent.foregroundComplete,
-      backgroundComplete: backgroundComplete ?? parent.backgroundComplete,
-      adaptiveForeground: adaptiveForeground ?? parent.adaptiveForeground,
-      adaptiveBackground: adaptiveBackground ?? parent.adaptiveBackground,
+      foreground256: text.foreground256,
+      background256: back.background256,
+      foregroundRgb: text.foregroundRgb,
+      backgroundRgb: back.backgroundRgb,
+      foregroundComplete: text.foregroundComplete,
+      backgroundComplete: back.backgroundComplete,
+      adaptiveForeground: text.adaptiveForeground,
+      adaptiveBackground: back.adaptiveBackground,
       isBold: isBold ?? parent.isBold,
       isDim: isDim ?? parent.isDim,
       isItalic: isItalic ?? parent.isItalic,
@@ -520,11 +541,9 @@ final class Style {
       padding: padding,
       margin: margin,
       border: border,
-      borderForeground: borderForeground ?? parent.borderForeground,
-      borderForegroundComplete:
-          borderForegroundComplete ?? parent.borderForegroundComplete,
-      adaptiveBorderForeground:
-          adaptiveBorderForeground ?? parent.adaptiveBorderForeground,
+      borderForeground: edge.borderForeground,
+      borderForegroundComplete: edge.borderForegroundComplete,
+      adaptiveBorderForeground: edge.adaptiveBorderForeground,
       borderBackground: borderBackground ?? parent.borderBackground,
       marginBackground: marginBackground ?? parent.marginBackground,
       borderTitle: borderTitle.isNotEmpty ? borderTitle : parent.borderTitle,
@@ -1427,18 +1446,23 @@ String truncate(String s, int maxWidth) => _truncateVisible(s, maxWidth);
 String truncateLeft(String s, int maxWidth) {
   final totalWidth = _visibleWidth(s);
   if (totalWidth <= maxWidth) return s;
-  final dropWidth = totalWidth - maxWidth.clamp(0, totalWidth);
+  final tokens = tokenizeAnsi(s);
+  // A code inside a grapheme can make the parts wider than the whole.
+  final partsWidth = tokens.fold<int>(0, (w, token) => w + token.width);
+  final dropWidth = (partsWidth > totalWidth ? partsWidth : totalWidth) -
+      maxWidth.clamp(0, totalWidth);
   final state = AnsiStateTracker();
   final kept = StringBuffer();
   var dropped = 0;
   var keeping = false;
-  for (final token in tokenizeAnsi(s)) {
+  for (final token in tokens) {
     if (token.isControl) {
       state.accept(token.value);
       if (keeping) kept.write(token.value);
       continue;
     }
-    if (!keeping && dropped + token.width <= dropWidth) {
+    // One that only partly fits is dropped whole.
+    if (!keeping && (dropped < dropWidth || token.width == 0)) {
       dropped += token.width;
       continue;
     }

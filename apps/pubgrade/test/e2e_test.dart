@@ -237,6 +237,110 @@ void main() {
     }
   });
 
+  test('a pubspec that cannot be written is an error, not a rollback',
+      () async {
+    final root = await project({'pubspec.yaml': pubspec});
+    final before = snapshot(root);
+    final file = p.join(root, 'pubspec.yaml');
+    void readOnly(bool on) => Platform.isWindows
+        ? Process.runSync('attrib', [on ? '+R' : '-R', file])
+        : Process.runSync('chmod', [on ? '444' : '644', file]);
+    readOnly(true);
+    addTearDown(() => readOnly(false));
+    final result = await run(root, app, ['--package', 'alpha', '--json']);
+    expect(result.exitCode, ExitCode.io, reason: '${result.stderr}');
+    expect(jsonOf(result)['status'], 'error');
+    expect(snapshot(root), before);
+    expect(Backup.find(root), isNull);
+  });
+
+  test('changelog downloads from the server of the package', () async {
+    final root = makeProject({
+      'pubspec.yaml': 'name: demo\nenvironment:\n  sdk: ^3.5.0\n'
+          'dependencies:\n'
+          '  alpha: {hosted: "${server.url}", version: 1.0.1}\n'
+          '  zero: {hosted: "${server.url}", version: 0.1.0}\n',
+    });
+    // pub's default server is not the one that has the packages.
+    final env = {
+      ...environment(),
+      'PUB_HOSTED_URL': 'http://localhost:1',
+      // An empty cache in a folder with a space.
+      'PUB_CACHE': p.join(shared.path, 'other cache'),
+    };
+    Future<ProcessResult> at(String tool, List<String> args) =>
+        Process.run(tool, args,
+            workingDirectory: root,
+            environment: env,
+            // The app writes UTF-8, also where the system's encoding differs.
+            stdoutEncoding: utf8,
+            stderrEncoding: utf8);
+    final got = await at(Platform.resolvedExecutable, ['pub', 'get']);
+    expect(got.exitCode, 0, reason: '${got.stderr}');
+    final before = snapshot(root);
+
+    final json = jsonOf(await at(app, ['changelog', 'alpha', '--json']));
+    expect(json['status'], 'changelog');
+    expect(json['link'], '${server.url}/packages/alpha');
+    final sections = (json['sections'] as List).cast<Map<String, Object?>>();
+    expect(sections.map((s) => s['version']), ['2.0.0', '1.2.0']);
+    expect(sections.map((s) => s['breakingVersion']), [true, false]);
+    expect(sections.last['text'], '## 1.2.0\n\n- Add `newName`.');
+
+    // The archive is where the upgrade looks for it, and nothing else moved.
+    final package = File(p.join(root, '.dart_tool', 'package_config.json'));
+    final uri = RegExp(r'"(file:[^"]*)alpha-1\.0\.1"')
+        .firstMatch(package.readAsStringSync())!
+        .group(1)!;
+    expect(File(p.join(p.fromUri(uri), 'alpha-2.0.0', 'pubspec.yaml')),
+        predicate((File file) => file.existsSync()));
+    expect(snapshot(root), before);
+
+    final plain = await at(app, ['changelog', 'alpha@latest']);
+    expect(plain.exitCode, 0);
+    expect(plain.stdout, contains('• BREAKING: remove `oldName`.'));
+    expect(plain.stdout, isNot(contains('\x1b')));
+    final none = await at(app, ['changelog', 'zero']);
+    expect(none.exitCode, 0);
+    expect(none.stderr, contains('zero 0.2.0 has no changelog.'));
+    final unknown = await at(app, ['changelog', 'nothing', '--json']);
+    expect(unknown.exitCode, ExitCode.usage);
+    expect(jsonOf(unknown)['status'], 'error');
+    expect((await at(app, ['changelog'])).exitCode, ExitCode.usage);
+  });
+
+  test('SIGTERM during changelog --json stops pub and prints JSON', () async {
+    final root = await project({
+      'pubspec.yaml':
+          pubspec.replaceFirst('  steady: any\n', '  slow: ^1.0.0\n'),
+    });
+    final before = snapshot(root);
+    final process = await Process.start(
+      app,
+      ['changelog', 'slow', '--json'],
+      workingDirectory: root,
+      environment: environment(),
+    );
+    final stdout = process.stdout.transform(utf8.decoder).join();
+    final stderr = process.stderr.transform(utf8.decoder).join();
+    Future<bool> downloading() async {
+      final ps = await Process.run('ps', ['-A', '-o', 'command=']);
+      return '${ps.stdout}'.contains('cache add slow --version 2.0.0');
+    }
+
+    while (!await downloading()) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    process.kill(ProcessSignal.sigterm);
+    expect(await process.exitCode, 143);
+    expect(await stderr, isEmpty);
+    final json = jsonDecode(await stdout) as Map<String, Object?>;
+    expect(json['status'], 'cancelled');
+    expect((json['error']! as Map)['code'], 143);
+    expect(await downloading(), isFalse);
+    expect(snapshot(root), before);
+  }, testOn: '!windows');
+
   test('a second run while an upgrade is active reports busy, not unfinished',
       () async {
     final root = await project({

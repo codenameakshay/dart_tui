@@ -1,4 +1,4 @@
-pubgrade  my_app  7 upgrades, 3 breaking  5 selected
+pubgrade  my_app  5 selected  7 upgrades, 3 breaking
 
 dependencies                                                │ http
   [x] collection    1.17.0 → 1.19.1  minor                  │
@@ -10,8 +10,8 @@ dev_dependencies                                            │
   [x] lints         2.1.1  → 6.1.0   breaking               │ ^0.13.0 → ^1.7.0
   [ ] stuck         1.0.0  → 3.0.0   breaking  held back    │ # 1.0 renames the client
 not upgraded here                                           │
-      local_kit comes from a path                           │ This can break your code. Read its
-                                                            │ changelog first.
+      local_kit comes from a path                           │ This can break your code. Press c to
+                                                            │ read what changed.
                                                             │
                                                             │
                                                             │
@@ -21,4 +21,4 @@ not upgraded here                                           │
                                                             │
                                                             │
 
-space select   enter review   a all   b non-breaking   t target   / filter   q quit
+space select  enter review  c changelog  ? help  q quit  a all  b non-breaking  t target  / filter

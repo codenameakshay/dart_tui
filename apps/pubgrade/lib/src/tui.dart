@@ -5,6 +5,7 @@ import 'package:dart_tui/dart_tui.dart';
 import 'package:pub_semver/pub_semver.dart' show Version;
 
 import 'apply.dart';
+import 'changelog.dart';
 import 'errors.dart';
 import 'outdated.dart';
 import 'plan.dart';
@@ -16,7 +17,15 @@ import 'tools.dart';
 const _title = Style(foreground256: 5, isBold: true);
 const _accent = Style(foreground256: 6, isBold: true);
 const _bold = Style(isBold: true);
-const _dim = Style(foreground256: 8);
+
+/// Bright black, the 16-colour grey, is too dark to read in many themes.
+/// These are 8:1 on black and 6:1 on white.
+const _dim = Style(
+  adaptiveForeground: AdaptiveColor(
+    light: RgbColor(95, 95, 95),
+    dark: RgbColor(160, 160, 160),
+  ),
+);
 const _good = Style(foreground256: 2);
 const _warn = Style(foreground256: 3);
 const _bad = Style(foreground256: 1);
@@ -65,7 +74,39 @@ Future<Ending> runUpgrader(
   return model.ending;
 }
 
-enum _Stage { loading, loadFailed, pick, review, apply, failed, rollingBack }
+/// Dialogs in the colours of the app, which fit light and dark themes.
+const _modalStyles = ModalStyles(
+  box: Style(
+    border: Border.rounded,
+    padding: EdgeInsets.symmetric(horizontal: 1),
+  ),
+  backdrop: Style(isDim: true),
+);
+const _dialogStyles = DialogStyles(
+  title: _title,
+  focusedButton: Style(isBold: true, isReverse: true),
+);
+
+enum _Stage {
+  loading,
+  loadFailed,
+  pick,
+  review,
+  changelog,
+  apply,
+  failed,
+  rollingBack
+}
+
+/// An answer for the changelog screen; [cancel] tells which question it is to.
+final class _ChangelogRead extends Msg {
+  _ChangelogRead(this.cancel, this.result, this.error,
+      {this.downloaded = false});
+  final Cancel cancel;
+  final Changelog? result;
+  final AppError? error;
+  final bool downloaded;
+}
 
 final class _Loaded extends Msg {
   _Loaded(this.report, this.uncommitted);
@@ -149,6 +190,8 @@ final class UpgraderModel extends Model {
   );
   bool _filtering = false;
 
+  String? _fvmNotice;
+
   Plan? _plan;
   Upgrade? _upgrade;
   ApplyStatus? _result;
@@ -156,6 +199,26 @@ final class UpgraderModel extends Model {
   bool _rolledBack = false;
   var _text = ViewportModel(softWrap: false);
   final _log = <String>[];
+  var _modal = ModalModel(styles: _modalStyles);
+
+  /// The changelog screen: the packages that tab goes through, the one on
+  /// show, and its answer, which is null while it loads.
+  List<Candidate> _reading = const [];
+  int _readingIndex = 0;
+  Changelog? _changelog;
+  AppError? _changelogError;
+  String _changelogLink = '';
+  Cancel? _changelogCancel;
+  final _changelogLoads = <Future<void>>{};
+  _Stage _changelogFrom = _Stage.pick;
+  final _changelogs = <(Candidate, Version), Changelog>{};
+
+  /// Why the last download failed, so the next one does not wait as long.
+  bool _serverIsSlow = false;
+
+  /// The rows with a breaking change, and the last one that `n` went to.
+  List<int> _breakingRows = const [];
+  ({int row, int offset})? _jump;
 
   /// How the app ended; set before it quits.
   Ending ending = (
@@ -167,7 +230,9 @@ final class UpgraderModel extends Model {
   /// Stops running tools and rolls back an upgrade that is still open.
   Future<void> close() async {
     _loadCancel.request();
+    _changelogCancel?.request();
     await _load;
+    await Future.wait([..._changelogLoads]);
     final upgrade = _upgrade;
     if (upgrade == null) return;
     if (_rollback case final rollback?) {
@@ -215,6 +280,7 @@ final class UpgraderModel extends Model {
       ..reset()
       ..start();
     _lastLine = '';
+    _fvmNotice = fvmNotice(project);
     _buildRows();
     final cancel = _loadCancel;
     _outside.run(() {
@@ -249,7 +315,12 @@ final class UpgraderModel extends Model {
   }
 
   @override
-  (Model, Cmd?) update(Msg msg) => (this, _update(msg));
+  (Model, Cmd?) update(Msg msg) {
+    final isForModal = _modal.captures(msg);
+    final (modal, cmd) = _modal.update(msg);
+    _modal = modal;
+    return (this, isForModal ? cmd : batch([cmd, _update(msg)]));
+  }
 
   Cmd? _update(Msg msg) {
     switch (msg) {
@@ -257,6 +328,10 @@ final class UpgraderModel extends Model {
         _width = msg.width;
         _height = msg.height;
         _resizeText();
+      case BackgroundColorMsg()
+          when _stage == _Stage.changelog &&
+              (_changelog?.sections.isNotEmpty ?? false):
+        _layoutChangelog();
       case TickMsg() when _isBusy:
         final (next, cmd) = _spinner.update(msg);
         _spinner = next as SpinnerModel;
@@ -268,6 +343,21 @@ final class UpgraderModel extends Model {
         _stage = _Stage.loadFailed;
       case _Applied():
         return _applied(msg.status);
+      case _ChangelogRead():
+        // Not an answer to a package the user has left.
+        if (!identical(msg.cancel, _changelogCancel)) return null;
+        if (msg.result case final result?) {
+          final candidate = _reading[_readingIndex];
+          _changelogs[(candidate, _versionOf(candidate))] = result;
+          if (msg.downloaded) _serverIsSlow = false;
+        } else if (msg.error?.exitCode == ExitCode.unavailable) {
+          _serverIsSlow = true;
+        }
+        _showChangelog(msg.result, msg.error);
+      case ModalClosedMsg(id: 'keep', value: true) when _stage == _Stage.failed:
+        _upgrade!.keep();
+        return _quit(ExitCode.failedKept,
+            'Kept the changes, although "${_upgrade!.step.label}" failed.');
       case _RolledBack():
         final cancelled = _result == ApplyStatus.cancelled;
         if (msg.error != null) {
@@ -288,7 +378,14 @@ final class UpgraderModel extends Model {
   bool get _isBusy =>
       _stage == _Stage.loading ||
       _stage == _Stage.apply ||
-      _stage == _Stage.rollingBack;
+      _stage == _Stage.rollingBack ||
+      _isReading;
+
+  /// Whether a changelog is on its way.
+  bool get _isReading =>
+      _stage == _Stage.changelog &&
+      _changelog == null &&
+      _changelogError == null;
 
   Cmd? _loaded(_Loaded msg) {
     _report = msg.report;
@@ -301,12 +398,26 @@ final class UpgraderModel extends Model {
       _targets[candidate] = candidate.bestTarget;
     }
     _buildRows();
+    _status = _fvmNotice ?? '';
     return null;
   }
 
   Cmd? _key(KeyPressMsg msg) {
     final key = msg.key;
     if (key == 'ctrl+c') return _interrupt();
+    if ((key == '?' || key == 'f1') &&
+        !_filtering &&
+        (_stage == _Stage.pick || _stage == _Stage.review)) {
+      return _open(
+        DialogModel<bool>(
+          title: 'How $appName works',
+          text: _help,
+          buttons: const [('Close', true)],
+          maxWidth: 66,
+          styles: _dialogStyles,
+        ),
+      );
+    }
     switch (_stage) {
       case _Stage.loading:
         if (key == 'q' || key == 'esc') return _interrupt();
@@ -323,21 +434,41 @@ final class UpgraderModel extends Model {
             return _apply();
           case 't':
             runTests = !runTests;
+          case 'c':
+            // The breaking ones first: those are the ones to read.
+            final targets = _plan!.targets.entries.toList();
+            return _openChangelogs([
+              for (final breaking in [true, false])
+                for (final MapEntry(key: candidate, value: version) in targets)
+                  if (candidate.isBreaking(version) == breaking) candidate,
+            ], 0);
           case 'esc' || 'backspace':
             _stage = _Stage.pick;
+            _text = ViewportModel(softWrap: false);
           case 'q':
             return _interrupt();
           default:
             _scroll(msg);
         }
+      case _Stage.changelog:
+        return _changelogKey(msg);
       case _Stage.failed:
         switch (key) {
           case 'r' || 'q' || 'esc':
             return _rollBack();
           case 'k':
-            _upgrade!.keep();
-            return _quit(ExitCode.failedKept,
-                'Kept the changes, although "${_upgrade!.step.label}" failed.');
+            // It also means "up" in the list, so ask first.
+            return _open(
+              DialogModel.confirm(
+                '"${_upgrade!.step.label}" failed. The new versions stay in '
+                'your files, and the backup is deleted.',
+                title: 'Keep the changes?',
+                yes: 'Keep',
+                no: 'Back',
+                styles: _dialogStyles,
+              ),
+              id: 'keep',
+            );
           default:
             _scroll(msg);
         }
@@ -345,6 +476,12 @@ final class UpgraderModel extends Model {
         break;
     }
     return null;
+  }
+
+  Cmd? _open(DialogModel<bool> dialog, {String? id}) {
+    final (modal, cmd) = _modal.open(dialog, id: id);
+    _modal = modal;
+    return cmd;
   }
 
   /// Ctrl+C, or q where nothing is running.
@@ -427,6 +564,13 @@ final class UpgraderModel extends Model {
         } else {
           _targets[candidate] = next;
         }
+      case 'c':
+        if (candidate == null) {
+          _status = 'There is no new version here, so no changelog to show.';
+          break;
+        }
+        final shown = _rows.map((row) => row.candidate).nonNulls.toList();
+        return _openChangelogs(shown, shown.indexOf(candidate));
       case '/':
         _filtering = true;
       case 'esc':
@@ -588,6 +732,7 @@ final class UpgraderModel extends Model {
 
   Cmd? _rollBack() {
     final wasBusy = _isBusy;
+    _modal = _modal.close();
     _stage = _Stage.rollingBack;
     final upgrade = _upgrade!;
     _outside.run(() {
@@ -606,6 +751,161 @@ final class UpgraderModel extends Model {
     return wasBusy ? null : _spinner.tick();
   }
 
+  // ── The changelog screen ──────────────────────────────────────────────────
+
+  Cmd? _openChangelogs(List<Candidate> candidates, int index) {
+    if (_stage != _Stage.changelog) _changelogFrom = _stage;
+    _stage = _Stage.changelog;
+    _status = '';
+    _reading = candidates;
+    _readingIndex = index;
+    final candidate = candidates[index];
+    final target = _versionOf(candidate);
+    _changelogCancel?.request();
+    final cancel = _changelogCancel = Cancel();
+    if (_changelogs[(candidate, target)] case final known?) {
+      _showChangelog(known, null);
+      return null;
+    }
+    _changelog = null;
+    _changelogError = null;
+    _changelogLink = '';
+    _breakingRows = const [];
+    _jump = null;
+    _text = ViewportModel(softWrap: false);
+    _outside.run(() {
+      final load = () async {
+        Changelog? result;
+        AppError? error;
+        var downloaded = false;
+        try {
+          result = await readChangelog(
+            project,
+            candidate,
+            target,
+            (exe, args,
+                {required workingDirectory, environment, onLine, cancel}) {
+              downloaded = true;
+              return _run(exe, args,
+                  workingDirectory: workingDirectory,
+                  environment: environment,
+                  onLine: onLine,
+                  cancel: cancel);
+            },
+            cancel: cancel,
+            limit: _changelogLimit,
+          );
+        } on AppError catch (e) {
+          error = e;
+        } on Object catch (e) {
+          error = AppError(ExitCode.unavailable, '$e');
+        }
+        _send(_ChangelogRead(cancel, result, error, downloaded: downloaded));
+      }();
+      _changelogLoads.add(load);
+      unawaited(load.whenComplete(() => _changelogLoads.remove(load)));
+    });
+    return _spinner.tick();
+  }
+
+  Duration get _changelogLimit => Duration(seconds: _serverIsSlow ? 15 : 60);
+
+  Cmd? _changelogKey(KeyPressMsg msg) {
+    final count = _reading.length;
+    switch (msg.key) {
+      case 'esc' || 'q' || 'c' || 'backspace':
+        _changelogCancel?.request();
+        _changelogCancel = null;
+        _breakingRows = const [];
+        _jump = null;
+        _stage = _changelogFrom;
+        if (_stage == _Stage.review) {
+          _showText(_plan!.diff);
+        } else {
+          _text = ViewportModel(softWrap: false);
+        }
+      case 'tab' when count > 1:
+        return _openChangelogs(_reading, (_readingIndex + 1) % count);
+      case 'shift+tab' when count > 1:
+        return _openChangelogs(_reading, (_readingIndex - 1) % count);
+      case 'r' when _changelogError != null:
+        return _openChangelogs(_reading, _readingIndex);
+      case 'n' when _changelog != null && _changelog!.sections.isNotEmpty:
+        if (_breakingRows.isEmpty) {
+          _status = 'No breaking change is marked here. That is no proof.';
+          break;
+        }
+        // The last rows cannot scroll to the top, so remember the jump.
+        final jump = _jump;
+        final from = jump != null && jump.offset == _text.yOffset
+            ? jump.row
+            : _text.yOffset;
+        final row = _breakingRows.firstWhere((row) => row > from,
+            orElse: () => _breakingRows.first);
+        _text = _text.scrollTo(row);
+        _jump = (row: row, offset: _text.yOffset);
+      default:
+        if (!_isReading) _scroll(msg);
+    }
+    return null;
+  }
+
+  void _showChangelog(Changelog? changelog, AppError? error) {
+    _changelog = changelog;
+    _changelogError = error;
+    final candidate = _reading[_readingIndex];
+    _changelogLink = changelog == null || changelog.sections.isEmpty
+        ? packageLink(project, candidate.name, _versionOf(candidate))
+        : '';
+    _jump = null;
+    _text = ViewportModel(softWrap: false);
+    _layoutChangelog();
+  }
+
+  /// Markdown is drawn for one width, so this runs again after a resize.
+  void _layoutChangelog() {
+    final width = math.max(1, _width - 2);
+    final rows = <String>[];
+    final marks = <int>[];
+    for (final section in _changelog?.sections ?? const <ChangelogSection>[]) {
+      if (rows.isNotEmpty) rows.add('');
+      final lines = renderMarkdown(withoutNoisyLinks(section.text),
+              width: width, styles: _markdown)
+          .split('\n');
+      final said = [
+        for (final (i, line) in lines.indexed)
+          if (mentionsBreaking(stripAnsi(line))) i,
+      ];
+      if (section.isBreakingStep) {
+        final note = 'breaking by its version number'
+            '${section.saysBreaking ? '' : '; the text does not say what breaks'}';
+        lines.insert(1, _warn.render(truncate(note, width)));
+      }
+      marks.addAll({
+        if (section.isBreakingStep) rows.length,
+        // One further down after the note.
+        for (final i in said)
+          rows.length + i + (i > 0 && section.isBreakingStep ? 1 : 0),
+      });
+      rows.addAll(lines);
+    }
+    final marked = marks.toSet();
+    final before = _text;
+    _jump = null;
+    _breakingRows = marks;
+    _text = ViewportModel(
+      content: rows.join('\n'),
+      softWrap: false,
+      width: _width,
+      height: math.max(1, _bodyHeight),
+      gutterBuilder: (row) =>
+          marked.contains(row.index) ? _bad.render('! ') : '  ',
+    );
+    // About the same place as before the resize.
+    _text = _text.scrollTo(
+        before.yOffset * _text.totalLines ~/ math.max(1, before.totalLines));
+  }
+
   // ── The scrolling text of the review and failure screens ──────────────────
 
   void _showText(String content, {bool wrap = false, bool atEnd = false}) {
@@ -622,15 +922,8 @@ final class UpgraderModel extends Model {
   }
 
   void _resizeText() {
-    final resized = ViewportModel(
-      content: _text.content,
-      softWrap: _text.softWrap,
-      lineStyleBuilder: _text.lineStyleBuilder,
-      xOffset: _text.xOffset,
-      width: math.max(1, _width),
-      height: math.max(1, _bodyHeight),
-    );
-    _text = resized.scrollTo(_text.yOffset);
+    if (_stage == _Stage.changelog) return _layoutChangelog();
+    _text = _text.resize(math.max(1, _width), math.max(1, _bodyHeight));
   }
 
   void _scroll(Msg msg) => _text = _text.update(msg).$1 as ViewportModel;
@@ -649,10 +942,11 @@ final class UpgraderModel extends Model {
       _Stage.loadFailed => _loadFailedView(),
       _Stage.pick => _pickView(),
       _Stage.review => _reviewView(),
+      _Stage.changelog => _changelogView(),
       _Stage.apply || _Stage.rollingBack => _applyView(),
       _Stage.failed => _failedView(),
     };
-    return View(
+    return _modal.over(View(
       altScreen: true,
       windowTitle: '$appName: ${project.name}',
       content: Layout.column([
@@ -665,7 +959,7 @@ final class UpgraderModel extends Model {
         Layout((w, h) => status, size: const LayoutSize.fixed(1)),
         Layout((w, h) => _keys(keys, w), size: const LayoutSize.fixed(1)),
       ]).render(_width, _height),
-    );
+    ));
   }
 
   /// As many of [keys] as fit in [width]; the most important come first.
@@ -673,10 +967,10 @@ final class UpgraderModel extends Model {
     final out = StringBuffer();
     var used = 0;
     for (final (key, does) in keys) {
-      final cells = getWidth(key) + 1 + getWidth(does) + (used == 0 ? 0 : 3);
+      final cells = getWidth(key) + 1 + getWidth(does) + (used == 0 ? 0 : 2);
       if (used + cells > width) break;
-      out.write('${used == 0 ? '' : '   '}${_accent.render(key)} '
-          '${_dim.render(does)}');
+      out.write('${used == 0 ? '' : '  '}${_accent.render(key)} '
+          '$does');
       used += cells;
     }
     return '$out';
@@ -721,7 +1015,7 @@ final class UpgraderModel extends Model {
           '',
           'Nothing was changed.',
         ]),
-        '',
+        _fvmNotice == null ? '' : _warn.render(_fvmNotice!),
         const [('r', 'try again'), ('q', 'quit')],
       );
 
@@ -730,10 +1024,10 @@ final class UpgraderModel extends Model {
     final breaking =
         candidates.where((c) => c.isBreaking(_versionOf(c))).length;
     return (
-      '${_dim.render('${count(candidates.length, 'upgrade')}, '
-              '$breaking breaking')}  '
-          '${_accent.render('${_selected.length} selected')}',
-      _width < 84
+      '${_accent.render('${_selected.length} selected')}  '
+          '${_dim.render('${count(candidates.length, 'upgrade')}, '
+              '$breaking breaking')}',
+      !_hasDetails
           ? Layout(_list)
           : Layout.row(gap: 1, [
               Layout(_list,
@@ -747,20 +1041,35 @@ final class UpgraderModel extends Model {
           : _status.isNotEmpty
               ? _warn.render(_status)
               : _filter.value.isEmpty
-                  ? ''
+                  ? _hint
                   : _dim.render('filter: ${_filter.value}'),
       _filtering
           ? const [('enter', 'keep filter'), ('esc', 'clear filter')]
           : const [
               ('space', 'select'),
               ('enter', 'review'),
+              ('c', 'changelog'),
+              ('?', 'help'),
+              ('q', 'quit'),
               ('a', 'all'),
               ('b', 'non-breaking'),
               ('t', 'target'),
               ('/', 'filter'),
-              ('q', 'quit'),
             ],
     );
+  }
+
+  /// The line below the list: how this works, and on narrow terminals, which
+  /// have no details, the first note about the package.
+  String get _hint {
+    final candidate = _rows.elementAtOrNull(_cursor)?.candidate;
+    final note = _hasDetails || candidate == null || _cursor <= 1
+        ? null
+        : notesFor(candidate, _versionOf(candidate)).firstOrNull;
+    return note ??
+        (_selected.isEmpty
+            ? 'Enter shows the diff. Files change only after that.'
+            : '');
   }
 
   /// The columns are as wide as the widest value in the whole report, so they
@@ -781,6 +1090,10 @@ final class UpgraderModel extends Model {
 
   /// Room for every column and one long note, such as "discontinued".
   int get _listWidth => _columns.name + _columns.current + _columns.target + 35;
+
+  /// Whether the details fit next to the list without covering its versions
+  /// and the word "breaking".
+  bool get _hasDetails => _width >= 84 && _width - 36 >= _listWidth - 14;
 
   String _list(int width, int height) {
     if (_rows.isEmpty) return _dim.render('  No package matches the filter.');
@@ -861,6 +1174,7 @@ final class UpgraderModel extends Model {
   (String, Layout, String, List<(String, String)>) _reviewView() {
     final plan = _plan!;
     final notes = [
+      if (_fvmNotice case final notice?) _warn.render(notice),
       if (_uncommitted.isNotEmpty)
         _warn.render('${_uncommitted.join(', ')} has uncommitted changes.'),
       if (plan.lockOnly.isNotEmpty)
@@ -872,12 +1186,66 @@ final class UpgraderModel extends Model {
       plan.diff.isEmpty
           ? _lines(['pubspec.yaml stays as it is.'])
           : Layout((w, h) => _text.view().content),
-      notes.join('  '),
+      notes.isEmpty
+          ? 'Enter writes this. If something fails, you can roll back.'
+          : notes.join('  '),
       [
         const ('enter', 'apply'),
         ('t', 'run tests: ${runTests ? 'on' : 'off'}'),
+        const ('c', 'changelogs'),
         const ('esc', 'back'),
         const ('q', 'quit'),
+      ],
+    );
+  }
+
+  (String, Layout, String, List<(String, String)>) _changelogView() {
+    final candidate = _reading[_readingIndex];
+    final target = _versionOf(candidate);
+    final changelog = _changelog;
+    final sections = changelog?.sections ?? const [];
+    final link = _changelogLink;
+    final fetched = target > candidate.current ? target : candidate.current;
+    final versions = sections.where((s) => s.version != null).length;
+    final breaking =
+        sections.where((s) => s.isBreakingStep || s.saysBreaking).length;
+    return (
+      '${_bold.render(candidate.name)} ${candidate.current} → $target'
+          '${switch (breaking) {
+        _ when versions == 0 => '',
+        0 => _dim.render('  ${count(versions, 'version')}'),
+        _ => _bad.render('  $breaking of $versions marked breaking'),
+      }}',
+      switch (changelog) {
+        _ when _isReading => _lines([
+            '$_spin Downloading ${candidate.name} $fetched to read its '
+                'changelog. Your project does not change.',
+            if (_serverIsSlow)
+              'The last download failed, so this one stops after '
+                  '${_changelogLimit.inSeconds} seconds.',
+          ]),
+        null => _lines([
+            ..._changelogError!.message.split('\n'),
+            if (link.isNotEmpty) ...['', 'Read it online: $link'],
+          ]),
+        Changelog(sections: []) => _lines([
+            changelog.notice!,
+            if (link.isNotEmpty) ...['', 'Read about it online: $link'],
+          ]),
+        _ => Layout((w, h) => _text.view().content),
+      },
+      _status.isNotEmpty
+          ? _warn.render(_status)
+          : sections.isEmpty
+              ? ''
+              : _warn.render(changelog?.notice ?? ''),
+      [
+        ('esc', _isReading ? 'stop' : 'back'),
+        if (_changelogError != null) const ('r', 'try again'),
+        if (_breakingRows.isNotEmpty) const ('n', 'next breaking'),
+        if (_reading.length > 1)
+          ('tab', 'next package (${_readingIndex + 1}/${_reading.length})'),
+        if (sections.isNotEmpty) const ('↑↓', 'scroll'),
       ],
     );
   }
@@ -924,6 +1292,30 @@ final class UpgraderModel extends Model {
       );
 }
 
+/// The app's colours for markdown, so changelogs fit light and dark themes.
+const _markdown = MarkdownStyles(
+  headings: [_title, _title, _accent],
+  strong: _bold,
+  emphasis: Style(isItalic: true),
+  strikethrough: Style(isStrikethrough: true),
+  code: _accent,
+  link: Style(isUnderline: true),
+  linkUrl: _dim,
+  image: _dim,
+  quoteBar: _dim,
+  listMarker: _dim,
+  rule: _dim,
+  tableHeader: _bold,
+  tableBorder: _dim,
+);
+
+const _help = '''
+space selects, c shows what changed, enter shows the diff, and enter again applies it.
+
+Nothing is written before that. A backup comes first: if pub or your tests fail, r puts every file back. ctrl+c does too.
+
+b selects only what should not break your code. t changes the target: compatible fits your constraints, resolvable works together, latest is the newest.''';
+
 /// `1 file`, `2 files`.
 String count(int n, String noun) => '$n $noun${n == 1 ? '' : 's'}';
 
@@ -946,7 +1338,7 @@ List<String> notesFor(Candidate candidate, Version target) => [
             '${candidate.replacedBy == null ? '' : ' Use ${candidate.replacedBy} instead.'}',
       if (candidate.isPinned) 'Pinned to one version, so "all" leaves it out.',
       if (candidate.isBreaking(target))
-        'This can break your code. Read its changelog first.',
+        'This can break your code. Press c to read what changed.',
       if (candidate.latest != null &&
           candidate.latest != candidate.resolvable &&
           candidate.versionFor(Target.latest) != null)
