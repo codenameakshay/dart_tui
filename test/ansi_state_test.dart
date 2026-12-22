@@ -127,6 +127,11 @@ void main() {
       });
     }
 
+    test('a DCS string without an end does not hide a later OSC string', () {
+      expect(stripAnsi('a\x1bPq\x1b]0;t\x07b\x1b]0;u\x07c'), 'a\x1bPqbc');
+      expect(stripAnsi('\x1b]a\x1b]b\x1bPc\x1b[31md'), '\x1b]a\x1b]b\x1bPcd');
+    });
+
     test('only ST ends a DCS string', () {
       expect(stripAnsi('a\x1bPq\x07x\x1b\\b'), 'ab');
       expect(stripAnsi('a\x1b]0;t\x07b'), 'ab');
