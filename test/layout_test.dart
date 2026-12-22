@@ -70,6 +70,43 @@ void main() {
             LayoutSize.fill(),
           ]),
           [4, 4, 3]);
+      // Unequal weights/percents with equal fractional remainders still tie
+      // in favor of the earlier child (no float drift).
+      expect(
+          sizesOf(20, const [
+            LayoutSize.fill(weight: 1),
+            LayoutSize.fill(weight: 4),
+            LayoutSize.fill(weight: 1),
+          ]),
+          [4, 13, 3]);
+      expect(
+          sizesOf(2, const [
+            LayoutSize.fill(weight: 4),
+            LayoutSize.fill(weight: 1),
+            LayoutSize.fill(weight: 1),
+          ]),
+          [2, 0, 0]);
+      expect(
+          sizesOf(2, const [
+            LayoutSize.fill(weight: 1),
+            LayoutSize.fill(weight: 7),
+            LayoutSize.fill(weight: 2),
+          ]),
+          [0, 2, 0]);
+      expect(
+          sizesOf(14, const [
+            LayoutSize.percent(10),
+            LayoutSize.percent(60),
+            LayoutSize.percent(30),
+          ]),
+          [2, 8, 4]);
+      expect(
+          sizesOf(2, const [
+            LayoutSize.percent(10),
+            LayoutSize.percent(70),
+            LayoutSize.percent(20),
+          ]),
+          [0, 2, 0]);
     });
 
     test('min and max bound percent and fill, the others take the difference',
@@ -138,6 +175,83 @@ void main() {
           [2, 0, 0]);
       // min wins over max.
       expect(sizesOf(10, const [LayoutSize.fill(min: 6, max: 2)]), [6]);
+    });
+
+    test('huge and non-finite inputs do not throw or overflow', () {
+      expect(
+          sizesOf(
+              100, const [LayoutSize.percent(double.nan), LayoutSize.fill()]),
+          [0, 100]);
+      expect(
+          sizesOf(100, const [
+            LayoutSize.percent(double.negativeInfinity),
+            LayoutSize.fill(),
+          ]),
+          [0, 100]);
+      expect(
+          sizesOf(100, const [
+            LayoutSize.percent(double.infinity),
+            LayoutSize.fill(),
+          ]),
+          [100, 0]);
+      expect(
+          sizesOf(100, const [
+            LayoutSize.percent(double.infinity),
+            LayoutSize.percent(double.infinity),
+          ]),
+          [50, 50]);
+      expect(
+          sizesOf(100,
+              const [LayoutSize.percent(1e308), LayoutSize.percent(1e308)]),
+          [50, 50]);
+      expect(sizesOf(3000000000, const [LayoutSize.fill()]), [3000000000]);
+      expect(sizesOf(3000000000, const [LayoutSize.fill(min: 2200000000)]),
+          [3000000000]);
+      expect(
+          sizesOf(3000000000, const [LayoutSize.percent(50, min: 2200000000)]),
+          [2200000000]);
+      expect(
+          sizesOf(100, const [
+            LayoutSize.fill(weight: 100000000000000000),
+            LayoutSize.fill(weight: 100000000000000000),
+          ]),
+          [50, 50]);
+      expect(
+          sizesOf(100, List.filled(4, const LayoutSize.fill(weight: 1 << 62))),
+          [25, 25, 25, 25]);
+      expect(
+          splitCells(
+              100,
+              const [
+                LayoutSize.fill(),
+                LayoutSize.fill(),
+                LayoutSize.fill(),
+              ],
+              gap: 1 << 62),
+          [
+            (start: 0, size: 0),
+            (start: 100, size: 0),
+            (start: 100, size: 0),
+          ]);
+      expect(
+          sizesOf(
+              100,
+              const [
+                LayoutSize.fixed(1 << 62),
+                LayoutSize.fixed(1 << 62),
+                LayoutSize.fixed(1 << 62),
+                LayoutSize.fill(),
+              ],
+              gap: 1),
+          [100, 0, 0, 0]);
+      expect(
+          sizesOf(
+              0x7fffffffffffffff, const [LayoutSize.fill(), LayoutSize.fill()]),
+          [4611686018427387904, 4611686018427387903]);
+      expect(
+          sizesOf(0x7fffffffffffffff,
+              const [LayoutSize.percent(50), LayoutSize.percent(50)]),
+          [4611686018427387904, 4611686018427387903]);
     });
 
     test('always adds up, over random sizes and constraints', () {
@@ -341,6 +455,42 @@ void main() {
         Layout((_, __) => 'mm'),
       ]);
       expect(row.render(8, 1), 'ab[3mm  ');
+      // A truncated SS3 (\x1bO) must not swallow padding or the next child.
+      final ss3 = fit('a\x1bO', 3, 1);
+      expectExact(ss3, 3, 1);
+      expect(ss3, 'aO ');
+      final ss3Row = Layout.row([
+        Layout((_, __) => 'a\x1bO', size: const LayoutSize.fixed(1)),
+        Layout((_, __) => 'xy'),
+      ]).render(3, 1);
+      expectExact(ss3Row, 3, 1);
+      expect(ss3Row, 'axy');
+      // A tab clipped at the edge behaves like 4 spaces: no styles past it.
+      expect(fit('\x1b[31ma\t\x1b[32m', 3, 1), '\x1b[31ma  \x1b[0m');
+      expect(
+        fit('\x1b[31mabc\t\x1b[32m\nx', 3, 2),
+        '\x1b[31mabc\x1b[0m\n\x1b[31m\x1b[32mx\x1b[0m  ',
+      );
+    });
+
+    test('SGR with colons and ASCII fast path match slow path', () {
+      const samples = [
+        '\x1b[4:3mhello\nworld',
+        '\x1b[38:2::255:0:0mabcdef\x1b[0m\nghi',
+        '\x1b[38:2::0:0:0mopen\nnext',
+        '\x1b[1;44mexact\x1b[0m',
+        '\x1b[31mab\x1b[32m',
+        '\x1b[mplain',
+      ];
+      for (final s in samples) {
+        final slow = [for (final l in s.split('\n')) '\r$l'].join('\n');
+        for (final w in const [1, 3, 5, 8]) {
+          final fastOut = fit(s, w, 2);
+          final slowOut = fit(slow, w, 2);
+          expect(fastOut, slowOut, reason: 'w=$w sample=${s.codeUnits}');
+          expectExact(fastOut, w, 2);
+        }
+      }
     });
 
     test('an emoji joiner at the edge does not merge the neighbours', () {
@@ -430,7 +580,53 @@ void main() {
           MouseClickMsg(const Mouse(x: 60, y: 5, button: MouseButton.left)));
       expect((t.model! as AppModel).focus, FocusPane.viewport);
     });
+
+    test('resize clamps scroll offset so the message stays visible', () async {
+      final t = TuiTester(AppModel(source: _LongMail()), width: 60, height: 18);
+      addTearDown(t.dispose);
+      await t.waitFor((s) => s.contains('Line 0'));
+      await t.send(KeyPressMsg(const TeaKey(code: KeyCode.tab)));
+      await t.send(KeyPressMsg(const TeaKey(code: KeyCode.rune, text: 'G')));
+      expect((t.model! as AppModel).viewport.yOffset, greaterThan(0));
+      await t.resize(120, 60);
+      expect((t.model! as AppModel).viewport.yOffset, 0);
+      expect(t.screen, contains('Line 0'));
+      expect(t.screen, contains('Line 29'));
+    });
+
+    test('clicks on list border or offscreen 0x0 header are ignored', () async {
+      final t = TuiTester(AppModel(source: _FakeMail()), width: 100, height: 6);
+      addTearDown(t.dispose);
+      await t.waitFor((s) => s.contains('Subject 0'));
+      // At height 6, list is y=2..4: top border y=2, 1 row y=3, bottom border y=4.
+      await t.send(
+          MouseClickMsg(const Mouse(x: 5, y: 4, button: MouseButton.left)));
+      expect((t.model! as AppModel).cursor, 0);
+      // At 0x0, clicking where a tab used to be must not switch tabs.
+      await t.resize(0, 0);
+      expect(t.screen, '');
+      await t.send(
+          MouseClickMsg(const Mouse(x: 35, y: 0, button: MouseButton.left)));
+      expect((t.model! as AppModel).query, 'in:inbox');
+    });
   });
+}
+
+final class _LongMail extends _FakeMail {
+  @override
+  Future<Message> read(String id) async => Message(
+        id: id,
+        threadId: id,
+        from: const EmailAddress(name: 'Sender', email: 's@example.com'),
+        to: const [EmailAddress(email: 'me@example.com')],
+        cc: const [],
+        subject: 'Subject $id',
+        date: 'Tue, 21 Apr 2020 14:48:58 +0000',
+        bodyText: [
+          for (var i = 0; i < 30; i++)
+            'Line $i of a message that wraps on narrow windows',
+        ].join('\n'),
+      );
 }
 
 final class _FakeMail implements GmailSource {

@@ -403,7 +403,7 @@ final class AppModel extends Model {
 
     if (msg is MouseClickMsg && m.button == MouseButton.left) {
       // Header tab hit-test (row 0).
-      if (m.y == 0) {
+      if (m.y == 0 && height > 0 && m.x >= 0 && m.x < width) {
         final bounds = <(int, int, int)>[];
         renderHeader(
           width: width,
@@ -419,10 +419,10 @@ final class AppModel extends Model {
         return (this, null);
       }
       // List pane rows.
-      if (list.contains(m.x, m.y)) {
+      if (list.contains(m.x, m.y) && list.width >= 4) {
         final localY = m.y - list.y - 1; // minus frame top
-        final page = currentPage;
-        if (localY >= 0 && localY < page.length) {
+        final visibleRows = min(currentPage.length, max(0, list.height - 2));
+        if (localY >= 0 && localY < visibleRows) {
           if (localY == cursor) {
             // Second click = focus viewport
             return (copyWith(focus: FocusPane.viewport), null);
@@ -518,9 +518,8 @@ final class AppModel extends Model {
       content: _stripNoise(body),
       width: (pane.width - 4).clamp(10, 9999),
       height: (pane.height - 10).clamp(3, 9999),
-      yOffset: yOffset,
       softWrap: true,
-    );
+    ).scrollTo(yOffset);
   }
 
   static String _stripNoise(String s) =>
