@@ -8,6 +8,8 @@ analyzer:
     # Starter sources for `dart_tui create`, with `__name__` as the package.
     # test/create_starters_test.dart analyzes each generated starter.
     - templates/**
+    # Packages with their own pubspec, options and tests.
+    - apps/**
   language:
     strict-casts: true
     strict-inference: true
