@@ -290,11 +290,11 @@ final class SyncPlainSession {
   /// Reads one answer, or null at the end of input, like
   /// [PlainSession.readLine].
   String? _readLine(String prompt, {required bool secret}) {
-    final echoedByTerminal = _realStdin && stdin.hasTerminal;
+    final echoedByTerminal = _realStdin && _stdinHasTerminal();
     final hideEcho = secret && echoedByTerminal;
     var hidden = hideEcho ? _HiddenInput() : null;
-    write(prompt);
     try {
+      write(prompt);
       ProcessSignal? signal;
       String? raw;
       while (true) {

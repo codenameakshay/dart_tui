@@ -141,6 +141,215 @@ void main() {
     expect(await probe.waitForExit(), -ProcessSignal.sigterm.signalNumber,
         reason: 'the process retained a SIGTERM watcher after Program.run');
   });
+
+  test('unrecognized CSI/OSC/DCS after q do not leak on pipe', () async {
+    final probe = await _ProbeProcess.start('unrecognized-seq');
+    addTearDown(probe.killIfRunning);
+
+    await probe.readUntil('UNREC_READY');
+    probe.process.stdin.add(utf8.encode(
+      'q\x1b[?62;1;2c\x1b]0;title\x07\x1bP1\$r0m\x1b\\',
+    ));
+    await probe.process.stdin.flush();
+    await probe.process.stdin.close();
+
+    expect(await probe.readUntil('UNREC_NEXT:'), 'UNREC_NEXT:<null>');
+    await probe.readUntil('UNREC_DONE');
+    expect(await probe.waitForExit(), 0, reason: await probe.errors);
+  });
+
+  test('unrecognized CSI/OSC/DCS after q do not leak on regular file',
+      () async {
+    final dir = Directory.systemTemp.createTempSync('dart_tui_unrec_file');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final inputFile = File('${dir.path}/input.bin')
+      ..writeAsBytesSync(utf8.encode(
+        'q\x1b[?62;1;2c\x1b]0;title\x07\x1bP1\$r0m\x1b\\',
+      ));
+    final probe = await _ProbeProcess.startFromFile(
+      'unrecognized-seq',
+      inputFile,
+    );
+    addTearDown(probe.killIfRunning);
+
+    expect(await probe.readUntil('UNREC_NEXT:'), 'UNREC_NEXT:<null>');
+    await probe.readUntil('UNREC_DONE');
+    expect(await probe.waitForExit(), 0, reason: await probe.errors);
+  }, skip: Platform.isWindows ? 'Uses /bin/sh input redirection.' : false);
+
+  for (final (scenario, bytes, expected) in [
+    ('invalid-utf8-esc', [0xc3, 0x1b, 0x5b, 0x41], 'up'),
+    ('invalid-utf8-ascii', [0xc3, 0x61], 'a'),
+    ('invalid-utf8-lead', [0xc3, 0xc3, 0xa9], '\u00e9'),
+  ]) {
+    test('$scenario preserves trailing key for next reader', () async {
+      final probe = await _ProbeProcess.start(scenario);
+      addTearDown(probe.killIfRunning);
+
+      await probe.readUntil('UTF8_READY');
+      probe.process.stdin.add(bytes);
+      await probe.process.stdin.flush();
+      await probe.process.stdin.close();
+
+      expect(await probe.readUntil('UTF8_NEXT:'), 'UTF8_NEXT:$expected');
+      await probe.readUntil('UTF8_DONE');
+      expect(await probe.waitForExit(), 0, reason: await probe.errors);
+    });
+  }
+
+  test('kill followed by immediate restart preserves queued keys', () async {
+    final probe = await _ProbeProcess.start('kill-restart');
+    addTearDown(probe.killIfRunning);
+
+    await probe.readUntil('KILL_RESTART_READY');
+    probe.process.stdin.add(utf8.encode('xab'));
+    await probe.process.stdin.flush();
+    await probe.process.stdin.close();
+
+    expect(
+      await probe.readUntil('KILL_RESTART_KEYS:'),
+      'KILL_RESTART_KEYS:ab',
+    );
+    await probe.readUntil('KILL_RESTART_DONE');
+    expect(await probe.waitForExit(), 0, reason: await probe.errors);
+  });
+
+  test('wait after kill during throttled render waits for unread and flush',
+      () async {
+    final probe = await _ProbeProcess.start('wait-after-kill');
+    addTearDown(probe.killIfRunning);
+
+    await probe.readUntil('WAIT_READY');
+    probe.process.stdin.add(utf8.encode('after\n'));
+    await probe.process.stdin.flush();
+    await probe.process.stdin.close();
+
+    expect(await probe.readUntil('WAIT_BEFORE:'), 'WAIT_BEFORE:false');
+    expect(await probe.readUntil('WAIT_AFTER:'), 'WAIT_AFTER:true');
+    expect(await probe.readUntil('WAIT_LEFTOVER:'), 'WAIT_LEFTOVER:after');
+    await probe.readUntil('WAIT_DONE');
+    expect(await probe.waitForExit(), 0, reason: await probe.errors);
+  });
+
+  test('unstarted Program.wait returns immediately with delayed stdin helper',
+      () async {
+    final dir = Directory.systemTemp.createTempSync('dart_tui_stuck_probe');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final stuckProbe = '${dir.path}/probe.dill';
+    final compiled = await Process.run(Platform.resolvedExecutable, [
+      'compile',
+      'kernel',
+      '-Ddart_tui.test.stdin_delay_ms=5000',
+      'tool/pty_stdin_isolate_probe.dart',
+      '-o',
+      stuckProbe,
+    ]);
+    if (compiled.exitCode != 0) {
+      fail('could not compile delayed probe: ${compiled.stderr}');
+    }
+    final probe = await _ProbeProcess.startKernel(stuckProbe, 'wait-unstarted');
+    addTearDown(probe.killIfRunning);
+
+    final elapsedLine = await probe.readUntil('UNSTARTED_MS:');
+    final elapsedMs = int.parse(elapsedLine.split(':').last);
+    expect(elapsedMs, lessThan(500));
+    await probe.readUntil('UNSTARTED_DONE');
+    expect(await probe.waitForExit(), 0, reason: await probe.errors);
+  });
+
+  test('late-joining concurrent reader receives unread keys from earlier chunk',
+      () async {
+    final probe = await _ProbeProcess.start('concurrent-late-join');
+    addTearDown(probe.killIfRunning);
+
+    await probe.readUntil('LATE_A_READY');
+    probe.process.stdin.add(utf8.encode('qabc'));
+    await probe.process.stdin.flush();
+    await probe.process.stdin.close();
+
+    expect(await probe.readUntil('LATE_B_KEYS:'), 'LATE_B_KEYS:abc');
+    await probe.readUntil('LATE_DONE');
+    expect(await probe.waitForExit(), 0, reason: await probe.errors);
+  });
+
+  test('withoutRenderer EOF on empty pipe leaves plain checks working',
+      () async {
+    final probe = await _ProbeProcess.start('eof-empty-plain');
+    addTearDown(probe.killIfRunning);
+    await probe.process.stdin.close();
+
+    expect(await probe.readUntil('EOF_EMPTY_LOGGER:'), 'EOF_EMPTY_LOGGER:true');
+    expect(await probe.readUntil('EOF_EMPTY_ASYNC:'), 'EOF_EMPTY_ASYNC:<null>');
+    expect(await probe.readUntil('EOF_EMPTY_SYNC:'), 'EOF_EMPTY_SYNC:<null>');
+    await probe.readUntil('EOF_EMPTY_DONE');
+    expect(await probe.waitForExit(), 0, reason: await probe.errors);
+  });
+
+  test('withoutRenderer EOF on >64KB pipe reads every line accurately',
+      () async {
+    final pad = 'x' * 90;
+    const count = 700;
+    final payload = 'q${List.generate(count, (i) => 'line-$i:$pad\n').join()}';
+    expect(payload.length, greaterThan(64 * 1024));
+
+    final probe = await _ProbeProcess.start('eof-lines-plain');
+    addTearDown(probe.killIfRunning);
+    await probe.readUntil('EOF_LINES_READY');
+    probe.process.stdin.add(utf8.encode(payload));
+    await probe.process.stdin.flush();
+    await probe.process.stdin.close();
+
+    expect(await probe.readUntil('EOF_LINES_LOGGER:'), 'EOF_LINES_LOGGER:true');
+    expect(await probe.readUntil('EOF_LINES_COUNT:'), 'EOF_LINES_COUNT:$count');
+    expect(
+      await probe.readUntil('EOF_LINES_FIRST:'),
+      'EOF_LINES_FIRST:line-0:$pad',
+    );
+    expect(
+      await probe.readUntil('EOF_LINES_LAST:'),
+      'EOF_LINES_LAST:line-${count - 1}:$pad',
+    );
+    expect(
+      await probe.readUntil('EOF_LINES_MISMATCHES:'),
+      'EOF_LINES_MISMATCHES:0',
+    );
+    await probe.readUntil('EOF_LINES_DONE');
+    expect(await probe.waitForExit(), 0, reason: await probe.errors);
+  });
+
+  test('withoutRenderer EOF on >64KB regular file reads every line accurately',
+      () async {
+    final pad = 'x' * 90;
+    const count = 700;
+    final payload = 'q${List.generate(count, (i) => 'line-$i:$pad\n').join()}';
+    expect(payload.length, greaterThan(64 * 1024));
+    final dir = Directory.systemTemp.createTempSync('dart_tui_eof_file');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final inputFile = File('${dir.path}/input.txt')..writeAsStringSync(payload);
+
+    final probe = await _ProbeProcess.startFromFile(
+      'eof-lines-plain',
+      inputFile,
+    );
+    addTearDown(probe.killIfRunning);
+
+    expect(await probe.readUntil('EOF_LINES_LOGGER:'), 'EOF_LINES_LOGGER:true');
+    expect(await probe.readUntil('EOF_LINES_COUNT:'), 'EOF_LINES_COUNT:$count');
+    expect(
+      await probe.readUntil('EOF_LINES_FIRST:'),
+      'EOF_LINES_FIRST:line-0:$pad',
+    );
+    expect(
+      await probe.readUntil('EOF_LINES_LAST:'),
+      'EOF_LINES_LAST:line-${count - 1}:$pad',
+    );
+    expect(
+      await probe.readUntil('EOF_LINES_MISMATCHES:'),
+      'EOF_LINES_MISMATCHES:0',
+    );
+    await probe.readUntil('EOF_LINES_DONE');
+    expect(await probe.waitForExit(), 0, reason: await probe.errors);
+  }, skip: Platform.isWindows ? 'Uses /bin/sh input redirection.' : false);
 }
 
 final class _ProbeProcess {
@@ -156,10 +365,35 @@ final class _ProbeProcess {
   final StreamIterator<String> lines;
   final Future<String> errors;
 
-  static Future<_ProbeProcess> start([String? scenario]) async {
+  static Future<_ProbeProcess> start([String? scenario]) =>
+      startKernel(_probe, scenario);
+
+  static Future<_ProbeProcess> startKernel(
+    String kernel, [
+    String? scenario,
+  ]) async {
     final process = await Process.start(
       Platform.resolvedExecutable,
-      [_probe, if (scenario != null) scenario],
+      [kernel, if (scenario != null) scenario],
+    );
+    return _ProbeProcess(process);
+  }
+
+  static Future<_ProbeProcess> startFromFile(
+    String scenario,
+    File inputFile,
+  ) async {
+    final process = await Process.start(
+      '/bin/sh',
+      [
+        '-c',
+        'exec "\$1" "\$2" "\$3" < "\$4"',
+        'sh',
+        Platform.resolvedExecutable,
+        _probe,
+        scenario,
+        inputFile.path,
+      ],
     );
     return _ProbeProcess(process);
   }

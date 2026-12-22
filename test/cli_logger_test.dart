@@ -585,6 +585,22 @@ void main() {
       }
       expect(Logger(environment: const {}, stdout: CaptureSink()).isPlain,
           isFalse);
+      expect(
+          Logger(environment: const {}, stdin: const Stream<List<int>>.empty())
+              .isPlain,
+          isFalse);
+      expect(
+          Logger(environment: const {'TERM': 'dumb'}, stdout: CaptureSink())
+              .isPlain,
+          isFalse);
+      expect(Logger(environment: const {'TERM': 'dumb'}).isPlain, isTrue);
+      expect(
+          Logger(
+            environment: const {'ACCESSIBLE': '1'},
+            stdin: const Stream<List<int>>.empty(),
+            stdout: CaptureSink(),
+          ).isPlain,
+          isTrue);
     });
 
     test('follows --plain while a command runs', () async {

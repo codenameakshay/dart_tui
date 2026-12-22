@@ -26,7 +26,7 @@ final class PlainSession {
     }
     // Tests that pass their own input or output keep the TUI.
     if (!p._usesSharedStdin || !identical(p._output, stdout)) return false;
-    return !stdin.hasTerminal || isPlainOutput(env, stdoutIsTerminal());
+    return !_stdinHasTerminal() || isPlainOutput(env, stdoutIsTerminal());
   }
 
   static bool _flag(String? value) =>
@@ -39,13 +39,14 @@ final class PlainSession {
   final IOSink _out;
   final bool _shared;
   final Stream<List<int>>? _source;
+  Stream<List<int>>? _claimedSource;
   StreamSubscription<List<int>>? _sub;
   final List<int> _bytes = [];
   bool _ended = false;
   Completer<void>? _wake;
 
   /// A terminal echoes what the user types; anything else does not.
-  bool get _echoedByTerminal => _shared && stdin.hasTerminal;
+  bool get _echoedByTerminal => _shared && _stdinHasTerminal();
 
   void write(String text) =>
       _out.write(stripAnsiSequences(text).replaceAll('\x1b', ''));
@@ -65,7 +66,10 @@ final class PlainSession {
     _sub = null;
     if (sub == null) return;
     final cancelled = sub.cancel();
-    if (_shared) _sharedStdin.unread(_bytes);
+    if (_shared) {
+      _sharedStdin.unread(_bytes, source: _claimedSource);
+      _claimedSource = null;
+    }
     _bytes.clear();
     await cancelled;
     // A line read before the reader stopped may still be on its way.
@@ -79,11 +83,12 @@ final class PlainSession {
   /// [prompt] is written first, and again after Ctrl+Z and `fg` in a [secret]
   /// answer, which starts over then.
   Future<String?> readLine({bool secret = false, String prompt = ''}) async {
+    if (_shared && _sub == null && !_ended) _program._checkStdinIsolate();
     final echoedByTerminal = _echoedByTerminal;
     final hideEcho = secret && echoedByTerminal;
     var hidden = hideEcho ? _HiddenInput() : null;
-    write(prompt);
     try {
+      write(prompt);
       while (true) {
         final newline = _bytes.indexWhere(
             (byte) => byte == 0x0a || hidden?.signalFor(byte) != null);
@@ -132,6 +137,7 @@ final class PlainSession {
     if (_sub != null || _ended) return;
     if (_shared) _program._checkStdinIsolate();
     final source = _shared ? _sharedStdin.claim() : _source;
+    if (_shared) _claimedSource = source;
     if (source == null) {
       _ended = true;
       return;
@@ -226,8 +232,12 @@ final class PlainSession {
 final class _HiddenInput {
   _HiddenInput() {
     if (_posix == null) {
-      _previousEcho = stdin.echoMode;
-      _setEcho(false);
+      try {
+        _previousEcho = stdin.echoMode;
+        stdin.echoMode = false;
+      } on StdinException {
+        _previousEcho = null;
+      }
     }
   }
 
