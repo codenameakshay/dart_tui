@@ -1,0 +1,188 @@
+// Style.render: styles that span lines, and sizes below zero.
+import 'dart:math';
+
+import 'package:dart_tui/dart_tui.dart';
+import 'package:test/test.dart';
+
+const _blue = RgbColor(0, 0, 255);
+const _blueOpen = '\x1b[38;2;0;0;255m';
+const _reset = '\x1b[0m';
+
+void main() {
+  setUp(() {
+    final profile = Style.defaultProfile;
+    Style.defaultProfile = ColorProfile.trueColor;
+    addTearDown(() => Style.defaultProfile = profile);
+  });
+
+  group('a style that spans lines', () {
+    test('keeps its colour on wrapped lines inside a coloured border', () {
+      final lines = const Style(
+        wordWrap: true,
+        width: 5,
+        border: Border.normal,
+        borderForeground: _blue,
+      ).render('\x1b[31mhello world\x1b[0m').split('\n');
+      const side = '$_blueOpen|$_reset';
+      expect(lines[1], '$side\x1b[31mhello$_reset$side');
+      expect(lines[2], '$side\x1b[31mworld$_reset$side');
+    });
+
+    test('does not colour a plain border or margin', () {
+      final out = const Style(
+        wordWrap: true,
+        width: 5,
+        border: Border.normal,
+        margin: EdgeInsets.all(1),
+      ).render('\x1b[41mhello world');
+      expect(out.split('\n'), [
+        '         ',
+        ' +-----+ ',
+        ' |\x1b[41mhello$_reset| ',
+        ' |\x1b[41mworld$_reset| ',
+        ' +-----+ ',
+        '         ',
+      ]);
+    });
+
+    test('keeps its colour next to a margin background', () {
+      final lines = const Style(
+        wordWrap: true,
+        width: 5,
+        margin: EdgeInsets.only(left: 1),
+        marginBackground: _blue,
+      ).render('\x1b[31mhello world\x1b[0m').split('\n');
+      expect(lines[1], contains('\x1b[31mworld$_reset'));
+    });
+
+    test('keeps its link and colour after a line that was cut', () {
+      const link = '\x1b]8;;https://example.com\x1b\\';
+      const closeLink = '\x1b]8;;\x1b\\';
+      expect(
+        const Style(width: 3).render('$link\x1b[31mabcdef\ngh'),
+        '$link\x1b[31mabc$_reset$closeLink\n'
+        '$link\x1b[31mgh $_reset$closeLink',
+      );
+    });
+
+    test('changes in the part of a line that was cut still count', () {
+      const style = Style(width: 3);
+      expect(
+        style.render('\x1b[31mabcd\x1b[32mef\ngh'),
+        '\x1b[31mabc$_reset\n\x1b[31m\x1b[32mgh $_reset',
+      );
+      expect(
+        style.render('\x1b[31mabcdef\x1b[0m\ngh'),
+        '\x1b[31mabc$_reset\ngh ',
+      );
+    });
+
+    test('keeps its colour when a wide character does not fit', () {
+      expect(
+        const Style(wordWrap: true, width: 1).render('\x1b[31m界a$_reset'),
+        '\x1b[31m$_reset \n\x1b[31ma$_reset',
+      );
+    });
+
+    test('trailing spaces do not wrap into an extra blank line', () {
+      const style = Style(wordWrap: true, width: 5);
+      expect(style.render('abcde '), 'abcde');
+      expect(style.render('\x1b[31mabcde $_reset'), '\x1b[31mabcde$_reset');
+    });
+  });
+
+  test('styling changes no layout, and a frame changes no content', () {
+    final random = Random(7);
+    const words = ['a', 'to', 'hello', '界', '🙂🙂', 'wrapping', '', '\n'];
+    const codes = ['\x1b[31m', '\x1b[1;44m', '\x1b[0m', '\x1b[4:3m', ''];
+    for (var i = 0; i < 2000; i++) {
+      final plain = StringBuffer();
+      final styled = StringBuffer();
+      for (var word = random.nextInt(8); word >= 0; word--) {
+        final text = words[random.nextInt(words.length)];
+        plain.write('$text ');
+        styled
+          ..write(codes[random.nextInt(codes.length)])
+          ..write('$text ')
+          ..write(codes[random.nextInt(codes.length)]);
+      }
+      final style = Style(
+        width: random.nextBool() ? random.nextInt(12) : null,
+        height: random.nextBool() ? random.nextInt(5) : null,
+        wordWrap: random.nextBool(),
+        align: Align.values[random.nextInt(3)],
+      );
+      final open = style.render('$styled');
+      final reason = 'case $i: ${style.width}x${style.height} $styled';
+      expect(stripAnsi(open), style.render('$plain'), reason: reason);
+
+      if (style.height == 0) continue;
+      final framed = style
+          .copyWith(border: Border.normal, borderForeground: _blue)
+          .render('$styled')
+          .split('\n');
+      const side = '$_blueOpen|$_reset';
+      expect(
+        framed.sublist(1, framed.length - 1),
+        [for (final line in open.split('\n')) '$side$line$side'],
+        reason: reason,
+      );
+    }
+  });
+
+  group('a size below zero counts as 0', () {
+    const text = 'ab cd\n\x1b[31mef\x1b[0m';
+    for (final border in [Border.none, Border.normal]) {
+      for (final align in Align.values) {
+        for (final wordWrap in [false, true]) {
+          final style = Style(border: border, align: align, wordWrap: wordWrap);
+          test('${border.enabled ? 'border' : 'no border'}, $align, $wordWrap',
+              () {
+            for (final n in [-1, -2, -50]) {
+              expect(style.withHeight(n).render(text),
+                  style.withHeight(0).render(text));
+              expect(style.withMaxHeight(n).render(text),
+                  style.withMaxHeight(0).render(text));
+              expect(style.withWidth(n).render(text),
+                  style.withWidth(0).render(text));
+              expect(style.withMaxWidth(n).render(text),
+                  style.withMaxWidth(0).render(text));
+              expect(style.withPadding(EdgeInsets.all(n)).render(text),
+                  style.render(text));
+              expect(style.withMargin(EdgeInsets.all(n)).render(text),
+                  style.render(text));
+            }
+          });
+        }
+      }
+    }
+
+    test('a bordered child in a one-row pane renders', () {
+      const h = 1;
+      expect(const Style(border: Border.normal, height: h - 2).render('text'),
+          '++\n++');
+    });
+
+    test('one negative side does not make the blank rows narrower', () {
+      expect(
+        const Style(padding: EdgeInsets.only(top: 1, left: -2)).render('abcd'),
+        '    \nabcd',
+      );
+      expect(
+        const Style(margin: EdgeInsets.only(top: 1, left: -2)).render('abcd'),
+        '    \nabcd',
+      );
+    });
+
+    test('negative padding does not widen the wrap', () {
+      expect(
+        const Style(
+          width: 5,
+          wordWrap: true,
+          padding: EdgeInsets.only(left: -3),
+        ).render('abc defg'),
+        'abc  \ndefg ',
+      );
+    });
+  });
+}

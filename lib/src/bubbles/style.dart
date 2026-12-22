@@ -139,7 +139,10 @@ final class Style {
   /// Whether spaces inside struck-through text are also struck through (default true).
   final bool strikethroughSpaces;
 
+  /// Blank cells between the content and the border. Negative sides count as 0.
   final EdgeInsets padding;
+
+  /// Blank cells outside the border. Negative sides count as 0.
   final EdgeInsets margin;
   final Border border;
 
@@ -159,9 +162,18 @@ final class Style {
   /// Horizontal alignment of [borderTitle] within the top edge.
   final Align borderTitleAlignment;
 
+  /// Content width in columns, without the border and margin. `null` = fit the
+  /// content. Negative values count as 0.
   final int? width;
+
+  /// Content height in rows, without the border and margin. `null` = fit the
+  /// content. Negative values count as 0.
   final int? height;
+
+  /// Widest content, used when [width] is null. Negative values count as 0.
   final int? maxWidth;
+
+  /// Tallest content, used when [height] is null. Negative values count as 0.
   final int? maxHeight;
   final Align align;
   final AlignVertical alignVertical;
@@ -505,7 +517,8 @@ final class Style {
       final wrapped = _applyWordWrap(lines);
       final padded = _applyPadding(wrapped);
       final constrained = _applyConstraints(padded);
-      final withBorder = _applyBorder(constrained);
+      final closed = _closeLinesInFrame(constrained);
+      final withBorder = _applyBorder(closed);
       final withMargin = _applyMargin(withBorder);
       final content = balanceAnsiState(withMargin.join('\n'));
       result = _wrapAnsi(content);
@@ -520,12 +533,21 @@ final class Style {
     if (!wordWrap) return lines;
     final targetWidth = width ?? maxWidth;
     if (targetWidth == null) return lines;
+    final padding = _nonNegative(this.padding);
     final innerWidth = targetWidth - padding.left - padding.right;
     if (innerWidth <= 0) return lines;
     return lines.expand((line) => _wordWrapLine(line, innerWidth)).toList();
   }
 
+  static EdgeInsets _nonNegative(EdgeInsets insets) => EdgeInsets.only(
+        top: insets.top < 0 ? 0 : insets.top,
+        right: insets.right < 0 ? 0 : insets.right,
+        bottom: insets.bottom < 0 ? 0 : insets.bottom,
+        left: insets.left < 0 ? 0 : insets.left,
+      );
+
   List<String> _applyPadding(List<String> lines) {
+    final padding = _nonNegative(this.padding);
     final maxW = lines.fold<int>(
       0,
       (m, line) {
@@ -557,14 +579,8 @@ final class Style {
     // Width constraint
     final targetWidth = width ?? maxWidth;
     if (targetWidth != null) {
-      result = result.expand((line) {
-        final vis = _visibleWidth(line);
-        if (vis > targetWidth) {
-          // wordWrap was already applied before padding; here just truncate
-          return [_truncateVisible(line, targetWidth)];
-        }
-        return [line];
-      }).toList();
+      // wordWrap was already applied before padding; here just truncate
+      result = _cutLines(result, targetWidth);
     }
 
     // Alignment (horizontal) applied to target width
@@ -592,8 +608,9 @@ final class Style {
     }
 
     // Height constraint
-    final targetHeight = height ?? maxHeight;
+    var targetHeight = height ?? maxHeight;
     if (targetHeight != null) {
+      if (targetHeight < 0) targetHeight = 0;
       if (result.length > targetHeight) {
         result = result.sublist(0, targetHeight);
       } else if (height != null && result.length < height!) {
@@ -603,6 +620,49 @@ final class Style {
     }
 
     return result;
+  }
+
+  /// Cuts the lines wider than [width]. A style that a cut closes, and the
+  /// codes it drops, still count for the lines below.
+  static List<String> _cutLines(List<String> lines, int width) {
+    if (width <= 0) return List.filled(lines.length, '');
+    final tooWide = [for (final line in lines) _visibleWidth(line) > width];
+    if (!tooWide.contains(true)) return lines;
+    final state = AnsiStateTracker();
+    final out = <String>[];
+    var reopen = '';
+    for (final (i, line) in lines.indexed) {
+      if (tooWide[i]) {
+        out.add('$reopen${_truncateVisible(line, width, state)}');
+        reopen = state.openSequence;
+      } else {
+        out.add('$reopen$line');
+        reopen = '';
+        for (final token in tokenizeAnsi(line)) {
+          if (token.isControl) state.accept(token.value);
+        }
+      }
+    }
+    return out;
+  }
+
+  /// Gives every line its own complete styling when a border or margin will go
+  /// around it: their resets would end a style that spans lines, and that
+  /// style would colour them.
+  List<String> _closeLinesInFrame(List<String> lines) {
+    final hasFrame = border.enabled ||
+        marginBackground != null ||
+        margin.top > 0 ||
+        margin.right > 0 ||
+        margin.bottom > 0 ||
+        margin.left > 0;
+    if (!hasFrame || !lines.any((line) => line.contains('\x1b'))) return lines;
+    final widths = [for (final line in lines) _visibleWidth(line)];
+    final maxW = widths.fold<int>(0, (m, w) => w > m ? w : m);
+    return balanceAnsiState([
+      for (final (i, line) in lines.indexed) '$line${' ' * (maxW - widths[i])}',
+    ].join('\n'))
+        .split('\n');
   }
 
   static List<String> _distributeVerticalPadding(
@@ -700,6 +760,7 @@ final class Style {
   }
 
   List<String> _applyMargin(List<String> lines) {
+    final margin = _nonNegative(this.margin);
     final maxW = lines.fold<int>(
       0,
       (m, line) {
@@ -957,7 +1018,13 @@ List<String> _wordWrapLine(String line, int maxWidth) {
     recalculate();
   }
 
-  if (current.isNotEmpty) emit(current);
+  if (result.isNotEmpty && current.every((token) => token.isControl)) {
+    // Codes after the last break style nothing; a line of their own would show
+    // as an extra blank row.
+    result.last += current.map((token) => token.value).join();
+  } else if (current.isNotEmpty) {
+    emit(current);
+  }
   return result.isEmpty ? [''] : result;
 }
 
@@ -1199,23 +1266,32 @@ int _visibleWidth(String s) {
 }
 
 /// Truncate [s] to at most [maxWidth] visible columns, preserving ANSI codes.
-String _truncateVisible(String s, int maxWidth) {
+///
+/// [state] holds the styles open before [s], and then those open after all of
+/// it, including the part cut off.
+String _truncateVisible(String s, int maxWidth, [AnsiStateTracker? state]) {
   if (_visibleWidth(s) <= maxWidth) return s;
   if (maxWidth <= 0) return '';
   var currentWidth = 0;
   final b = StringBuffer();
-  final state = AnsiStateTracker();
+  final open = state ?? AnsiStateTracker();
+  var isCut = false;
   for (final token in tokenizeAnsi(s)) {
     if (token.isControl) {
-      b.write(token.value);
-      state.accept(token.value);
+      if (!isCut) b.write(token.value);
+      open.accept(token.value);
       continue;
     }
-    if (currentWidth + token.width > maxWidth) break;
+    if (isCut) continue;
+    if (currentWidth + token.width > maxWidth) {
+      b.write(open.closeSequence);
+      if (state == null) break;
+      isCut = true;
+      continue;
+    }
     b.write(token.value);
     currentWidth += token.width;
   }
-  b.write(state.closeSequence);
   return b.toString();
 }
 
