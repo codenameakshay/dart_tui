@@ -454,6 +454,7 @@ void main() {
           .withUnderlineColor(red);
 
       // Captured from e3a004a: keep exact bytes, including reset placement.
+      // Changed since: the text keeps its underline inside the border.
       expect(
         style.render('x'),
         '\x1b[4m\x1b[58;2;255;0;0m\x1b[48;2;255;0;0m     '
@@ -463,7 +464,8 @@ void main() {
         '\x1b[0m\x1b[48;2;255;0;0m \x1b[0m\x1b[59m\x1b[0m\n'
         '\x1b[4m\x1b[58;2;255;0;0m\x1b[48;2;255;0;0m '
         '\x1b[0m\x1b[38;2;255;0;0m\x1b[48;2;255;0;0m|\x1b[0m'
-        'x\x1b[38;2;255;0;0m\x1b[48;2;255;0;0m|\x1b[0m'
+        '\x1b[4m\x1b[58;2;255;0;0mx\x1b[0m'
+        '\x1b[38;2;255;0;0m\x1b[48;2;255;0;0m|\x1b[0m'
         '\x1b[48;2;255;0;0m \x1b[0m\x1b[59m\x1b[0m\n'
         '\x1b[4m\x1b[58;2;255;0;0m\x1b[48;2;255;0;0m '
         '\x1b[0m\x1b[38;2;255;0;0m\x1b[48;2;255;0;0m+-+'
