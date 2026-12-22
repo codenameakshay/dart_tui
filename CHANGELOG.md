@@ -100,7 +100,13 @@ No public signature changed, but these change what you see:
 - `Program` stops reading before it leaves raw mode.
 <!-- PENDING 3.4.0: a key pressed right after a Program ended; echo after Ctrl+C, SIGTERM or an error in a hidden prompt (macOS, Linux) -->
 <!-- PENDING 3.4.0: Esc pressed at the same moment as other input; Alt+arrow sent as ESC ESC [ A -->
-<!-- PENDING 3.4.0: dart_tui dev: a save right after lib/ was replaced (macOS); the alternate screen after exit() -->
+- `dart_tui dev` keeps reloading after `lib/` or `bin/` is replaced, for example
+  by a tool that swaps the directory. On macOS it often stopped until you
+  started it again.
+- `dart_tui dev` leaves the alternate screen when an app there calls `exit()` or
+  is killed, so you get your shell back.
+- `dart_tui dev` no longer loses a redraw or the "restarted" banner when the app
+  is slow to answer.
 
 On Windows:
 

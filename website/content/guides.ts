@@ -122,9 +122,8 @@ export const guides: DocEntry[] = [
       { type: "heading", text: "Quitting" },
       {
         type: "prose",
-        md: "Quit the app as usual. `dart_tui dev` exits when the app exits, with the app's exit code. Ctrl+C goes to the app, not to `dart_tui dev`. When `dart_tui dev` gets SIGTERM or SIGHUP, it sends the signal to the app and waits for it, so the app restores the terminal. When the app crashes, `dart_tui dev` exits with its exit code. If the app ends without restoring the terminal, for example because it calls `exit()`, `dart_tui dev` restores the terminal settings and shows the cursor. It does not leave the alternate screen.",
+        md: "Quit the app as usual. `dart_tui dev` exits when the app exits, with the app's exit code. Ctrl+C goes to the app, not to `dart_tui dev`. When `dart_tui dev` gets SIGTERM or SIGHUP, it sends the signal to the app and waits for it, so the app restores the terminal. When the app crashes, `dart_tui dev` exits with its exit code. If the app ends without restoring the terminal, for example because it calls `exit()`, `dart_tui dev` restores the terminal settings, shows the cursor and leaves the alternate screen. It does this only when the app changed the terminal settings, as an app that reads keys does.",
       },
-      // PENDING 3.4.0: the alternate screen after exit()
       { type: "heading", text: "How it works" },
       {
         type: "prose",
