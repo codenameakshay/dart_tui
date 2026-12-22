@@ -42,10 +42,19 @@ _App _app(
     );
 
 final class _TerminalStdout implements io.Stdout {
-  _TerminalStdout({this.hasTerminal = true});
+  _TerminalStdout({bool hasTerminal = true}) : _hasTerminal = hasTerminal;
+
+  final bool _hasTerminal;
+
+  /// How many times [hasTerminal] was read.
+  int asked = 0;
 
   @override
-  final bool hasTerminal;
+  bool get hasTerminal {
+    asked++;
+    return _hasTerminal;
+  }
+
   @override
   int get terminalColumns => 80;
   @override
@@ -69,6 +78,7 @@ final class _ThrowingTerminalStdout implements io.Stdout {
 
 class _ReadProfile extends CliCommand<int> {
   ColorProfile? profile;
+  void Function()? action;
 
   @override
   String get name => 'profile';
@@ -77,6 +87,7 @@ class _ReadProfile extends CliCommand<int> {
   @override
   int run() {
     profile = Style.defaultProfile;
+    action?.call();
     return 0;
   }
 }
@@ -363,6 +374,25 @@ void main() {
       out.clear();
       logger.progress('After').complete();
       expect(out.text, contains('\r'));
+    });
+
+    test('--color gives at least 16 colours, and keeps more', () async {
+      for (final (env, expected) in [
+        (<String, String>{}, ColorProfile.ansi),
+        ({'FORCE_COLOR': '0'}, ColorProfile.ansi),
+        ({'FORCE_COLOR': '1'}, ColorProfile.ansi),
+        ({'FORCE_COLOR': '2'}, ColorProfile.ansi256),
+        ({'FORCE_COLOR': '3'}, ColorProfile.trueColor),
+        ({'CLICOLOR_FORCE': '3'}, ColorProfile.trueColor),
+        ({'FORCE_COLOR': '3', 'NO_COLOR': '1'}, ColorProfile.trueColor),
+        ({'NO_COLOR': '1'}, ColorProfile.ansi),
+        ({'FORCE_COLOR': '1', 'TERM': 'xterm-256color'}, ColorProfile.ansi256),
+      ]) {
+        final app = _app(out, err, env: env);
+        await app.run(['--color', 'probe']);
+        expect((app.commands['probe']! as _Probe).profile, expected,
+            reason: '$env');
+      }
     });
 
     group('--color in a Windows console', () {

@@ -298,18 +298,24 @@ class CliRunner<T> extends CommandRunner<T> {
       if (on('verbose')) logger.level = Level.verbose;
       if (_globals.contains('color') && results.wasParsed('color')) {
         // --color is FORCE_COLOR=1: at least 16 colours, more when the
-        // terminal says so.
+        // terminal says so, or when the environment forces more.
         final out = logger._out;
-        final forced = results.flag('color')
-            ? detectColorProfileLazy(
-                environment: {...logger._env, 'FORCE_COLOR': '1'},
-                isTerminal: () =>
-                    out is io.Stdout &&
-                    (identical(out, io.stdout)
-                        ? stdoutIsTerminal()
-                        : out.hasTerminal),
-              )
-            : ColorProfile.noColor;
+        ColorProfile atLeast16() {
+          final asked = detectColorProfileLazy(
+              environment: logger._env, isTerminal: () => false);
+          final ansi = detectColorProfileLazy(
+            environment: {...logger._env, 'FORCE_COLOR': '1'},
+            isTerminal: () =>
+                out is io.Stdout &&
+                (identical(out, io.stdout)
+                    ? stdoutIsTerminal()
+                    : out.hasTerminal),
+          );
+          return asked.index > ansi.index ? asked : ansi;
+        }
+
+        final forced =
+            results.flag('color') ? atLeast16() : ColorProfile.noColor;
         logger._profile = forced;
         Style.defaultProfile = forced;
       }
