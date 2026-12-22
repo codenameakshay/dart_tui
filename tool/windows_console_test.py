@@ -423,14 +423,20 @@ class _ProgramTests:
         for kind in ("async", "sync"):
             with self.subTest(kind=kind):
                 app = App(self)
-                app.run(["cmd", "/d", "/k", "prompt SHELL$G"])
+                app.run(["cmd", "/d", "/k", "prompt SHELL$G"], app.log.parent)
                 app.wait_screen("SHELL>")
-                app.console.type(subprocess.list2cmdline(
-                    [*command, str(app.log), "hidden", kind]), "enter")
+                # Short relative paths avoid cmd.exe quoting and line wrapping;
+                # App.run already puts Dart's directory first on PATH.
+                probe = os.path.relpath(command[-1], app.log.parent)
+                words = ([Path(command[0]).name, probe]
+                         if len(command) == 2 else [probe])
+                app.console.type(
+                    f"{' '.join(words)} {app.log.name} hidden {kind}", "enter")
                 app.wait_screen(f"{kind.upper()}:")
+                self.assertFalse(
+                    app.console.modes()["input"] & wc.ECHO_INPUT)
                 app.console.type("ctrl+c")
-                app.wait("the shell's prompt again",
-                         lambda: app.console.text().count("SHELL>") == 2)
+                app.wait_screen(rf"(?ms){kind.upper()}:.*^SHELL>$")
                 app.console.type("rem typed")
                 app.wait_screen("SHELL>rem typed")
                 self.assertEqual(app.lines(), [])

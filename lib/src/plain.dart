@@ -222,10 +222,11 @@ final class PlainSession {
 /// Turns the terminal's echo off for one hidden answer in plain mode, until
 /// [restore]. Every platform's part is behind this class.
 ///
-/// On Windows only the console's echo flag is set, so when Ctrl+C ends the
-/// process, the flag stays off. cmd.exe, Windows PowerShell, PowerShell 7 and
-/// Git Bash (with `MSYS=enable_pcon`) turn it back on. A parent that is not a
-/// shell, goes on after Ctrl+C and reads a line itself has to do the same.
+/// On Windows this only turns the console's echo flag off, so when Ctrl+C
+/// ends the process, the flag stays off. cmd.exe, Windows PowerShell,
+/// PowerShell 7 and Git Bash (with `MSYS=enable_pcon`) turn it back on. A
+/// parent that is not a shell, goes on after Ctrl+C and reads a line itself
+/// has to do the same.
 final class _HiddenInput {
   _HiddenInput() {
     if (_posix == null) {
