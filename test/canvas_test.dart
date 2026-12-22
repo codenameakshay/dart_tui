@@ -45,12 +45,23 @@ void main() {
 
     test('out-of-bounds paint is clipped, does not throw', () {
       final c = Canvas(5, 3);
-      expect(() => c.paint(3, 0, 'overflow'), returnsNormally);
+      c.paint(3, 0, 'overflow');
+      expect(plain(lines(c.render())[0]), equals('   ov'));
     });
 
     test('negative x/y are clipped, does not throw', () {
       final c = Canvas(5, 3);
-      expect(() => c.paint(-2, -1, 'test'), returnsNormally);
+      c.paint(-2, -1, 'test\nabcd');
+      final ls = lines(c.render());
+      expect(plain(ls[0]), equals('cd   '));
+      expect(plain(ls[1]), equals('     '));
+    });
+
+    test('y >= height and x >= width are clipped without throwing', () {
+      final c = Canvas(5, 3);
+      c.paint(0, 3, 'below');
+      c.paint(5, 0, 'right');
+      expect(plain(c.render()), equals('     \n     \n     '));
     });
   });
 
@@ -127,7 +138,6 @@ void main() {
       final styled = const Style(isBold: true).render('bold');
       c.paint(0, 0, styled);
       final out = c.render();
-      // Canvas renders per-cell — each cell has its own ANSI open sequence
       expect(out, contains('\x1b[1m'));
       // All characters of 'bold' should appear (may be interspersed with codes)
       expect(plain(out), contains('b'));
@@ -210,6 +220,22 @@ void main() {
     test('combining marks stay on their character across a style change', () {
       expect(render(3, 'e\u0301x'), 'e\u0301x ');
       expect(render(3, 'e\x1b[1m\u0301x\x1b[0m'), 'e\u0301\x1b[1mx\x1b[0m ');
+      expect(render(1, 'e\x1b[1m\u0301'), 'e\u0301');
+      expect(render(2, '你\x1b[1m\u0301'), '你\u0301');
+    });
+
+    test('combining marks do not attach after a clipped char or tab', () {
+      expect(render(2, 'abc\x1b[1m\u0301'), 'ab');
+      expect(render(10, 'a\t\u0301b'), 'a       b ');
+    });
+
+    test('trailing ZWJ does not fuse with the next cell', () {
+      final crossSeq = render(5, '👩\x1b[0m\u0301\u200d💻a');
+      expect(getWidth(crossSeq), 5);
+      final c = Canvas(5, 1)
+        ..paint(0, 0, '👩\u200d')
+        ..paint(2, 0, '💻');
+      expect(getWidth(c.render()), 5);
     });
 
     test('underline styles with a colon are escape codes, not text', () {
@@ -227,18 +253,24 @@ void main() {
     });
 
     test('a colour change between attributes keeps their order', () {
-      expect(render(2, '\x1b[31m\x1b[38;5;9ma\x1b[39mb'),
-          '\x1b[31m\x1b[38;5;9ma\x1b[0m\x1b[31m\x1b[38;5;9m\x1b[39mb\x1b[0m');
+      expect(
+          render(2, '\x1b[31m\x1b[38;5;9ma\x1b[39mb'), '\x1b[38;5;9ma\x1b[0mb');
+      expect(render(2, '\x1b[1;31m\x1b[38;5;9ma\x1b[39mb'),
+          '\x1b[1;31m\x1b[38;5;9ma\x1b[0m\x1b[1;31m\x1b[39mb\x1b[0m');
     });
 
     test('control characters and cursor codes do not reach the output', () {
       expect(render(4, 'a\rb\x1b[2K\x1b[Hc\x07'), 'abc ');
       expect(render(10, 'a\tb'), 'a       b ');
+      expect(render(4, '\x1b[>4;2mabcd'), 'abcd');
     });
 
     test('a broken escape sequence keeps the row width', () {
       expect(render(4, 'ab\x1b'), 'ab  ');
       expect(getWidth(render(6, '\x1b]8;;x\ny')), 6);
+      expect(render(5, '\x1b(Bhello'), 'hello');
+      expect(render(3, '\x1b🙂a'), '🙂a');
+      expect(render(10, 'a\x1b\tb'), 'a       b ');
     });
 
     test('a gradient does not grow with its length', () {
@@ -248,6 +280,32 @@ void main() {
         RgbColor(255, 255, 255),
       ]);
       expect(render(200, line).length, lessThan(line.length * 2));
+    });
+
+    test('ANSI-16, gradientBackground, repeated SGR, and OSC 8 stay linear',
+        () {
+      Style.defaultProfile = ColorProfile.ansi;
+      final ansiLine = gradientText('x' * 200, const [
+        RgbColor(0, 0, 0),
+        RgbColor(255, 255, 255),
+      ]);
+      expect(render(200, ansiLine).length, lessThan(ansiLine.length * 2));
+
+      Style.defaultProfile = ColorProfile.trueColor;
+      final bgLine = gradientBackground(
+        'x' * 200,
+        const [RgbColor(0, 0, 0), RgbColor(255, 255, 255)],
+        foreground: const Style(isBold: true),
+      );
+      expect(render(200, bgLine).length, lessThan(bgLine.length * 2));
+
+      expect(render(1, '${'\x1b[31m' * 1000}x'), '\x1b[31mx\x1b[0m');
+
+      final oscLine = List.generate(
+        200,
+        (i) => '\x1b]8;;https://example.com/$i\x1b\\\x1b[38;2;$i;0;0mx',
+      ).join();
+      expect(render(200, oscLine).length, lessThan(oscLine.length * 2));
     });
   });
 }
