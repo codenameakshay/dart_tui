@@ -2029,16 +2029,16 @@ Iterable<String> completeValue(String option, String partial) => [
       { type: "heading", text: "Rows and columns" },
       {
         type: "prose",
-        md: "`Layout` splits a width and a height between its children. A size is `fixed`, `percent` or `fill` (weighted), with an optional `min` and `max`. Rows and columns take a `gap` and can be nested.",
+        md: "`CellLayout` splits a width and a height between its children. A size is `fixed`, `percent` or `fill` (weighted), with an optional `min` and `max`. Rows and columns take a `gap` and can be nested.",
       },
       {
         type: "code",
         lang: "dart",
-        code: `Layout get screen => Layout.column([
-      Layout(header, size: const LayoutSize.fixed(1)),
-      Layout.row(gap: 1, [
-        Layout(list, id: 'list', size: const LayoutSize.percent(30, min: 20)),
-        Layout(detail, id: 'detail'), // fill, the default
+        code: `CellLayout get screen => CellLayout.column([
+      CellLayout(header, size: const LayoutSize.fixed(1)),
+      CellLayout.row(gap: 1, [
+        CellLayout(list, id: 'list', size: const LayoutSize.percent(30, min: 20)),
+        CellLayout(detail, id: 'detail'), // fill, the default
       ]),
     ]);
 
@@ -2270,7 +2270,7 @@ dart run tool/bin/simple.dill`,
           ["sync_prompts.dart", "Prompts in code that is not async"],
           ["cli_logger.dart / cli_tasks.dart", "`Logger` prompts and progress / a live task list"],
           ["cli_app/notes.dart", "A notes CLI with `CliRunner`, completions and tests"],
-          ["gmail/main.dart", "A two-pane mail reader with `Layout` (needs the `gws` CLI)"],
+          ["gmail/main.dart", "A two-pane mail reader with `CellLayout` (needs the `gws` CLI)"],
           ["showcase.dart / all_features.dart", "Full-featured galleries"],
         ],
       },
@@ -2282,7 +2282,7 @@ dart run tool/bin/simple.dill`,
       { type: "gif", src: "pubgrade.gif" },
       {
         type: "prose",
-        md: "[pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade) upgrades the dependencies of a Dart or Flutter project. Press `c` to read what changed between your version and the new one, with breaking changes marked. Then apply, test, and roll back with one key when something breaks. It uses `renderMarkdown` in a `ViewportModel` for changelogs, `ModalModel` and `DialogModel` for help and questions, `Layout` for the picker, `CliRunner` and `Logger` for its commands, and `TuiTester` for its tests. It is not on pub.dev, and its name may still change:",
+        md: "[pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade) upgrades the dependencies of a Dart or Flutter project. Press `c` to read what changed between your version and the new one, with breaking changes marked. Then apply, test, and roll back with one key when something breaks. It uses `renderMarkdown` in a `ViewportModel` for changelogs, `ModalModel` and `DialogModel` for help and questions, `CellLayout` for the picker, `CliRunner` and `Logger` for its commands, and `TuiTester` for its tests. It is not on pub.dev, and its name may still change:",
       },
       {
         type: "code",

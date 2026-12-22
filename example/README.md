@@ -392,7 +392,7 @@ dart run example/app_chrome.dart
 
 ### gmail
 
-A two-pane mail reader laid out with `Layout`. It needs the `gws` CLI, installed and signed in. The mail in the picture is made up.
+A two-pane mail reader laid out with `CellLayout`. It needs the `gws` CLI, installed and signed in. The mail in the picture is made up.
 
 ![gmail](https://dart-tui.vercel.app/gifs/gmail.gif)
 

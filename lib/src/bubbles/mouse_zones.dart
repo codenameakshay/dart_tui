@@ -64,7 +64,7 @@ Iterable<AnsiToken> _tokens(String text) => tokenizeAnsi(text)
 /// wherever it ends up on the screen.
 ///
 /// The mark has no width, and stays on its text through `Style.render`,
-/// `truncate`, word wrap, `joinHorizontal`, `Layout` and a scrolled
+/// `truncate`, word wrap, `joinHorizontal`, `CellLayout` and a scrolled
 /// `ViewportModel`. The zone is the cells of [text], which can have several
 /// lines and styling of its own: mark a rendered button to make its padding
 /// clickable too.
@@ -127,13 +127,13 @@ String markZone(String id, String text) {
 ///
 /// This is the one place that takes the marks out. Use it last, on the whole
 /// screen. Show its [view], and ask the same screen where a click was, as with
-/// `Layout.rects`:
+/// `CellLayout.rects`:
 ///
 /// ```dart
 /// MouseZones get screen => MouseZones(
-///       Layout.column([
-///         Layout((w, h) => rows()),
-///         Layout((w, h) => markZone('save', ' Save ')),
+///       CellLayout.column([
+///         CellLayout((w, h) => rows()),
+///         CellLayout((w, h) => markZone('save', ' Save ')),
 ///       ]).render(width, height),
 ///     );
 ///

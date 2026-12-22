@@ -77,7 +77,7 @@ final class StatusBarStyles {
 /// One row with a [left], [center] and [right] part, and key [hints].
 ///
 /// ```dart
-/// Layout(
+/// CellLayout(
 ///   size: const LayoutSize.fixed(1),
 ///   (w, h) => StatusBarModel(
 ///     left: 'notes.md',

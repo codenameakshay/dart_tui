@@ -123,12 +123,12 @@ void main() {
           '.....\n..aaa\n..aaa');
     });
 
-    test('Layout, where a clipped part is no zone', () {
+    test('CellLayout, where a clipped part is no zone', () {
       final two = markZone('a', 'long one\nlong two\nhidden');
       expect(
-        _map(Layout.row([
-          Layout((w, h) => two, size: const LayoutSize.fixed(4)),
-          Layout((w, h) => 'rest\nrest'),
+        _map(CellLayout.row([
+          CellLayout((w, h) => two, size: const LayoutSize.fixed(4)),
+          CellLayout((w, h) => 'rest\nrest'),
         ]).render(9, 2)),
         'aaaa.....\naaaa.....',
       );
@@ -137,7 +137,7 @@ void main() {
     test('a wide character that is cut in half at the edge', () {
       final wide = markZone('w', '日本');
       expect(_map(wide), 'wwww');
-      final cut = Layout((w, h) => wide).render(3, 1);
+      final cut = CellLayout((w, h) => wide).render(3, 1);
       expect(stripAnsi(cut), '日 ');
       expect(_map(cut), 'ww.');
     });
@@ -233,7 +233,7 @@ void main() {
       for (final frame in [
         const Style(isItalic: true, padding: EdgeInsets.all(1)).render(zone),
         '${truncate(zone, 6)} tail',
-        Layout((w, h) => zone).render(6, 1),
+        CellLayout((w, h) => zone).render(6, 1),
       ]) {
         expect(_linked(frame), startsWith('do'));
         expect(_map(frame), contains('z' * 6));
@@ -250,9 +250,9 @@ void main() {
       final frame = _link.render('see ${markZone('z', 'the')} docs');
       expect(_map(frame), '....zzz.....');
       expect(MouseZones(frame).content, _link.render('see the docs'));
-      final cut = Layout.row([
-        Layout((w, h) => frame, size: const LayoutSize.fixed(6)),
-        Layout((w, h) => 'next'),
+      final cut = CellLayout.row([
+        CellLayout((w, h) => frame, size: const LayoutSize.fixed(6)),
+        CellLayout((w, h) => 'next'),
       ]).render(12, 1);
       expect(_linked(cut), 'see th');
       expect(_map(cut), '....zz......');
@@ -266,9 +266,9 @@ void main() {
 
     test('around a zone ends where the line is cut after the zone', () {
       final frame = _link.render('a ${markZone('z', 'b')} long text');
-      final row = Layout.row([
-        Layout((w, h) => frame, size: const LayoutSize.fixed(6)),
-        Layout((w, h) => 'next'),
+      final row = CellLayout.row([
+        CellLayout((w, h) => frame, size: const LayoutSize.fixed(6)),
+        CellLayout((w, h) => 'next'),
       ]).render(10, 1);
       expect(_linked(row), 'a b lo');
       expect(_linked('${truncate(frame, 6)} next'), 'a b lo');
