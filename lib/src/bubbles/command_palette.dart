@@ -235,10 +235,10 @@ final class CommandPaletteStyles {
 /// **The choice.** It is an [OutcomeModel], as a [DialogModel] is, so the
 /// modal closes on a choice and sends one message. Its [outcome] is the
 /// [PaletteCommand] and not only its value, so an app can also remember
-/// commands that carry a [PaletteCommand.cmd]. That command runs after the
-/// modal has closed, so its message can open a dialog in the same modal. That
-/// message can arrive before the [ModalClosedMsg], and after [quit] the app
-/// gets no more messages. Esc gives a [ModalClosedMsg] without a value.
+/// commands that carry a [PaletteCommand.cmd]. The app gets the
+/// [ModalClosedMsg] first and the messages of that command after it, also when
+/// the command is [quit]. The modal is closed by then, so such a message can
+/// open a dialog in it. Esc gives a [ModalClosedMsg] without a value.
 ///
 /// **Keys.** `↑/↓` or `ctrl+p/ctrl+n` move, `pgup/pgdown` move by a page, and
 /// `ctrl+home/ctrl+end` go to the first and last command. `enter` or a click

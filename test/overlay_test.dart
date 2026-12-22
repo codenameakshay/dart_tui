@@ -41,10 +41,27 @@ final class Probe extends Model {
       content: text, cursor: cursor, onMouse: onMouse, mouseMode: mouseMode);
 }
 
+/// Gives an outcome and [cmd] on the first key or click.
+final class Closer extends Model implements OutcomeModel<bool> {
+  Closer(this.cmd, {this.outcome});
+  final Cmd? cmd;
+  @override
+  final bool? outcome;
+
+  @override
+  (Model, Cmd?) update(Msg msg) => msg is KeyPressMsg || msg is MouseClickMsg
+      ? (Closer(cmd, outcome: true), cmd)
+      : (this, null);
+
+  @override
+  View view() => newView('close');
+}
+
 /// Runs [cmd] and the commands it batches; returns the messages.
 Future<List<Msg>> run(Cmd? cmd) async {
   final msg = await cmd?.call();
   if (msg is BatchMsg) return [for (final c in msg.cmds) ...await run(c)];
+  if (msg is SequenceMsg) return [for (final c in msg.cmds) ...await run(c)];
   return [if (msg != null) msg];
 }
 
@@ -336,6 +353,20 @@ void main() {
       final (still, _) = kept.update(key('esc'));
       expect(still.isOpen, isTrue);
       expect(probe.got.last, isA<KeyPressMsg>());
+    });
+
+    test('the close message comes before the command of the content', () async {
+      for (final by in ['enter', 'click']) {
+        final (open, _) = sized(40, 9).open(Closer(() => FocusMsg()), id: 1);
+        final (closed, cmd) = open.update(by == 'enter'
+            ? key('enter')
+            : MouseClickMsg(Mouse(
+                x: open.contentRect!.x,
+                y: open.contentRect!.y,
+                button: MouseButton.left)));
+        expect(closed.isOpen, isFalse);
+        expect(await run(cmd), [isA<ModalClosedMsg>(), isA<FocusMsg>()]);
+      }
     });
 
     test('the release of the closing press does not reach the app', () {

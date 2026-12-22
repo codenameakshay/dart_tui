@@ -1,4 +1,6 @@
 // Tests for CommandPaletteModel.
+import 'dart:async';
+
 import 'package:dart_tui/dart_tui.dart';
 import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
@@ -39,7 +41,58 @@ void expectSize(Palette palette, int width, int height) {
 Future<List<Msg>> run(Cmd? cmd) async {
   final msg = await cmd?.call();
   if (msg is BatchMsg) return [for (final c in msg.cmds) ...await run(c)];
+  if (msg is SequenceMsg) return [for (final c in msg.cmds) ...await run(c)];
   return [if (msg != null) msg];
+}
+
+final class Note extends Msg {
+  Note(this.text);
+  final String text;
+}
+
+/// An app with one command in its palette. Logs what reaches it.
+final class PaletteApp extends Model {
+  PaletteApp(this.cmd);
+  final Cmd cmd;
+  final List<String> log = [];
+  ModalModel modal = ModalModel();
+
+  @override
+  (Model, Cmd?) update(Msg msg) {
+    final captured = modal.captures(msg);
+    final (next, modalCmd) = modal.update(msg);
+    modal = next;
+    if (captured) return (this, modalCmd);
+    switch (msg) {
+      case KeyPressMsg(key: 'ctrl+k'):
+        final (opened, openCmd) = modal
+            .open(Palette(commands: [Command('Run', cmd: cmd)]), id: 'palette');
+        modal = opened;
+        return (this, batch([modalCmd, openCmd]));
+      case KeyPressMsg(:final key):
+        log.add('key $key');
+      case ModalClosedMsg(:final value):
+        log.add('closed ${value is Command ? value.title : value}');
+      case Note(:final text):
+        log.add(text);
+        if (text == 'ask') {
+          final (opened, openCmd) = modal.open(DialogModel.confirm('Sure?'));
+          modal = opened;
+          return (this, batch([modalCmd, openCmd]));
+        }
+        if (text.startsWith('tick ') && text != 'tick 0') {
+          final left = int.parse(text.substring(5)) - 1;
+          return (
+            this,
+            batch([modalCmd, tick(Duration.zero, (_) => Note('tick $left'))]),
+          );
+        }
+    }
+    return (this, modalCmd);
+  }
+
+  @override
+  View view() => modal.over(newView('app'));
 }
 
 const editor = [
@@ -521,10 +574,10 @@ void main() {
       final (modal, _) = open(palette).update(keyPressFor('down'));
       final (closed, cmd) = modal.update(keyPressFor('enter'));
       expect(closed.isOpen, isFalse);
-      final msgs = await run(cmd);
-      expect(msgs.whereType<PrintLineMsg>().single.messageBody, 'ran');
+      final [closedMsg, ran] = await run(cmd);
+      expect((ran as PrintLineMsg).messageBody, 'ran');
       expect(
-          msgs.whereType<ModalClosedMsg>().single.value,
+          (closedMsg as ModalClosedMsg).value,
           isA<PaletteCommand<int>>()
               .having((c) => c.title, 'title', 'Command'));
     });
@@ -579,6 +632,64 @@ void main() {
           ModalModel(passKeys: const {'ctrl+c', 'ctrl+k'}).open(palette).$1;
       expect(modal.captures(keyPressFor('ctrl+k')), isFalse);
       expect(modal.captures(keyPressFor('k')), isTrue);
+    });
+  });
+
+  group('a Cmd in a running program', () {
+    Future<(TuiTester, PaletteApp)> choose(Cmd cmd) async {
+      final app = PaletteApp(cmd);
+      final t = TuiTester(app);
+      addTearDown(t.dispose);
+      await t.press('ctrl+k');
+      await t.press('enter');
+      return (t, app);
+    }
+
+    test('the app hears that the palette closed before it quits', () async {
+      final app = PaletteApp(quit);
+      final t = TuiTester(app);
+      addTearDown(t.dispose);
+      await t.press('ctrl+k');
+      // The program can end before press returns.
+      unawaited(t.press('enter').then((_) {}, onError: (Object _) {}));
+      await t.done();
+      expect(app.log, ['closed Run']);
+    });
+
+    test('its message can open a dialog in the same modal', () async {
+      final (t, app) = await choose(() => Note('ask'));
+      await t.waitFor((screen) => screen.contains('Sure?'));
+      expect(app.log, ['closed Run', 'ask']);
+      await t.press('enter');
+      await t.waitFor((_) => app.log.length == 3);
+      expect(app.log.last, 'closed false');
+      expect(app.modal.isOpen, isFalse);
+    });
+
+    test('a slow one does not hold up other messages', () async {
+      final slow = Completer<Msg?>();
+      final (t, app) = await choose(() => slow.future);
+      await t.waitFor((_) => app.log.isNotEmpty);
+      await t.press('x');
+      expect(app.log, ['closed Run', 'key x']);
+      slow.complete(Note('slow'));
+      await t.waitFor((_) => app.log.length == 3);
+      expect(app.log.last, 'slow');
+    });
+
+    test('a batch runs at once and a tick chain goes on', () async {
+      final never = Completer<Msg?>();
+      final (t, app) = await choose(batch([
+        () => never.future,
+        () => Note('one'),
+        tick(Duration.zero, (_) => Note('tick 3')),
+      ])!);
+      await t.waitFor((_) => app.log.contains('tick 0'));
+      expect(app.log.first, 'closed Run');
+      expect(app.log.where((line) => line != 'one'),
+          ['closed Run', 'tick 3', 'tick 2', 'tick 1', 'tick 0']);
+      expect(app.log, contains('one'));
+      never.complete(null);
     });
   });
 
