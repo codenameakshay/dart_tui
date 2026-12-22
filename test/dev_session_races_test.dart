@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:dart_tui/src/dev/dev.dart';
 import 'package:dart_tui/src/dev/vm_service_client.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 final class _FakeProcess implements Process {
@@ -48,6 +49,7 @@ final class _FakeVmService {
     this.holdReload,
     this.holdGetVm,
     this.holdBanner,
+    this.bannerMissing,
   );
 
   static Future<_FakeVmService> start(
@@ -56,10 +58,11 @@ final class _FakeVmService {
     bool holdReload = false,
     bool holdGetVm = false,
     bool holdBanner = false,
+    bool bannerMissing = false,
   }) async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    final fake = _FakeVmService._(
-        server, generation, rejectReload, holdReload, holdGetVm, holdBanner);
+    final fake = _FakeVmService._(server, generation, rejectReload, holdReload,
+        holdGetVm, holdBanner, bannerMissing);
     server.listen((request) async {
       final socket = await WebSocketTransformer.upgrade(request);
       fake.connections++;
@@ -98,6 +101,14 @@ final class _FakeVmService {
           case 'ext.dart_tui.devStatus':
             fake.bannerTexts.add(params['text'] as String? ?? '');
             if (fake.holdBanner) await fake.releaseBanner.future;
+            if (fake.bannerMissing) {
+              socket.add(jsonEncode({
+                'jsonrpc': '2.0',
+                'id': message['id'],
+                'error': {'code': -32601, 'message': 'Method not found'},
+              }));
+              return;
+            }
             result = <String, Object?>{};
           case 'ext.dart_tui.reassemble':
             result = <String, Object?>{};
@@ -129,6 +140,7 @@ final class _FakeVmService {
   final bool holdReload;
   final bool holdGetVm;
   final bool holdBanner;
+  final bool bannerMissing;
   final Completer<void> releaseBanner = Completer<void>();
   final Completer<void> firstReloadRequested = Completer<void>();
   final Completer<void> releaseReload = Completer<void>();
@@ -145,6 +157,88 @@ final class _FakeVmService {
   Uri get uri => Uri.parse('http://127.0.0.1:${server.port}/token=/');
 
   Future<void> close() => server.close(force: true);
+}
+
+/// Ends the first [left] watchers of the directory [name] at once, as macOS
+/// does with the watcher of a directory that was just renamed.
+final class _EndingWatches extends IOOverrides {
+  _EndingWatches(this.name, this.left);
+
+  final String name;
+  int left;
+  int ended = 0;
+
+  @override
+  Stream<FileSystemEvent> fsWatch(String path, int events, bool recursive) {
+    if (left == 0 || p.basename(path) != name) {
+      return super.fsWatch(path, events, recursive);
+    }
+    left--;
+    ended++;
+    return Stream.value(FileSystemDeleteEvent(path, false));
+  }
+}
+
+/// A session whose first child rejected a reload, so that a second one runs,
+/// with the given fake service.
+Future<
+    ({
+      List<_FakeProcess> processes,
+      List<_FakeVmService> services,
+      File source,
+    })> _restartedSession({
+  bool bannerMissing = false,
+  bool holdReload = false,
+  bool holdGetVm = false,
+}) async {
+  final root = Directory.systemTemp.createTempSync('dart_tui_dev_banner');
+  addTearDown(() => root.deleteSync(recursive: true));
+  final lib = Directory('${root.path}/lib')..createSync();
+  final source = File('${lib.path}/source.dart')..writeAsStringSync('one');
+  final processes = <_FakeProcess>[];
+  final services = <_FakeVmService>[];
+  final running = DevSession(
+    root: root.path,
+    file: 'lib/app.dart',
+    debounce: const Duration(milliseconds: 15),
+    processStarter: (_, args,
+        {required workingDirectory, required mode}) async {
+      final first = processes.isEmpty;
+      final process = _FakeProcess();
+      final service = await _FakeVmService.start(
+        processes.length + 1,
+        rejectReload: first,
+        bannerMissing: !first && bannerMissing,
+        holdReload: !first && holdReload,
+        holdGetVm: !first && holdGetVm,
+      );
+      processes.add(process);
+      services.add(service);
+      final infoArg =
+          args.singleWhere((arg) => arg.startsWith('--write-service-info='));
+      File.fromUri(Uri.parse(infoArg.split('=').last))
+          .writeAsStringSync(jsonEncode({'uri': service.uri.toString()}));
+      return process;
+    },
+    vmServiceConnector: holdGetVm
+        ? (uri) => VmServiceClient.connect(
+              uri,
+              timeout: const Duration(milliseconds: 200),
+            )
+        : null,
+  ).run();
+  addTearDown(() async {
+    processes.last.exit(0);
+    await running.timeout(const Duration(seconds: 5));
+    for (final service in services) {
+      if (!service.releaseReload.isCompleted) service.releaseReload.complete();
+      if (!service.releaseGetVm.isCompleted) service.releaseGetVm.complete();
+      await service.close();
+    }
+  });
+  source.writeAsStringSync('two');
+  await _waitUntil(() => services.length == 2);
+  return (processes: processes, services: services, source: source);
 }
 
 void main() {
@@ -398,6 +492,86 @@ void main() {
     expect(service.connections, 1);
     child.exit(0);
     expect(await running.timeout(const Duration(seconds: 5)), 0);
+  });
+
+  for (final name in ['lib', 'bin']) {
+    test('saves in $name/ reload after its watcher ended', () async {
+      final root = Directory.systemTemp.createTempSync('dart_tui_dev_ended');
+      addTearDown(() => root.deleteSync(recursive: true));
+      Directory('${root.path}/lib').createSync();
+      Directory('${root.path}/bin').createSync();
+      final dir = Directory('${root.path}/$name');
+      final source = File('${dir.path}/source.dart')..writeAsStringSync('one');
+      // Let the events of this setup pass.
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      final child = _FakeProcess();
+      final service = await _FakeVmService.start(1);
+      final watches = _EndingWatches(name, 2);
+      final running = IOOverrides.runWithIOOverrides(
+        () => DevSession(
+          root: root.path,
+          file: 'bin/app.dart',
+          debounce: const Duration(milliseconds: 15),
+          processStarter: (_, args,
+              {required workingDirectory, required mode}) async {
+            final infoArg = args.singleWhere(
+              (arg) => arg.startsWith('--write-service-info='),
+            );
+            File.fromUri(Uri.parse(infoArg.split('=').last))
+                .writeAsStringSync(jsonEncode({'uri': service.uri.toString()}));
+            return child;
+          },
+        ).run(),
+        watches,
+      );
+      addTearDown(() async {
+        child.exit(0);
+        await running.timeout(const Duration(seconds: 5));
+        await service.close();
+      });
+
+      // No watcher sees this save: the first one ended, the next is not there.
+      await _waitUntil(() => watches.ended == 1);
+      source.writeAsStringSync('two');
+      await _waitUntil(() => service.reloadCalls > 0);
+      await _waitUntil(() => watches.ended == 2);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      final reloads = service.reloadCalls;
+      // A new watcher alone is no reason to reload.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(service.reloadCalls, reloads);
+
+      source.writeAsStringSync('three');
+      await _waitUntil(() => service.reloadCalls > reloads);
+    });
+  }
+
+  test('a banner the app cannot show yet leaves a running reload alone',
+      () async {
+    final (:processes, :services, :source) =
+        await _restartedSession(bannerMissing: true, holdReload: true);
+    source.writeAsStringSync('three');
+    final restarted = services.last;
+    await restarted.firstReloadRequested.future
+        .timeout(const Duration(seconds: 5));
+    final banners = restarted.bannerTexts.length;
+    await _waitUntil(() => restarted.bannerTexts.length >= banners + 2);
+    restarted.releaseReload.complete();
+    await _waitUntil(
+        () => restarted.methods.contains('ext.dart_tui.reassemble'));
+    expect(restarted.connections, 1);
+    expect(processes, hasLength(2));
+  });
+
+  test('a slow first answer after a restart does not lose the banner',
+      () async {
+    final (processes: _, :services, source: _) =
+        await _restartedSession(holdGetVm: true);
+    final restarted = services.last;
+    await _waitUntil(() => restarted.getVmCalls > 1);
+    restarted.releaseGetVm.complete();
+    await _waitUntil(
+        () => restarted.bannerTexts.contains('restarted: Class shape changed'));
   });
 
   for (final timesOut in [false, true]) {

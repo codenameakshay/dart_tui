@@ -29,7 +29,9 @@ ROOT = Path(__file__).resolve().parents[1]
 TIMEOUT = 60.0
 ROWS, COLUMNS = 24, 100
 DEV_RESET = (b"\x1b[?25h\x1b[?1000l\x1b[?1002l\x1b[?1003l"
-             b"\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[>4m\x1b[=0;1u")
+             b"\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[>4m\x1b[=0;1u"
+             # The restored terminal turns "\n" into "\r\n".
+             b"\r\r\n\x1b[?1049h\x1b[?1049l")
 
 APP = """\
 import 'dart:io';
@@ -74,6 +76,8 @@ class Screen:
         self.rows, self.columns = rows, columns
         self.lines = [""] * rows
         self.row = self.col = 0
+        self.saved_cursor = (0, 0)
+        self.normal: list[str] | None = None  # set on the alternate screen
 
     def feed(self, data: bytes) -> None:
         for match in self._token.finditer(data):
@@ -96,6 +100,8 @@ class Screen:
         self.col += len(text)
 
     def _csi(self, params: str, final: str) -> None:
+        if params == "?1049" and final in "hl":
+            self._alternate(final == "h")
         if params[:1] in ("?", "<", "=", ">"):
             return
         n = int(params.split(";")[0] or 1) if final in "ABCDG" else 0
@@ -119,6 +125,16 @@ class Screen:
             for r in range(self.row + 1, self.rows):
                 self.lines[r] = ""
 
+    def _alternate(self, on: bool) -> None:
+        """As tmux: leaving restores the cursor even on the normal screen."""
+        if on and self.normal is None:
+            self.normal, self.lines = self.lines, [""] * self.rows
+            self.saved_cursor = (self.row, self.col)
+        elif not on:
+            if self.normal is not None:
+                self.lines, self.normal = self.normal, None
+            self.row, self.col = self.saved_cursor
+
     def text(self) -> str:
         return "\n".join(line.rstrip() for line in self.lines)
 
@@ -140,6 +156,8 @@ class DevSession:
         self.status: int | None = None
         self.data = bytearray()
         self.screen = Screen(ROWS, COLUMNS)
+        # What the shell shows before dev starts: a full-screen program ran.
+        self.screen.feed(b"\x1b[?1049h\x1b[9;9Hvim\x1b[?1049lSHELL\r\n")
         size = struct.pack("HHHH", ROWS, COLUMNS, 0, 0)
         fcntl.ioctl(master, termios.TIOCSWINSZ, size)
         os.set_blocking(master, False)
@@ -261,6 +279,13 @@ class DevPtyTest(unittest.TestCase):
             self.assertTrue(lflag & flag)
         self.assertTrue(iflag & termios.IXON)
 
+    def assert_shell(self, session: DevSession, *app_lines: str) -> None:
+        """The shell's screen is back, with the prompt on its own line."""
+        self.assertIsNone(session.screen.normal)
+        session.screen.feed(b"PROMPT")
+        self.assertEqual(session.screen.text().rstrip().split("\n"),
+                         ["SHELL", *app_lines, "PROMPT"])
+
     def test_reload_keeps_state_shows_errors_and_restarts(self) -> None:
         session = self.start()
         session.send(b"+++")
@@ -345,9 +370,25 @@ class DevPtyTest(unittest.TestCase):
         self.assertEqual(session.exit_code(), 7)
         self.assert_restored(session)
         self.assertEqual(bytes(session.data).count(DEV_RESET), 1)
-        self.assertNotIn(b"\x1b[?1049l", session.data)
+        self.assert_shell(session, "VIEW-ONE count=0 a")
+
+    def test_alt_screen_app_that_calls_exit_gives_the_shell_back(self) -> None:
+        self.edit("Program()", "Program(options: [withAltScreen()])")
+        session = self.start()
+        self.assertIsNotNone(session.screen.normal)
+        session.send(b"e")
+        self.assertEqual(session.exit_code(), 7)
+        self.assert_restored(session)
+        self.assertEqual(bytes(session.data).count(DEV_RESET), 1)
+        self.assert_shell(session)
 
     def test_sigkill_escalation_restores_changed_terminal(self) -> None:
+        self.check_sigkill_escalation("", "VIEW-ONE count=0")
+
+    def test_sigkill_escalation_leaves_the_alt_screen(self) -> None:
+        self.check_sigkill_escalation(r"\x1b[?1049h\x1b[H")
+
+    def check_sigkill_escalation(self, enter: str, *app_lines: str) -> None:
         self.write("""import 'dart:async';
 import 'dart:io';
 void main() {
@@ -357,13 +398,13 @@ void main() {
   stdout.write('VIEW-ONE count=0');
   Timer.periodic(const Duration(seconds: 1), (_) {});
 }
-""")
+""".replace("VIEW-ONE", enter + "VIEW-ONE"))
         session = self.start()
         os.kill(session.pid, signal.SIGTERM)
         self.assertEqual(session.exit_code(), 128 + signal.SIGKILL)
         self.assert_restored(session)
         self.assertEqual(bytes(session.data).count(DEV_RESET), 1)
-        self.assertNotIn(b"\x1b[?1049l", session.data)
+        self.assert_shell(session, *app_lines)
 
 
 if __name__ == "__main__":
