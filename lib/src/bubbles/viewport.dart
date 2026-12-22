@@ -76,7 +76,9 @@ final class ViewportModel extends Model {
     this.selectedHighlightIndex = -1,
     this.searchQuery = '',
     this.searchCaseSensitive = false,
-  })  : highlights = List<ViewportHighlight>.unmodifiable(highlights),
+  })  : highlights = highlights.isEmpty
+            ? const <ViewportHighlight>[]
+            : List<ViewportHighlight>.unmodifiable(highlights),
         _logicalLines = _splitLines(content),
         _rows = _computeRows(content, width, softWrap, gutterBuilder),
         _derived = _ViewportDerived();
@@ -103,7 +105,9 @@ final class ViewportModel extends Model {
     required List<String> logicalLines,
     required List<_ViewportRow> rows,
     required _ViewportDerived derived,
-  })  : highlights = List<ViewportHighlight>.unmodifiable(highlights),
+  })  : highlights = highlights.isEmpty
+            ? const <ViewportHighlight>[]
+            : List<ViewportHighlight>.unmodifiable(highlights),
         _logicalLines = logicalLines,
         _rows = rows,
         _derived = derived;
@@ -133,9 +137,15 @@ final class ViewportModel extends Model {
 
   // These values are stable for the lifetime of a model. Caching them avoids
   // rescanning all content once per visible row during a frame.
-  int get _visibleContentWidth => gutterBuilder == null
-      ? width
-      : (width - _gutterWidth(_logicalLines, gutterBuilder)).clamp(0, width);
+  int get _gutterWidthValue =>
+      _derived.gutterWidth ??= _gutterWidth(_logicalLines, gutterBuilder);
+  int get _visibleContentWidth {
+    if (width <= 0) return 0;
+    return gutterBuilder == null
+        ? width
+        : (width - _gutterWidthValue).clamp(0, width);
+  }
+
   int get _longestLineWidthValue =>
       _derived.longestLineWidth ??= _computeLongestLineWidth();
   Map<int, List<int>> get _highlightIndicesByLine =>
@@ -154,7 +164,7 @@ final class ViewportModel extends Model {
   int _computeLongestLineWidth() {
     var longest = 0;
     for (final line in _logicalLines) {
-      final lineWidth = textWidth(stripAnsi(line));
+      final lineWidth = _lineCellWidth(line);
       if (lineWidth > longest) longest = lineWidth;
     }
     return longest;
@@ -234,6 +244,31 @@ final class ViewportModel extends Model {
     );
   }
 
+  ViewportModel _withOffsets(int yOffset, int xOffset) =>
+      ViewportModel._reuseRows(
+        content: content,
+        width: width,
+        height: height,
+        yOffset: yOffset,
+        xOffset: xOffset,
+        softWrap: softWrap,
+        fillHeight: fillHeight,
+        gutterBuilder: gutterBuilder,
+        lineStyleBuilder: lineStyleBuilder,
+        highlightStyle: highlightStyle,
+        selectedHighlightStyle: selectedHighlightStyle,
+        mouseWheelEnabled: mouseWheelEnabled,
+        mouseWheelDelta: mouseWheelDelta,
+        horizontalStep: horizontalStep,
+        highlights: highlights,
+        selectedHighlightIndex: selectedHighlightIndex,
+        searchQuery: searchQuery,
+        searchCaseSensitive: searchCaseSensitive,
+        logicalLines: _logicalLines,
+        rows: _rows,
+        derived: _derived,
+      );
+
   ViewportModel setContent(String newContent) => _copy(
         content: newContent,
         yOffset: 0,
@@ -241,6 +276,7 @@ final class ViewportModel extends Model {
         highlights: const <ViewportHighlight>[],
         selectedHighlightIndex: -1,
         searchQuery: '',
+        searchCaseSensitive: false,
       );
 
   ViewportModel scrollTo(int line) =>
@@ -265,10 +301,10 @@ final class ViewportModel extends Model {
           row.logicalIndex < first.logicalIndex ||
           (row.logicalIndex == first.logicalIndex && row.start <= first.start));
     }
-    return next._copy(
-      yOffset: top.clamp(0, next._maxYOffset),
-      xOffset: softWrap ? xOffset : xOffset.clamp(0, next._maxXOffset),
-    );
+    final nextY = top.clamp(0, next._maxYOffset);
+    final nextX = softWrap ? xOffset : xOffset.clamp(0, next._maxXOffset);
+    if (nextY == next.yOffset && nextX == next.xOffset) return next;
+    return next._withOffsets(nextY, nextX);
   }
 
   ViewportModel _withXOffset(int offset) {
@@ -291,6 +327,7 @@ final class ViewportModel extends Model {
       highlights: valid,
       selectedHighlightIndex: selected,
       searchQuery: '',
+      searchCaseSensitive: false,
     )._ensureSelectedVisible();
   }
 
@@ -298,8 +335,10 @@ final class ViewportModel extends Model {
     String query, {
     bool caseSensitive = false,
   }) {
-    if (query.isEmpty || content.isEmpty) return clearHighlights();
-    final ranges = _literalMatches(_logicalLines, query, caseSensitive);
+    if (query.isEmpty) return clearHighlights();
+    final ranges = content.isEmpty
+        ? const <ViewportHighlight>[]
+        : _literalMatches(_logicalLines, query, caseSensitive);
     if (ranges.isEmpty) {
       return _copy(
         highlights: const <ViewportHighlight>[],
@@ -320,6 +359,7 @@ final class ViewportModel extends Model {
         highlights: const <ViewportHighlight>[],
         selectedHighlightIndex: -1,
         searchQuery: '',
+        searchCaseSensitive: false,
       );
 
   ViewportModel highlightNext() {
@@ -348,7 +388,9 @@ final class ViewportModel extends Model {
     if (rowIndex < 0) return this;
 
     var nextY = yOffset.clamp(0, _maxYOffset);
-    if (rowIndex < nextY) {
+    if (height <= 0) {
+      nextY = rowIndex.clamp(0, _maxYOffset);
+    } else if (rowIndex < nextY) {
       nextY = rowIndex;
     } else if (rowIndex >= nextY + height) {
       nextY = (rowIndex - height + 1).clamp(0, _maxYOffset);
@@ -356,9 +398,16 @@ final class ViewportModel extends Model {
 
     var nextX = xOffset.clamp(0, _maxXOffset);
     if (!softWrap && _visibleContentWidth > 0) {
-      final lineChars = _graphemes(_logicalLines[selected.line]).toList();
-      final startCell = textWidth(lineChars.take(selected.start).join());
-      final endCell = textWidth(lineChars.take(selected.end).join());
+      var startCell = 0;
+      var endCell = 0;
+      var index = 0;
+      for (final grapheme in _graphemes(_logicalLines[selected.line])) {
+        if (index >= selected.end) break;
+        final cellWidth = graphemeWidth(grapheme);
+        if (index < selected.start) startCell += cellWidth;
+        endCell += cellWidth;
+        index++;
+      }
       if (startCell < nextX) {
         nextX = startCell;
       } else if (endCell > nextX + _visibleContentWidth) {
@@ -462,12 +511,27 @@ final class ViewportModel extends Model {
     Style? currentStyle;
     var run = StringBuffer();
 
+    void emit(String segment, Style? style) {
+      final highlighted = '${state.openSequence}'
+          '${style?.render(segment) ?? segment}${state.closeSequence}';
+      output.write(lineStyle?.render(highlighted) ?? highlighted);
+    }
+
     void flush() {
       if (run.isEmpty) return;
       final value = run.toString();
-      final highlighted = '${state.openSequence}'
-          '${currentStyle?.render(value) ?? value}${state.closeSequence}';
-      output.write(lineStyle?.render(highlighted) ?? highlighted);
+      if (currentStyle != null &&
+          _splitsSpaces(currentStyle) &&
+          value.contains(' ') &&
+          (state.openSequence.isNotEmpty || lineStyle != null)) {
+        final parts = value.split(' ');
+        for (var i = 0; i < parts.length; i++) {
+          if (i > 0) emit(' ', null);
+          if (parts[i].isNotEmpty) emit(parts[i], currentStyle);
+        }
+      } else {
+        emit(value, currentStyle);
+      }
       run = StringBuffer();
     }
 
@@ -482,10 +546,11 @@ final class ViewportModel extends Model {
       for (final h in lineHighlights) {
         final range = highlights[h];
         if (absolute >= range.start && absolute < range.end) {
-          nextStyle = h == selectedHighlightIndex
-              ? selectedHighlightStyle
-              : highlightStyle;
-          break;
+          if (h == selectedHighlightIndex) {
+            nextStyle = selectedHighlightStyle;
+            break;
+          }
+          nextStyle ??= highlightStyle;
         }
       }
       if (!identical(nextStyle, currentStyle)) {
@@ -499,6 +564,17 @@ final class ViewportModel extends Model {
     return output.toString();
   }
 
+  static bool _splitsSpaces(Style style) {
+    final effectiveUnderline = style.underlineStyle ??
+        ((style.isUnderline ?? false)
+            ? UnderlineStyle.single
+            : UnderlineStyle.none);
+    if (effectiveUnderline != UnderlineStyle.none && !style.underlineSpaces) {
+      return true;
+    }
+    return (style.isStrikethrough ?? false) && !style.strikethroughSpaces;
+  }
+
   static List<String> _splitLines(String content) => content.split('\n');
 
   static List<_ViewportRow> _computeRows(
@@ -508,8 +584,10 @@ final class ViewportModel extends Model {
     ViewportGutterBuilder? gutterBuilder,
   ) {
     final lines = _splitLines(content);
-    final gutterWidth = _gutterWidth(lines, gutterBuilder);
-    final available = (width - gutterWidth).clamp(1, width > 0 ? width : 1);
+    final available = softWrap
+        ? (width - _gutterWidth(lines, gutterBuilder))
+            .clamp(1, width > 0 ? width : 1)
+        : 1;
     final rows = <_ViewportRow>[];
     // Styling that a line leaves open goes on in the next one.
     final state = AnsiStateTracker();
@@ -528,30 +606,46 @@ final class ViewportModel extends Model {
         continue;
       }
       var text = StringBuffer();
+      final pending = StringBuffer();
       var start = 0;
       var end = 0;
       var cells = 0;
+      var hasChars = false;
+      var close = '';
       void endRow() =>
           rows.add(_ViewportRow(text.toString(), lineIndex, start, end,
-              isSoftWrap: start > 0, open: open, close: state.closeSequence));
+              isSoftWrap: start > 0,
+              open: hasChars ? open : '',
+              close: hasChars ? close : ''));
 
       for (final token in tokenizeAnsi(line)) {
         if (_isCutEscape(token)) continue;
         if (token.isControl) {
           state.accept(token.value);
-          text.write(token.value);
+          pending.write(token.value);
           continue;
         }
         if (softWrap && cells > 0 && cells + token.width > available) {
           endRow();
-          open = state.openSequence;
           text = StringBuffer();
+          pending.clear();
           start = end;
           cells = 0;
+          hasChars = false;
+          close = '';
+        }
+        if (!hasChars) {
+          open = state.openSequence;
+          pending.clear();
+          hasChars = true;
+        } else if (pending.isNotEmpty) {
+          text.write(pending);
+          pending.clear();
         }
         text.write(token.value);
         cells += token.width;
         end++;
+        close = state.closeSequence;
       }
       endRow();
     }
@@ -569,8 +663,26 @@ final class ViewportModel extends Model {
   }
 
   /// An escape sequence without its end, which would swallow what comes next.
-  static bool _isCutEscape(AnsiToken token) =>
-      token.value == '\x1b' || token.value == '\x1bO';
+  static bool _isCutEscape(AnsiToken token) {
+    final value = token.value;
+    if (value == '\x1b') return true;
+    if (value.length != 2 || value.codeUnitAt(0) != 0x1b) return false;
+    final second = value.codeUnitAt(1);
+    return second == 0x4f ||
+        second == 0x1b ||
+        (second >= 0x20 && second <= 0x2f);
+  }
+
+  static int _lineCellWidth(String line) {
+    if (!line.contains('\x1b')) return textWidth(line);
+    var width = 0;
+    for (final token in tokenizeAnsi(line)) {
+      if (!token.isControl && !_isCutEscape(token)) {
+        width += token.width;
+      }
+    }
+    return width;
+  }
 
   /// The graphemes that [ViewportHighlight] counts.
   static Iterable<String> _graphemes(String line) => line.contains('\x1b')
@@ -651,16 +763,25 @@ final class ViewportModel extends Model {
   /// The cells of [row] from column [offset] on, at most [width] of them. A
   /// blank stands for the rest of a wide character that the left edge cuts.
   static _ViewportRow _sliceCells(_ViewportRow row, int offset, int width) {
+    if (width <= 0) {
+      return _ViewportRow('', row.logicalIndex, row.start, row.start);
+    }
     if (_isAscii(row.text)) {
       final start = math.min(offset, row.text.length);
-      final end = math.min<int>(start + math.max(0, width), row.text.length);
+      final end = math.min(start + width, row.text.length);
+      if (start == end) {
+        return _ViewportRow(
+            '', row.logicalIndex, row.start + start, row.start + end);
+      }
       return _ViewportRow(row.text.substring(start, end), row.logicalIndex,
           row.start + start, row.start + end,
           open: row.open, close: row.close);
     }
     final state = AnsiStateTracker();
     final out = StringBuffer();
+    final pending = StringBuffer();
     String? open; // Set at the first grapheme of the slice.
+    var close = '';
     var column = 0;
     var cells = 0;
     var start = row.start;
@@ -668,7 +789,7 @@ final class ViewportModel extends Model {
     for (final token in tokenizeAnsi('${row.open}${row.text}')) {
       if (token.isControl) {
         state.accept(token.value);
-        if (open != null) out.write(token.value);
+        if (open != null) pending.write(token.value);
         continue;
       }
       column += token.width;
@@ -677,21 +798,30 @@ final class ViewportModel extends Model {
           start = ++end;
           continue;
         }
-        open = state.openSequence;
         if (column - token.width < offset) {
+          open = state.openSequence;
           out.write(' ');
           cells = 1;
           end++;
+          close = state.closeSequence;
           continue;
         }
+        if (token.width > width) break;
+        open = state.openSequence;
+      } else {
+        if (cells + token.width > width) break;
+        if (pending.isNotEmpty) {
+          out.write(pending);
+          pending.clear();
+        }
       }
-      if (cells + token.width > width) break;
       out.write(token.value);
       cells += token.width;
       end++;
+      close = state.closeSequence;
     }
     return _ViewportRow(out.toString(), row.logicalIndex, start, end,
-        open: open ?? '', close: open == null ? '' : state.closeSequence);
+        open: open ?? '', close: open == null ? '' : close);
   }
 }
 
@@ -723,8 +853,10 @@ final class _ViewportRow {
 // Shared by cursor/scroll copies whose content layout is unchanged.
 final class _ViewportDerived {
   int? longestLineWidth;
+  int? gutterWidth;
   Map<int, List<int>>? highlightIndicesByLine;
 
-  _ViewportDerived withoutHighlightIndex() =>
-      _ViewportDerived()..longestLineWidth = longestLineWidth;
+  _ViewportDerived withoutHighlightIndex() => _ViewportDerived()
+    ..longestLineWidth = longestLineWidth
+    ..gutterWidth = gutterWidth;
 }

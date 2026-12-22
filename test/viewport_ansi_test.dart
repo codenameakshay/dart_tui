@@ -78,6 +78,62 @@ void main() {
       }
     });
 
+    test('that are cut off include double-ESC and incomplete ESC nF sequences',
+        () {
+      for (final junk in ['\x1b\x1b', '\x1b(', '\x1b)', '\x1b#']) {
+        for (final softWrap in [false, true]) {
+          final out =
+              _rows(_view('${_red}ab$junk', 9, softWrap: softWrap)).single;
+          expect(out, '${_red}ab$_off');
+        }
+      }
+    });
+
+    test('do not leave stray codes on ASCII lines scrolled out of view', () {
+      final v = ViewportModel(
+        content: '${_red}0123456789\nabc\nabé$_off',
+        width: 4,
+        height: 3,
+        softWrap: false,
+      ).scrollRight(5);
+      expect(_rows(v), ['${_red}5678$_off', '', '']);
+    });
+
+    test('do not emit stray codes before a soft-wrap boundary', () {
+      expect(
+        _rows(_view('ab${_red}cd$_off', 2, softWrap: true)),
+        ['ab', '${_red}cd$_off'],
+      );
+      expect(
+        _rows(_view('ab${_link}cd$_unlink', 2, softWrap: true)),
+        ['ab', '${_link}cd$_unlink'],
+      );
+    });
+
+    test('do not emit stray codes before a horizontal slice boundary', () {
+      expect(_rows(_view('ab${_red}cd$_off', 2)), ['ab']);
+      expect(_rows(_view('ab${_link}cd$_unlink', 2)), ['ab']);
+    });
+
+    test('do not emit stray codes when a styled wide character overflows width',
+        () {
+      expect(_rows(_view('$_red日$_off', 1)), ['']);
+    });
+
+    test('do not emit stray codes on a line that resets inherited style', () {
+      expect(
+        _rows(_view('${_red}first\n${_off}second', 10, softWrap: true)),
+        ['${_red}first$_off', 'second'],
+      );
+    });
+
+    test('do not emit stray codes on an escape-only line', () {
+      expect(
+        _rows(_view('a\n$_red\nb$_off', 10, softWrap: true)),
+        ['a', '', '${_red}b$_off'],
+      );
+    });
+
     test('do not stop a line style in a wrapped row', () {
       final v = ViewportModel(
         content: '${_red}abcdef$_off',
@@ -192,6 +248,138 @@ void main() {
         isEmpty,
       );
     });
+
+    test('selected highlight takes precedence over an earlier overlapping one',
+        () {
+      final v = ViewportModel(
+        content: 'abcdef',
+        width: 20,
+        height: 1,
+        highlightStyle:
+            const Style(isUnderline: true, profile: ColorProfile.noColor),
+        selectedHighlightStyle: _mark,
+      ).withHighlights(
+        const [
+          ViewportHighlight(line: 0, start: 0, end: 5),
+          ViewportHighlight(line: 0, start: 2, end: 4),
+        ],
+        selectedIndex: 1,
+      );
+      expect(
+        _rows(v).single,
+        '\x1b[4mab$_off${_mark.render('cd')}\x1b[4me${_off}f',
+      );
+    });
+
+    test('underlineSpaces false preserves active text SGR style across spaces',
+        () {
+      final v = ViewportModel(
+        content: '${_red}hello world$_off',
+        width: 20,
+        height: 1,
+        selectedHighlightStyle: const Style(
+          isUnderline: true,
+          underlineSpaces: false,
+          profile: ColorProfile.noColor,
+        ),
+      ).withSearch('hello world');
+      final out = _rows(v).single;
+      expect(stripAnsi(out), 'hello world');
+      expect(balanced(out), isTrue);
+      expect(_sgrPerChar(out), [
+        for (final ch in 'hello'.split('')) (ch, '31;4'),
+        (' ', '31'),
+        for (final ch in 'world'.split('')) (ch, '31;4'),
+      ]);
+    });
+
+    test(
+        'strikethroughSpaces false preserves active text SGR style across spaces',
+        () {
+      final v = ViewportModel(
+        content: '${_red}hello world$_off',
+        width: 20,
+        height: 1,
+        selectedHighlightStyle: const Style(
+          isStrikethrough: true,
+          strikethroughSpaces: false,
+          profile: ColorProfile.noColor,
+        ),
+      ).withSearch('hello world');
+      final out = _rows(v).single;
+      expect(stripAnsi(out), 'hello world');
+      expect(balanced(out), isTrue);
+      expect(_sgrPerChar(out), [
+        for (final ch in 'hello'.split('')) (ch, '31;9'),
+        (' ', '31'),
+        for (final ch in 'world'.split('')) (ch, '31;9'),
+      ]);
+    });
+
+    test('sideways scroll measures ANSI-split grapheme clusters by token', () {
+      final v = _view('🇺$_red🇸', 2).scrollRight(2);
+      expect(v.xOffset, 2);
+      expect(_rows(v), ['$_red🇸$_off']);
+    });
+
+    test('search scroll measures ANSI-split grapheme clusters by token', () {
+      final v = _view('🇺$_red🇸\n0123456789', 2).withSearch('🇸');
+      expect(v.xOffset, 2);
+      expect(_rows(v).first, '$_red${_mark.render('🇸')}$_off');
+    });
+
+    test('does not scroll past the selected match when height is non-positive',
+        () {
+      final zero = ViewportModel(
+        content: 'match 0\nline 1\nline 2',
+        width: 20,
+        height: 0,
+      ).withSearch('match');
+      expect(zero.yOffset, 0);
+      expect(stripAnsi(zero.resize(20, 1).view().content), 'match 0');
+
+      final negative = ViewportModel(
+        content: 'match 0\nline 1\nline 2',
+        width: 20,
+        height: -2,
+      ).withSearch('match');
+      expect(negative.yOffset, 0);
+      expect(stripAnsi(negative.resize(20, 1).view().content), 'match 0');
+    });
+
+    test('clearing or replacing highlights resets searchCaseSensitive', () {
+      final v = _view('Hello', 10).withSearch('Hello', caseSensitive: true);
+      expect(v.clearHighlights().searchCaseSensitive, isFalse);
+      expect(v.setContent('World').searchCaseSensitive, isFalse);
+      expect(
+        v.withHighlights(const [
+          ViewportHighlight(line: 0, start: 0, end: 1),
+        ]).searchCaseSensitive,
+        isFalse,
+      );
+      expect(
+        v.withSearch('', caseSensitive: false).searchCaseSensitive,
+        isFalse,
+      );
+    });
+
+    test('searching empty content keeps searchQuery and searchCaseSensitive',
+        () {
+      final empty = _view('', 10).withSearch('foo', caseSensitive: true);
+      final styledEmpty =
+          _view('$_red$_off', 10).withSearch('foo', caseSensitive: true);
+      expect(empty.searchQuery, 'foo');
+      expect(empty.searchCaseSensitive, isTrue);
+      expect(empty.highlights, isEmpty);
+      expect(
+        (empty.searchQuery, empty.searchCaseSensitive, empty.highlights),
+        (
+          styledEmpty.searchQuery,
+          styledEmpty.searchCaseSensitive,
+          styledEmpty.highlights,
+        ),
+      );
+    });
   });
 
   test('a wide character that the left edge cuts leaves a blank', () {
@@ -253,6 +441,95 @@ void main() {
           (true, false, 7));
       expect(_rows(wide), hasLength(2));
     });
+
+    test('handles negative width with softWrap false and a gutter', () {
+      final small = ViewportModel(
+        content: '0123456789',
+        width: 5,
+        height: 1,
+        softWrap: false,
+        gutterBuilder: (_) => '>',
+      ).scrollRight(4).resize(-1, 3);
+      expect(small.view().content, '');
+      expect(small.resize(5, 1).view().content, '>4567');
+    });
+
+    test('does not rebuild layout twice when gutterBuilder is set', () {
+      var calls = 0;
+      final v = ViewportModel(
+        content: 'abcdef\nghijkl',
+        width: 10,
+        height: 1,
+        gutterBuilder: (c) {
+          calls++;
+          return '${c.index} ';
+        },
+      ).scrollTo(1);
+      calls = 0;
+      final resized = v.resize(5, 1);
+      expect(calls, 4);
+      expect(resized.yOffset, 2);
+    });
+
+    test('stays consistent when a stateful gutter shrinks across rebuilds', () {
+      var calls = 0;
+      final v = ViewportModel(
+        content: 'abcdefghij',
+        width: 10,
+        height: 1,
+        yOffset: 4,
+        gutterBuilder: (_) {
+          calls++;
+          return calls <= 4 ? '12345678' : '1';
+        },
+      );
+      final resized = v.resize(9, 1);
+      expect(resized.yOffset, inInclusiveRange(0, resized.totalLines - 1));
+      final rendered = resized.view().content;
+      expect(rendered, isNotEmpty);
+      expect(rendered, endsWith('i'));
+    });
+  });
+
+  group('gutter', () {
+    test('does not overflow with a blank when filling the width', () {
+      final v = ViewportModel(
+        content: '日本語',
+        width: 2,
+        height: 1,
+        softWrap: false,
+        gutterBuilder: (_) => '12',
+      ).scrollRight(1);
+      expect(v.view().content, '12');
+    });
+
+    test('does not emit stray codes when filling the width', () {
+      final v = ViewportModel(
+        content: '${_red}abc$_off',
+        width: 2,
+        height: 1,
+        softWrap: false,
+        gutterBuilder: (_) => '12',
+      );
+      expect(v.view().content, '12');
+    });
+
+    test('caches gutter width across rows during view()', () {
+      var calls = 0;
+      final v = ViewportModel(
+        content: 'abcd\nefgh\nijkl\nmnop',
+        width: 10,
+        height: 4,
+        softWrap: false,
+        gutterBuilder: (c) {
+          calls++;
+          return '${c.index} ';
+        },
+      );
+      calls = 0;
+      expect(_rows(v), ['0 abcd', '1 efgh', '2 ijkl', '3 mnop']);
+      expect(calls, inInclusiveRange(4, 12));
+    });
   });
 }
 
@@ -261,4 +538,34 @@ bool balanced(String row) {
   final sgr = RegExp('\x1b\\[([0-9;]*)m').allMatches(row).lastOrNull?[1];
   final link = RegExp('\x1b\\]8;;([^\x1b]*)').allMatches(row).lastOrNull?[1];
   return (sgr ?? '0') == '0' && (link ?? '').isEmpty;
+}
+
+List<(String, String)> _sgrPerChar(String row) {
+  final active = <String>{};
+  final result = <(String, String)>[];
+  final sgr = RegExp('\x1b\\[([0-9;]*)m');
+  String snapshot() => (active.toList()..sort()).join(';');
+  var index = 0;
+  for (final match in sgr.allMatches(row)) {
+    for (var i = index; i < match.start; i++) {
+      result.add((row[i], snapshot()));
+    }
+    final raw = match[1]!;
+    for (final part in raw.isEmpty ? const ['0'] : raw.split(';')) {
+      if (part.isEmpty || part == '0') {
+        active.clear();
+      } else if (part == '24') {
+        active.remove('4');
+      } else if (part == '29') {
+        active.remove('9');
+      } else {
+        active.add(part);
+      }
+    }
+    index = match.end;
+  }
+  for (var i = index; i < row.length; i++) {
+    result.add((row[i], snapshot()));
+  }
+  return result;
 }
