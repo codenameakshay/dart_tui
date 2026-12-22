@@ -392,10 +392,22 @@ final class ModalModel extends Model {
 
   /// This modal with other [styles], for example after a change of theme.
   ///
-  /// It keeps the size of the terminal, and an open modal stays open. Its
-  /// content keeps its own styles until you open it again.
-  ModalModel withStyles(ModalStyles styles) =>
-      ModalModel._(this, _content, _size, _closedBy, styles);
+  /// It keeps the size of the terminal, and an open modal stays open. If the
+  /// new box leaves a different size inside, the content gets a
+  /// [WindowSizeMsg] for it. The content keeps its own styles until you open
+  /// it again.
+  ModalModel withStyles(ModalStyles styles) {
+    final next = ModalModel._(this, _content, _size, _closedBy, styles);
+    final (content, size) = (_content, _size);
+    if (content == null || size == null) return next;
+    final before = _innerSize(size.$1, size.$2);
+    final after = next._innerSize(size.$1, size.$2);
+    final oldW = content.width?.clamp(1, before.width) ?? before.width;
+    final newW = content.width?.clamp(1, after.width) ?? after.width;
+    if (newW == oldW && after.height == before.height) return next;
+    final (child, _) = content.child.update(WindowSizeMsg(newW, after.height));
+    return ModalModel._(next, content.withChild(child), size, _closedBy);
+  }
 
   /// The box on its own. Draw it over the app with [over].
   @override

@@ -240,6 +240,8 @@ final class Theme {
     muted: Style(foregroundRgb: RgbColor(92, 95, 119)), // #5C5F77 Subtext1
     accent: Style(
       foregroundRgb: RgbColor(136, 46, 239), // Mauve, darker
+      // The nearest slot, named: `base` names one, which Style.inherit takes.
+      foregroundComplete: CompleteColor(ansi: 5),
       isBold: true,
     ),
     highlight: Style(
@@ -705,11 +707,11 @@ final class Theme {
         query: _text,
         placeholder: muted.italic(),
         rule: muted,
-        group: accent.unsetBold(),
+        group: accent.unsetBold().unsetReverse(),
         title: _text,
         selected: _selected,
         disabled: muted.italic(),
-        match: _accentBold.underline(),
+        match: _accentBold.underline().unsetReverse(),
         description: muted,
         noResults: muted,
       );

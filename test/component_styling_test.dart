@@ -590,10 +590,14 @@ void main() {
       ).update(WindowSizeMsg(40, 12));
       final (one, expireOne) = sized.show('first');
       final (two, expireTwo) = one.show('second', level: ToastLevel.error);
-      final restyled = two.withStyles(const ToastStyles(
+      const newStyles = ToastStyles(
         info: Style(border: Border.rounded, isUnderline: true),
         error: Style(border: Border.rounded, isUnderline: true),
-      ));
+      );
+      final restyled = two.withStyles(newStyles);
+      expect(restyled.styles, same(newStyles));
+      expect(restyled.view().content, isNot(two.view().content));
+      expect(restyled.view().content, contains('\x1b[4m'));
       expect(restyled.toasts, two.toasts);
       expect(restyled.rects, isNotEmpty);
       expect(
@@ -614,13 +618,72 @@ void main() {
           two.fillScreen
         ),
       );
+      expect(
+        ToastModel(fillScreen: false).withStyles(newStyles).fillScreen,
+        isFalse,
+      );
+
+      // Other padding or no border updates the layout right away.
+      final borderless = two.withStyles(const ToastStyles(
+        info: Style(),
+        error: Style(),
+      ));
+      expect(borderless.rects.first.height, 1);
+      expect(stripAnsi(borderless.view().content), isNot(contains('╭')));
+      final cramped = two.withStyles(const ToastStyles(
+        info: Style(border: Border.rounded, padding: EdgeInsets.all(3)),
+        error: Style(border: Border.rounded, padding: EdgeInsets.all(3)),
+      ));
+      expect(cramped.rects.first.height, 1);
+      expect(stripAnsi(cramped.view().content), contains('Info: first'));
 
       // The timers from before the change still remove their own toast.
       final (left, _) = restyled.update(await expireOne!() as Msg);
       expect([for (final t in left.toasts) t.text], ['second']);
-      expect(left.styles, same(restyled.styles));
+      expect(left.styles, same(newStyles));
       final (none, _) = left.update(await expireTwo!() as Msg);
       expect(none.toasts, isEmpty);
+    });
+
+    test('one-line toast uses borderForegroundComplete, adaptive and profile',
+        () {
+      final savedDark = Style.hasDarkBackground;
+      Style.hasDarkBackground = true;
+      addTearDown(() => Style.hasDarkBackground = savedDark);
+
+      const complete = CompleteColor(
+        trueColor: RgbColor(10, 20, 30),
+        ansi256: 99,
+        ansi: 5,
+      );
+      final (sized, _) = ToastModel(
+        styles: const ToastStyles(
+          info: Style(
+            border: Border.rounded,
+            borderForegroundComplete: complete,
+          ),
+          error: Style(
+            border: Border.rounded,
+            adaptiveBorderForeground: AdaptiveColor(
+              light: RgbColor(1, 2, 3),
+              dark: RgbColor(4, 5, 6),
+            ),
+            profile: ColorProfile.trueColor,
+          ),
+        ),
+      ).update(WindowSizeMsg(30, 2));
+      final (both, _) =
+          sized.show('one').$1.show('two', level: ToastLevel.error);
+
+      expect(both.view().content, contains('38;2;10;20;30'));
+      Style.defaultProfile = ColorProfile.ansi256;
+      expect(both.view().content, contains('38;5;99'));
+      // Error toast keeps its own trueColor profile even under ansi256.
+      expect(both.view().content, contains('38;2;4;5;6'));
+      Style.hasDarkBackground = false;
+      expect(both.view().content, contains('38;2;1;2;3'));
+      Style.defaultProfile = ColorProfile.ansi;
+      expect(both.view().content, contains('\x1b[35m'));
     });
 
     group('ModalModel', () {
@@ -673,7 +736,51 @@ void main() {
         final (closed, _) = sized.open(dialog).$1.update(key('enter'));
         final release = KeyReleaseMsg(key('enter').keyEvent);
         expect(closed.captures(release), isTrue);
-        expect(closed.withStyles(styles).captures(release), isTrue);
+        final restyled = closed.withStyles(styles);
+        expect(restyled.captures(release), isTrue);
+        // Clearing the closing key keeps the new styles.
+        expect(restyled.update(release).$1.styles, same(styles));
+      });
+
+      test('changed while open: another padding or no border resizes content',
+          () {
+        final (sized, _) = ModalModel().update(WindowSizeMsg(24, 8));
+        final tallDialog = DialogModel(
+          title: 'Title',
+          text: 'one two three four five six seven eight',
+          buttons: const [('Yes', 'yes'), ('No', 'no')],
+        );
+        final (opened, _) = sized.open(tallDialog);
+        final smallScreen = newView(List.filled(8, '.' * 24).join('\n'));
+
+        // More padding leaves only 2 rows inside: the dialog must reflow so
+        // its buttons stay visible and clickable.
+        final padded = opened.withStyles(const ModalStyles(
+          box: Style(border: Border.rounded, padding: EdgeInsets.all(2)),
+        ));
+        final paddedView = stripAnsi(padded.over(smallScreen).content);
+        expect(paddedView, contains('[ Yes ]'));
+        expect(paddedView, contains('No'));
+        final rows = paddedView.split('\n');
+        final noY = rows.indexWhere((r) => r.contains('No'));
+        final noX = rows[noY].indexOf('No');
+        expect(
+            padded.update(MouseClickMsg(mouse(noX, noY))).$1.isOpen, isFalse);
+
+        // Removing the border and padding gives the dialog all 24x8 cells.
+        final unbordered = padded.withStyles(const ModalStyles(box: Style()));
+        expect(unbordered.rect, unbordered.contentRect);
+        final fullView = stripAnsi(unbordered.over(smallScreen).content);
+        expect(fullView, contains('one two three four'));
+        expect(fullView, contains('[ Yes ]'));
+        expect(fullView, isNot(contains('╭')));
+        final fullRows = fullView.split('\n');
+        final fullNoY = fullRows.indexWhere((r) => r.contains('No'));
+        final fullNoX = fullRows[fullNoY].indexOf('No');
+        expect(
+          unbordered.update(MouseClickMsg(mouse(fullNoX, fullNoY))).$1.isOpen,
+          isFalse,
+        );
       });
     });
 
