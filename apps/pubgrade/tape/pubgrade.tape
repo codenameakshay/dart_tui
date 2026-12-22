@@ -36,18 +36,18 @@ Type "c"
 Wait+Screen@60s /marked breaking/
 Sleep 1.8s
 Type "n"
-Sleep 2s
+Sleep 1.6s
 Type "n"
-Sleep 2.2s
+Sleep 2s
 Escape
 Sleep 600ms
 Space
 Sleep 900ms
 Enter
-Sleep 2s
+Sleep 1.6s
 Enter
 Wait+Screen@120s /failed: run the tests/
-Sleep 2.5s
+Sleep 2.2s
 Type "r"
 Wait+Screen@30s /Rolled back/
 Sleep 1.3s
@@ -64,4 +64,4 @@ Sleep 300ms
 Enter
 Sleep 2s
 Wait@120s
-Sleep 2.5s
+Sleep 2s
