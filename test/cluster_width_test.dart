@@ -1,4 +1,6 @@
 // Clusters of more than two cells, such as the Hindi न्दी (three).
+import 'dart:math';
+
 import 'package:characters/characters.dart';
 import 'package:dart_tui/dart_tui.dart';
 import 'package:dart_tui/src/ansi_state.dart';
@@ -115,6 +117,42 @@ void main() {
       ..paint(1, 0, '${_wide}b');
     expect(canvas.render(), '.${_wide}b...');
     expect(getWidth(canvas.render()), 8);
+  });
+
+  test('Canvas blanks a cluster that is covered or cut in part', () {
+    String over(int x, String text) => (Canvas(5, 1)
+          ..paint(1, 0, _wide)
+          ..paint(x, 0, text))
+        .render();
+    expect(over(1, 'x'), ' x   ');
+    expect(over(2, 'x'), '  x  ');
+    expect(over(3, 'x'), '   x ');
+    expect(over(0, 'x'), 'x$_wide ');
+    expect(over(0, _wide), '$_wide  ');
+    for (final (x, row) in [(-1, '     '), (2, '  $_wide'), (3, '     ')]) {
+      expect((Canvas(5, 1)..paint(x, 0, _wide)).render(), row);
+    }
+    expect((Canvas(5, 1)..paint(-2, 0, '${_wide}ab')).render(), ' ab  ');
+  });
+
+  test('Canvas rows are exact whatever is painted where', () {
+    final random = Random(17);
+    const parts = ['a', 'bc', '界', '🙂', 'कि', _wide, ' ', '\u200b', 'é', '\n'];
+    for (var i = 0; i < 3000; i++) {
+      final canvas = Canvas(1 + random.nextInt(9), 1 + random.nextInt(3));
+      for (var layer = random.nextInt(4); layer >= 0; layer--) {
+        final text = [
+          for (var n = random.nextInt(7); n >= 0; n--)
+            parts[random.nextInt(parts.length)],
+        ].join();
+        canvas.paint(random.nextInt(13) - 4, random.nextInt(3) - 1, text);
+      }
+      final rows = canvas.render().split('\n');
+      expect(rows, hasLength(canvas.height));
+      for (final row in rows) {
+        expect(getWidth(row), canvas.width, reason: 'case $i: "$row"');
+      }
+    }
   });
 
   test('tables, charts and inputs line up', () {
