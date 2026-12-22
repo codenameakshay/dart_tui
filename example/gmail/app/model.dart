@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:dart_tui/dart_tui.dart';
 
 import '../gmail/gws_source.dart';
@@ -72,11 +74,16 @@ final class AppModel extends Model {
   final SpinnerModel spinner;
 
   // ── Layout ────────────────────────────────────────────────────────────────
-  int get _headerH => 2;
-  int get _statusH => 1;
-  int get bodyAreaH => (height - _headerH - _statusH).clamp(6, 9999);
-  int get listWidth => (width * 0.42).round().clamp(36, 60);
-  int get rightWidth => (width - listWidth).clamp(30, 9999);
+  Layout get _screen => Layout.column([
+        Layout(_header, size: const LayoutSize.fixed(2)),
+        Layout.row([
+          Layout(_list,
+              id: FocusPane.list,
+              size: const LayoutSize.percent(42, min: 36, max: 60)),
+          Layout(_message, id: FocusPane.viewport),
+        ]),
+        Layout(_statusBar, size: const LayoutSize.fixed(1)),
+      ]);
 
   // ── Derived data ──────────────────────────────────────────────────────────
   List<MessageSummary> get currentPage {
@@ -225,14 +232,8 @@ final class AppModel extends Model {
 
   AppModel _resize(int w, int h) {
     final next = copyWith(width: w, height: h);
-    final newVp = ViewportModel(
-      content: viewport.content,
-      width: (next.rightWidth - 4).clamp(10, 9999),
-      height: (next.bodyAreaH - 10).clamp(3, 9999),
-      yOffset: viewport.yOffset,
-      softWrap: true,
-    );
-    return next.copyWith(viewport: newVp);
+    return next.copyWith(
+        viewport: next._makeViewport(viewport.content, viewport.yOffset));
   }
 
   // ── Input routing ─────────────────────────────────────────────────────────
@@ -376,9 +377,12 @@ final class AppModel extends Model {
 
   (Model, Cmd?) _handleMouse(MouseMsg msg) {
     final m = msg.mouse;
+    final rects = _screen.rects(width, height);
+    final list = rects[FocusPane.list]!;
+    final inMessage = rects[FocusPane.viewport]!.contains(m.x, m.y);
     // Wheel scroll: forward to whichever pane the cursor is over.
     if (msg is MouseWheelMsg) {
-      if (_pointInRightPane(m.x, m.y)) {
+      if (inMessage) {
         final (v, _) = viewport.update(
           KeyPressMsg(TeaKey(
             code: KeyCode.rune,
@@ -415,8 +419,8 @@ final class AppModel extends Model {
         return (this, null);
       }
       // List pane rows.
-      if (m.x < listWidth && _pointInBody(m.y)) {
-        final localY = m.y - _headerH - 1; // minus frame top
+      if (list.contains(m.x, m.y)) {
+        final localY = m.y - list.y - 1; // minus frame top
         final page = currentPage;
         if (localY >= 0 && localY < page.length) {
           if (localY == cursor) {
@@ -427,16 +431,13 @@ final class AppModel extends Model {
           return (next, next._maybeLoadBodyCmd());
         }
       }
-      if (m.x >= listWidth && _pointInBody(m.y)) {
+      if (inMessage) {
         return (copyWith(focus: FocusPane.viewport), null);
       }
     }
 
     return (this, null);
   }
-
-  bool _pointInBody(int y) => y >= _headerH && y < _headerH + bodyAreaH;
-  bool _pointInRightPane(int x, int y) => _pointInBody(y) && x >= listWidth;
 
   // ── Tab + pagination helpers ──────────────────────────────────────────────
   (Model, Cmd?) _switchTab(int idx) {
@@ -511,105 +512,96 @@ final class AppModel extends Model {
     };
   }
 
-  ViewportModel _makeViewport(String body) => ViewportModel(
-        content: _stripNoise(body),
-        width: (rightWidth - 4).clamp(10, 9999),
-        height: (bodyAreaH - 10).clamp(3, 9999),
-        softWrap: true,
-      );
+  ViewportModel _makeViewport(String body, [int yOffset = 0]) {
+    final pane = _screen.rects(width, height)[FocusPane.viewport]!;
+    return ViewportModel(
+      content: _stripNoise(body),
+      width: (pane.width - 4).clamp(10, 9999),
+      height: (pane.height - 10).clamp(3, 9999),
+      yOffset: yOffset,
+      softWrap: true,
+    );
+  }
 
   static String _stripNoise(String s) =>
       s.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
 
   // ── View ──────────────────────────────────────────────────────────────────
   @override
-  View view() {
-    final bounds = <(int, int, int)>[];
-    final header = renderHeader(
-      width: width,
-      activeTab: activeTabIndex,
-      customQuery: query,
-      outBounds: bounds,
-    );
+  View view() => View(
+        content: _screen.render(width, height),
+        mouseMode: MouseMode.cellMotion,
+        altScreen: true,
+      );
 
-    final frameH = bodyAreaH;
-    final leftRowBounds = <RowBound>[];
-    final spinnerFrames = spinner.frames;
-    final spinnerFrame = spinnerFrames[spinner.index % spinnerFrames.length];
+  String get _spinnerFrame =>
+      spinner.frames[spinner.index % spinner.frames.length];
 
-    final listBody = renderMessageList(
-      items: currentPage,
-      cursor: cursor.clamp(0, currentPage.isEmpty ? 0 : currentPage.length - 1),
-      width: listWidth - 2,
-      height: frameH - 2,
-      outBounds: leftRowBounds,
-      loading: loadingList,
-      loadingFrame: spinnerFrame,
-    );
-    final leftBadge = loadingList
-        ? '$spinnerFrame loading'
-        : listError != null
-            ? '$iError error'
-            : '${cache.length} · p${pageIndex + 1}';
-    final leftFrame = frame(
-      body: listBody,
-      width: listWidth,
-      height: frameH,
-      title: _listTitle(),
-      badge: leftBadge,
-      focused: focus == FocusPane.list,
-    );
+  String _header(int width, int height) => renderHeader(
+        width: width,
+        activeTab: activeTabIndex,
+        customQuery: query,
+        outBounds: [],
+      );
 
-    final rightBody = renderMessageView(
-      width: rightWidth - 2,
-      height: frameH - 2,
-      loading: loadingBody,
-      error: bodyError,
-      message: openMessage,
-      viewport: _liveViewport(),
-      loadingFrame: spinnerFrame,
-    );
-    final rightBadge = openMessage != null ? _scrollBadge() : null;
-    final rightFrame = frame(
-      body: rightBody,
-      width: rightWidth,
-      height: frameH,
-      title: openMessage?.subject ?? 'Message',
-      badge: rightBadge,
-      focused: focus == FocusPane.viewport,
-    );
+  String _list(int width, int height) => frame(
+        body: renderMessageList(
+          items: currentPage,
+          cursor:
+              cursor.clamp(0, currentPage.isEmpty ? 0 : currentPage.length - 1),
+          width: width - 2,
+          height: max(0, height - 2),
+          outBounds: [],
+          loading: loadingList,
+          loadingFrame: _spinnerFrame,
+        ),
+        width: width,
+        height: height,
+        title: _listTitle(),
+        badge: loadingList
+            ? '$_spinnerFrame loading'
+            : listError != null
+                ? '$iError error'
+                : '${cache.length} · p${pageIndex + 1}',
+        focused: focus == FocusPane.list,
+      );
 
-    final body = _joinHorizontal(leftFrame, rightFrame);
+  String _message(int width, int height) => frame(
+        body: renderMessageView(
+          width: width - 2,
+          height: max(0, height - 2),
+          loading: loadingBody,
+          error: bodyError,
+          message: openMessage,
+          viewport: viewport,
+          loadingFrame: _spinnerFrame,
+        ),
+        width: width,
+        height: height,
+        title: openMessage?.subject ?? 'Message',
+        badge: openMessage != null ? _scrollBadge() : null,
+        focused: focus == FocusPane.viewport,
+      );
 
-    final hints = <({String keys, String label})>[
-      (keys: 'h/l', label: 'tabs'),
-      (keys: 'j/k', label: 'move'),
-      (keys: '/', label: 'search'),
-      (keys: ']/[', label: 'page'),
-      (keys: 'tab', label: 'focus'),
-      (keys: 'q', label: 'quit'),
-    ];
-
-    final bar = renderStatusBar(
-      width: width,
-      query: query,
-      totalShown: cache.length,
-      pageIndex: pageIndex,
-      loading: loadingList,
-      error: listError,
-      searching: focus == FocusPane.search,
-      searchInputView: search.view().content,
-      spinnerFrame: spinnerFrame,
-      hints: hints,
-    );
-
-    final v = View(
-      content: '$header\n$body\n$bar',
-      mouseMode: MouseMode.cellMotion,
-      altScreen: true,
-    );
-    return v;
-  }
+  String _statusBar(int width, int height) => renderStatusBar(
+        width: width,
+        query: query,
+        totalShown: cache.length,
+        pageIndex: pageIndex,
+        loading: loadingList,
+        error: listError,
+        searching: focus == FocusPane.search,
+        searchInputView: search.view().content,
+        spinnerFrame: _spinnerFrame,
+        hints: const [
+          (keys: 'h/l', label: 'tabs'),
+          (keys: 'j/k', label: 'move'),
+          (keys: '/', label: 'search'),
+          (keys: ']/[', label: 'page'),
+          (keys: 'tab', label: 'focus'),
+          (keys: 'q', label: 'quit'),
+        ],
+      );
 
   String _listTitle() {
     final idx = activeTabIndex;
@@ -622,32 +614,6 @@ final class AppModel extends Model {
     final pct = (viewport.scrollPercent * 100).clamp(0, 100).round();
     return '$pct%';
   }
-
-  ViewportModel _liveViewport() {
-    final w = (rightWidth - 4).clamp(10, 9999);
-    final h = (bodyAreaH - 10).clamp(3, 9999);
-    if (viewport.width == w && viewport.height == h) return viewport;
-    return ViewportModel(
-      content: viewport.content,
-      width: w,
-      height: h,
-      yOffset: viewport.yOffset,
-      softWrap: true,
-    );
-  }
-}
-
-String _joinHorizontal(String left, String right) {
-  final l = left.split('\n');
-  final r = right.split('\n');
-  final h = l.length > r.length ? l.length : r.length;
-  final out = <String>[];
-  for (var i = 0; i < h; i++) {
-    final ll = i < l.length ? l[i] : '';
-    final rr = i < r.length ? r[i] : '';
-    out.add('$ll$rr');
-  }
-  return out.join('\n');
 }
 
 class _SearchTrigger extends Msg {
