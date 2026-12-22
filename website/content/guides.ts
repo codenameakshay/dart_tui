@@ -1833,7 +1833,7 @@ Iterable<String> completeValue(String option, String partial) => [
         type: "table",
         headers: ["Package", "Prompts", "Synchronous"],
         rows: [
-          ["dart_tui", "[Text, yes/no, pick one, pick many](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/prompts.dart#L50), [forms](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/forms/form.dart#L19) and a [mason_logger-shaped `Logger`](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/cli.dart#L114)", "[Yes](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/prompts.dart#L209) ([same for `Logger`](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/cli.dart#L457)), and async"],
+          ["dart_tui", "[Text, yes/no, pick one, pick many](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/prompts.dart#L50), [forms](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/forms/form.dart#L19) and a [mason_logger-shaped `Logger`](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/cli.dart#L114)", "[Yes](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/prompts.dart#L209) ([same for `Logger`](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/cli.dart#L474)), and async"],
           ["nocterm", "One-shot prompts: not found. You build the screen from parts such as [`TextField`](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/text_field.dart#L109)", "Not found"],
           ["mason_logger", "[Text, hidden text, list of texts, yes/no, pick one, pick many](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/mason_logger.dart#L185)", "[Yes](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/mason_logger.dart#L185)"],
           ["interact", "[Text, password, yes/no, pick one, pick many, sort](https://github.com/frencojobs/interact/blob/v2.2.0/README.md#components)", "[Yes](https://github.com/frencojobs/interact/blob/v2.2.0/lib/src/framework/component.dart#L39)"],
@@ -1847,7 +1847,7 @@ Iterable<String> completeValue(String option, String partial) => [
         type: "table",
         headers: ["Package", "Spinners and progress", "Several tasks at once"],
         rows: [
-          ["dart_tui", "[One-line progress](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/cli.dart#L308), [spinner](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/gum.dart#L55), [bar](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/bubbles/progress.dart#L46)", "[Task list](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/cli.dart#L328) with nested steps and output"],
+          ["dart_tui", "[One-line progress](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/cli.dart#L325), [spinner](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/gum.dart#L55), [bar](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/bubbles/progress.dart#L46)", "[Task list](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/cli.dart#L345) with nested steps and output"],
           ["nocterm", "[Progress bar](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/progress_bar.dart#L15) for full-screen apps", "Not found"],
           ["mason_logger", "[One-line progress](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/progress.dart#L59) with elapsed time", "Not found"],
           ["interact", "[Spinner](https://github.com/frencojobs/interact/blob/v2.2.0/lib/src/spinner.dart#L11) and [bar](https://github.com/frencojobs/interact/blob/v2.2.0/lib/src/progress.dart#L12)", "[Several spinners](https://github.com/frencojobs/interact/blob/v2.2.0/lib/src/multi_spinner.dart#L5) or [bars](https://github.com/frencojobs/interact/blob/v2.2.0/lib/src/multi_progress.dart#L5)"],
@@ -1873,7 +1873,7 @@ Iterable<String> completeValue(String option, String partial) => [
         type: "table",
         headers: ["Package", "Full screen", "Layout"],
         rows: [
-          ["dart_tui", "[Yes](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/program.dart#L448)", "[Flexible rows and columns](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/layout.dart#L264), and [joined blocks of text](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/bubbles/style.dart#L1424)"],
+          ["dart_tui", "[Yes](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/program.dart#L490)", "[Flexible rows and columns](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/layout.dart#L264), and [joined blocks of text](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/bubbles/style.dart#L1424)"],
           ["nocterm", "[Yes](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/binding/terminal_binding.dart#L153)", "[`Row`, `Column`, `Expanded`](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/basic.dart#L183), [`Stack`](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/render_stack.dart#L319), as in Flutter"],
           ["dart_console", "[The parts](https://github.com/onepub-dev/dart_console/blob/5.1.2/lib/src/console.dart#L113), and you write the loop ([example editor](https://github.com/onepub-dev/dart_console/blob/5.1.2/example/kilo.dart))", "[Tables](https://github.com/onepub-dev/dart_console/blob/5.1.2/lib/src/table.dart#L56) and [aligned text](https://github.com/onepub-dev/dart_console/blob/5.1.2/lib/src/console.dart#L343)"],
           ["The other four", "Not found", "Not found"],
@@ -1892,7 +1892,7 @@ Iterable<String> completeValue(String option, String partial) => [
         type: "table",
         headers: ["Package", "Mouse", "Inline mode"],
         rows: [
-          ["dart_tui", "[Off until you turn it on](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/program.dart#L462). Your app gets mouse messages, and [lists](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/bubbles/list.dart#L237), tables and trees handle clicks and the wheel", "[Yes](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/program.dart#L441)"],
+          ["dart_tui", "[Off until you turn it on](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/program.dart#L504). Your app gets mouse messages, and [lists](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/bubbles/list.dart#L237), tables and trees handle clicks and the wheel", "[Yes](https://github.com/codenameakshay/dart_tui/blob/v3.4.0/lib/src/program.dart#L483)"],
           ["nocterm", "[On by default](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/binding/terminal_binding.dart#L164), with [tap, double tap, long press](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/gesture_detector.dart#L33) and [hover](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/mouse_region.dart#L26)", "Not found. [It starts on the alternate screen](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/binding/terminal_binding.dart#L153)"],
           ["dart_console", "Not found", "You control what is drawn"],
         ],
@@ -1941,7 +1941,7 @@ Iterable<String> completeValue(String option, String partial) => [
       { type: "heading", text: "Where dart_tui is weaker" },
       { type: "prose", md: "**It is young.** The first release was in March 2026. It has had two major versions with breaking changes since then." },
       { type: "prose", md: "**It has few users.** It has the fewest downloads and likes on this page." },
-      { type: "prose", md: "**One person maintains it.** On 22 December 2026, GitHub credited one account with 407 of the 411 commits it linked to an account." },
+      { type: "prose", md: "**One person maintains it.** On 22 December 2026, GitHub credited one account with 439 of the 443 commits it linked to an account." },
       { type: "prose", md: "**Layout is newer.** Flexible rows and columns arrived in 3.4.0. nocterm has had them for longer and has more layout components." },
       { type: "prose", md: "**Windows is proven only in part.** Windows 10, a real keyboard and mouse, and the terminal in VS Code were not tested." },
       { type: "prose", md: "**Markdown, images and browser support were not found.** nocterm has all three." },
