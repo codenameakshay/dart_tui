@@ -219,9 +219,10 @@ final class MarkdownStyles {
 /// matter, and link definitions that span lines are shown as plain text. Known
 /// HTML tags are dropped and their content is kept, so `<br>` starts a new
 /// line but `<b>` has no effect; HTML comments are dropped; anything else in
-/// angle brackets stays, so `List<int>` is readable. Quotes and lists nest up
-/// to 16 levels; deeper markers are shown as text. It follows CommonMark for
-/// everyday documents, not in every edge case.
+/// angle brackets stays, so `List<int>` and `Box<A>` are readable. Images
+/// without alt text and links without text are not shown. Quotes and lists
+/// nest up to 16 levels; deeper markers are shown as text. It follows
+/// CommonMark for everyday documents, not in every edge case.
 ///
 /// **Links.** With [hyperlinks] on, the text of an `http`, `https` or `mailto`
 /// link is clickable (OSC 8), and its URL is only shown when the text looks

@@ -464,6 +464,21 @@ final class _ContainerTail {
     }
   }
 
+  int _read = 0;
+
+  /// Whether [next], which lacks the prefix of the container, still belongs to
+  /// the paragraph at the end of [inner], the lines of the container so far.
+  ///
+  /// Reads [inner] only now: most containers never have such a line, and
+  /// reading every line at every level would be slow in deep nesting.
+  bool continues(List<String> inner, String next) {
+    if (_blank.hasMatch(next)) return false;
+    while (_read < inner.length) {
+      add(inner[_read++]);
+    }
+    return canContinue(next);
+  }
+
   bool canContinue(String next) {
     if (_blank.hasMatch(next) ||
         _setext.hasMatch(next) ||
@@ -556,10 +571,8 @@ final class _BlockParser {
           if (_quote.firstMatch(next) case final match?) {
             final stripped = _stripQuote(next, match);
             inner.add(stripped);
-            tail.add(stripped);
-          } else if (!_isTable(lines, i) && tail.canContinue(next)) {
+          } else if (!_isTable(lines, i) && tail.continues(inner, next)) {
             inner.add(next);
-            tail.add(next);
           } else {
             break;
           }
@@ -670,7 +683,7 @@ final class _BlockParser {
         firstInner = firstInner.substring(task.end);
       }
       final inner = <String>[firstInner];
-      final tail = _ContainerTail(depth + 1)..add(firstInner);
+      final tail = _ContainerTail(depth + 1);
       blanks = 0;
       for (i++; i < lines.length; i++) {
         final next = lines[i] = _expandIndent(lines[i]);
@@ -679,17 +692,14 @@ final class _BlockParser {
           if (empty && inner.length == 1) break;
           blanks++;
           inner.add('');
-          tail.add('');
         } else if (_indentOf(next) >= indent) {
           blanks = 0;
           final stripped = next.substring(indent);
           inner.add(stripped);
-          tail.add(stripped);
         } else if (blanks == 0 &&
             !_isTable(lines, i) &&
-            tail.canContinue(next)) {
+            tail.continues(inner, next)) {
           inner.add(next);
-          tail.add(next);
         } else {
           break;
         }
@@ -830,8 +840,9 @@ final _bareUrl = RegExp(r'https?://[^\s<>\]`"|]+', caseSensitive: false);
 final _autolink = RegExp(r'<([a-zA-Z][a-zA-Z0-9+.\-]{1,31}:[^\s<>]{0,2000})>');
 final _autoEmail =
     RegExp(r'<([\w.!#$%&*+/=?^`{|}~\-]{1,64}@[a-zA-Z0-9.\-]{1,255})>');
+// One capital letter is a Dart type parameter, as in `Box<A extends num>`.
 final _tag = RegExp(
-  r'<(/?)([a-zA-Z][a-zA-Z0-9]{0,15})(?:\s[^<>]{0,2000})?/?>',
+  r'<(/?)(?![A-Z][\s>])([a-zA-Z][a-zA-Z0-9]{0,15})(?:\s[^<>]{0,2000})?/?>',
 );
 final _entity = RegExp(
     r'&(?:#([0-9]{1,7})|#[xX]([0-9a-fA-F]{1,6})|([a-zA-Z][a-zA-Z0-9]{1,31}));');

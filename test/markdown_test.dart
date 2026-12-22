@@ -158,6 +158,12 @@ void main() {
           source.replaceAll('\n', '⏎'), () => expect(marked(source), expected));
     });
 
+    test('type parameters are not HTML tags', () {
+      const code = 'Box<A> Map<B extends num, C> F<P>(P p) List<List<S>>';
+      expect(plain(code), code);
+      expect(plain('<b>x</b> <BR>y'), 'x\ny');
+    });
+
     test('an entity cannot start markup', () {
       expect(
           marked('&#42;a&#42; &#91;x](https://x.y)'), startsWith('*a* [x](<a'));
