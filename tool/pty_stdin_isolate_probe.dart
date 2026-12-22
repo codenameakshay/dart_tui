@@ -50,7 +50,7 @@ Future<void> _runInheritedPipe({String? interruption}) async {
   void startExec() {
     executor.send(ExecMsg(
       cmd: Platform.resolvedExecutable,
-      args: ['run', Platform.script.toFilePath(), 'inherited-pipe-child'],
+      args: [Platform.script.toFilePath(), 'inherited-pipe-child'],
       onExit: (code) {
         stdout.writeln('PIPE_EXEC_DONE:$code');
         return QuitMsg();
@@ -93,7 +93,7 @@ final class _WaitChild extends Model {
   @override
   Cmd? init() => execProcess(
         Platform.resolvedExecutable,
-        ['run', Platform.script.toFilePath(), 'inherited-wait-child'],
+        [Platform.script.toFilePath(), 'inherited-wait-child'],
         onExit: (_) => QuitMsg(),
       );
 

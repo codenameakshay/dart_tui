@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show stdin, stdout;
 
 import 'package:dart_tui/cli.dart';
 import 'package:dart_tui/dart_tui.dart';
@@ -9,6 +10,23 @@ import 'package:test/test.dart';
 final class _Exit implements Exception {
   _Exit(this.code);
   final int code;
+}
+
+final class _ReadsIsPlain extends CliCommand<int> {
+  _ReadsIsPlain(this.seen);
+  final List<bool> seen;
+
+  @override
+  String get name => 'look';
+
+  @override
+  String get description => 'Reads Logger.isPlain.';
+
+  @override
+  int run() {
+    seen.add(logger.isPlain);
+    return 0;
+  }
 }
 
 Never _throwExit(int code) => throw _Exit(code);
@@ -543,6 +561,41 @@ void main() {
             t.done(), throwsA(isA<_Exit>().having((e) => e.code, 'code', 130)));
       });
     }
+  });
+
+  group('Logger.isPlain', () {
+    test('follows the environment', () {
+      bool plain(Map<String, String> env) =>
+          _logger(CaptureSink(), CaptureSink(), env: env).isPlain;
+
+      expect(plain({}), isFalse);
+      expect(plain({'ACCESSIBLE': '1'}), isTrue);
+      expect(plain({'DART_TUI_ACCESSIBLE': 'yes'}), isTrue);
+      for (final off in ['', '0', 'false', 'FALSE']) {
+        expect(plain({'ACCESSIBLE': off}), isFalse, reason: '"$off"');
+      }
+      expect(plain({'NO_COLOR': '1', 'CI': 'true'}), isFalse);
+    });
+
+    test('is true without a terminal, and false with a sink of its own', () {
+      // `dart test` gives this process no terminal on stdin or stdout, but a
+      // developer's shell may.
+      if (!stdin.hasTerminal || !stdout.hasTerminal) {
+        expect(Logger(environment: const {}).isPlain, isTrue);
+      }
+      expect(Logger(environment: const {}, stdout: CaptureSink()).isPlain,
+          isFalse);
+    });
+
+    test('follows --plain while a command runs', () async {
+      final logger = _logger(CaptureSink(), CaptureSink());
+      final seen = <bool>[];
+      final runner = CliRunner<int>('app', 'An app.', logger: logger)
+        ..addCommand(_ReadsIsPlain(seen));
+      await runner.run(['look', '--plain']);
+      await runner.run(['look']);
+      expect(seen, [true, false]);
+    });
   });
 
   group('Logger prompts in plain mode', () {

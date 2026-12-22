@@ -1,10 +1,34 @@
+@Timeout(Duration(minutes: 2)) // For the one compile in setUpAll.
+library;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:test/test.dart';
 
+/// The probe, compiled once. Each process used to compile the package again,
+/// up to three per test and one inside the other, so a busy machine ran out of
+/// time before the probe had printed anything.
+late final String _probe;
+
 void main() {
+  setUpAll(() async {
+    final dir = Directory.systemTemp.createTempSync('dart_tui_stdin_probe');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    _probe = '${dir.path}/probe.dill';
+    final compiled = await Process.run(Platform.resolvedExecutable, [
+      'compile',
+      'kernel',
+      'tool/pty_stdin_isolate_probe.dart',
+      '-o',
+      _probe,
+    ]);
+    if (compiled.exitCode != 0) {
+      fail('could not compile the probe: ${compiled.stderr}');
+    }
+  });
+
   test('only the main isolate reads default stdin', () async {
     final probe = await _ProbeProcess.start();
     addTearDown(probe.killIfRunning);
@@ -65,7 +89,8 @@ void main() {
       addTearDown(probe.killIfRunning);
       await probe.readUntil('PIPE_READY');
       final child = await probe.readUntil('PIPE_WAIT_CHILD:');
-      final childPid = int.parse(child.split('PIPE_WAIT_CHILD:').last);
+      final childPid =
+          int.parse(RegExp(r'PIPE_WAIT_CHILD:(\d+)').firstMatch(child)![1]!);
       addTearDown(() => Process.killPid(childPid, ProcessSignal.sigkill));
       probe.process.kill(ProcessSignal.sigusr1);
       await probe.readUntil('PIPE_CHILD_READY');
@@ -132,29 +157,30 @@ final class _ProbeProcess {
   final Future<String> errors;
 
   static Future<_ProbeProcess> start([String? scenario]) async {
-    final root = Directory.current.path;
     final process = await Process.start(
       Platform.resolvedExecutable,
-      [
-        'run',
-        '$root/tool/pty_stdin_isolate_probe.dart',
-        if (scenario != null) scenario,
-      ],
-      workingDirectory: root,
+      [_probe, if (scenario != null) scenario],
     );
     return _ProbeProcess(process);
   }
 
+  /// Lines read while waiting for another marker: two processes write here,
+  /// so their lines come in any order.
+  final List<String> _skipped = [];
+
   Future<String> readUntil(String marker) async {
+    final earlier = _skipped.indexWhere((line) => line.contains(marker));
+    if (earlier >= 0) return _skipped.removeAt(earlier);
     try {
       while (await lines.moveNext().timeout(const Duration(seconds: 12))) {
         if (lines.current.contains(marker)) return lines.current;
+        _skipped.add(lines.current);
       }
     } on TimeoutException {
       process.kill(ProcessSignal.sigkill);
       final code = await process.exitCode.timeout(const Duration(seconds: 2));
-      fail(
-          'timed out waiting for $marker; exitCode=$code; stderr=${await errors}');
+      fail('timed out waiting for $marker; exitCode=$code; skipped=$_skipped; '
+          'stderr=${await errors}');
     }
     final code = await process.exitCode.timeout(
       const Duration(seconds: 2),

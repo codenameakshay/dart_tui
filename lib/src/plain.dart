@@ -64,9 +64,10 @@ final class PlainSession {
     final sub = _sub;
     _sub = null;
     if (sub == null) return;
+    final cancelled = sub.cancel();
     if (_shared) _sharedStdin.unread(_bytes);
     _bytes.clear();
-    await sub.cancel();
+    await cancelled;
     // A line read before the reader stopped may still be on its way.
     if (_shared) await _sharedStdin.settle();
   }
@@ -74,14 +75,31 @@ final class PlainSession {
   /// Reads one answer, or null at the end of input. Escape sequences and
   /// control characters are dropped. Input that is not echoed by a terminal
   /// is echoed here, so the output reads like a transcript.
-  Future<String?> readLine({bool secret = false}) async {
+  ///
+  /// [prompt] is written first, and again after Ctrl+Z and `fg` in a [secret]
+  /// answer, which starts over then.
+  Future<String?> readLine({bool secret = false, String prompt = ''}) async {
     final echoedByTerminal = _echoedByTerminal;
     final hideEcho = secret && echoedByTerminal;
-    final previousEcho = hideEcho ? stdin.echoMode : null;
-    if (hideEcho) _setEcho(false);
+    var hidden = hideEcho ? _HiddenInput() : null;
+    write(prompt);
     try {
       while (true) {
-        final newline = _bytes.indexOf(0x0a);
+        final newline = _bytes.indexWhere(
+            (byte) => byte == 0x0a || hidden?.signalFor(byte) != null);
+        if (newline >= 0) {
+          if (hidden?.signalFor(_bytes[newline]) case final signal?) {
+            _bytes.removeRange(0, newline + 1);
+            hidden!.restore();
+            hidden = null;
+            do {
+              await Future<void>.delayed(HiddenPosixInput.raise(signal));
+            } while (HiddenPosixInput.inBackground);
+            hidden = _HiddenInput();
+            write('\n$prompt');
+            continue;
+          }
+        }
         if (newline >= 0 || _ended) {
           if (newline < 0 && _bytes.isEmpty) {
             _out.writeln();
@@ -104,7 +122,7 @@ final class PlainSession {
         await (_wake = Completer<void>()).future;
       }
     } finally {
-      if (previousEcho != null) _setEcho(previousEcho);
+      hidden?.restore();
     }
   }
 
@@ -139,14 +157,6 @@ final class PlainSession {
     final wake = _wake;
     _wake = null;
     if (wake != null && !wake.isCompleted) wake.complete();
-  }
-
-  static void _setEcho(bool on) {
-    try {
-      stdin.echoMode = on;
-    } on StdinException {
-      // Not a terminal.
-    }
   }
 
   /// Writes [heading] and the numbered [labels], then asks for a number.
@@ -195,8 +205,8 @@ final class PlainSession {
   Future<T?> _ask<T extends Object>(_Question<T> question) async {
     question.intro.forEach(writeln);
     while (true) {
-      write(question.prompt);
-      final line = await readLine(secret: question.secret);
+      final line =
+          await readLine(secret: question.secret, prompt: question.prompt);
       if (line == null) return null;
       switch (question.parse(line)) {
         case _Retry(:final message):
@@ -204,6 +214,40 @@ final class PlainSession {
         case final T answer:
           return answer;
       }
+    }
+  }
+}
+
+/// Turns the terminal's echo off for one hidden answer in plain mode, until
+/// [restore]. Every platform's part is behind this class.
+///
+/// ponytail: on Windows only the echo flag is set, so a Ctrl+C there still
+/// leaves it off. Give it a console part like [HiddenPosixInput].
+final class _HiddenInput {
+  _HiddenInput() {
+    if (_posix == null) {
+      _previousEcho = stdin.echoMode;
+      _setEcho(false);
+    }
+  }
+
+  final HiddenPosixInput? _posix = HiddenPosixInput.start();
+  bool? _previousEcho;
+
+  /// The signal to raise after [restore] when the user typed [byte], or null
+  /// when it is part of the answer.
+  ProcessSignal? signalFor(int byte) => _posix?.signalFor(byte);
+
+  void restore() {
+    _posix?.stop();
+    if (_previousEcho case final echo?) _setEcho(echo);
+  }
+
+  static void _setEcho(bool on) {
+    try {
+      stdin.echoMode = on;
+    } on StdinException {
+      // Not a terminal.
     }
   }
 }
