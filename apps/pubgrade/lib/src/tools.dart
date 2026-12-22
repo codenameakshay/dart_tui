@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:io' as io show pid;
 
@@ -58,6 +59,34 @@ bool needsWindowsShell(String executable, {bool? isWindows}) {
           .contains(context.extension(executable).toLowerCase());
 }
 
+/// The path to pass to `cmd.exe` for [executable] from [workingDirectory].
+/// `cmd.exe` cuts a path at `&`, `=`, `;` and more, also inside quotes, so a
+/// relative path keeps the project's folder names out of it.
+String windowsShellCommand(String executable, String workingDirectory,
+    {p.Context? context}) {
+  final ctx = context ?? p.context;
+  if (workingDirectory.isEmpty ||
+      !ctx.isAbsolute(executable) ||
+      !needsWindowsShell(executable, isWindows: true)) {
+    return executable;
+  }
+  bool isUnc(String path) => path.startsWith(r'\\') || path.startsWith('//');
+  // cmd.exe rejects UNC cwds (defaulting to Windows\), and package:path
+  // treats drive-relative paths like `D:dir` as on cwd's drive.
+  final driveRelative = workingDirectory.length >= 2 &&
+      workingDirectory[1] == ':' &&
+      !ctx.isAbsolute(workingDirectory);
+  if (driveRelative ||
+      isUnc(workingDirectory) ||
+      isUnc(ctx.absolute(workingDirectory))) {
+    return executable;
+  }
+  final relative = ctx.relative(executable, from: workingDirectory);
+  return !ctx.isAbsolute(relative) && ctx.dirname(relative) == '.'
+      ? ctx.join('.', relative)
+      : relative;
+}
+
 /// The real [RunTool]. When [cancel] is requested it stops the program and
 /// everything the program started, and returns only when they are all gone, so
 /// nothing can write to the project afterwards.
@@ -74,10 +103,13 @@ Future<ToolResult> runTool(
   if (cancel?.requested ?? false) {
     return ToolResult(ExitCode.cancelled, '', const []);
   }
+  final command = Platform.isWindows
+      ? windowsShellCommand(executable, workingDirectory)
+      : executable;
   final Process process;
   try {
     process = await Process.start(
-      executable,
+      command,
       arguments,
       workingDirectory: workingDirectory,
       environment: environment,
@@ -89,16 +121,24 @@ Future<ToolResult> runTool(
         'Cannot run "$executable". '
         'Check that it is installed and in your PATH.');
   }
-  if (cancel?.requested ?? false) {
+  final job = _WindowsJob.of(process.pid);
+  Future<void> stop() async {
     await killTree(process.pid);
+    job?.kill();
+  }
+
+  if (cancel?.requested ?? false) {
+    await stop();
     await process.exitCode;
+    job?.close();
     return ToolResult(ExitCode.cancelled, '', const []);
   }
   try {
     cancel?.onStart?.call(process.pid);
   } catch (_) {
-    await killTree(process.pid);
+    await stop();
     await process.exitCode;
+    job?.close();
     rethrow;
   }
   // The child never reads the terminal.
@@ -140,16 +180,17 @@ Future<ToolResult> runTool(
   var exited = false;
   Future<void>? killed;
   unawaited(cancel?.future.then((_) {
-    if (!exited) killed ??= killTree(process.pid);
+    if (!exited) killed ??= stop();
   }));
   var code = await process.exitCode;
   if (cancel?.requested ?? false) {
-    killed ??= killTree(process.pid);
+    killed ??= stop();
     await killed;
     code = ExitCode.cancelled;
   } else {
     exited = true;
   }
+  job?.close();
   // A background process the tool left behind can keep its pipes open.
   await output.timeout(const Duration(seconds: 2), onTimeout: () => []);
   closed = true;
@@ -157,6 +198,52 @@ Future<ToolResult> runTool(
     unawaited(sub.cancel());
   }
   return ToolResult(code, '$stdout', lines);
+}
+
+/// Everything a program starts on Windows, in a job object. `taskkill /T` lists
+/// the processes once, and misses a child that starts while it stops them:
+/// `flutter.bat` starts Dart, which starts pub.
+final class _WindowsJob {
+  _WindowsJob._(this._handle);
+  final int _handle;
+
+  static final _k32 = DynamicLibrary.open('kernel32.dll');
+  static final _close = _k32
+      .lookupFunction<Int32 Function(IntPtr), int Function(int)>('CloseHandle');
+
+  /// Puts process [pid] and what it starts from now on in a job. Null when
+  /// that fails, and off Windows.
+  static _WindowsJob? of(int pid) {
+    if (!Platform.isWindows) return null;
+    // PROCESS_TERMINATE | PROCESS_SET_QUOTA
+    final process = _k32.lookupFunction<IntPtr Function(Uint32, Int32, Uint32),
+        int Function(int, int, int)>('OpenProcess')(0x0101, 0, pid);
+    if (process == 0) return null;
+    final job = _k32.lookupFunction<
+        IntPtr Function(Pointer<Void>, Pointer<Void>),
+        int Function(Pointer<Void>, Pointer<Void>)>('CreateJobObjectW')(
+      nullptr,
+      nullptr,
+    );
+    final assigned = job != 0 &&
+        _k32.lookupFunction<Int32 Function(IntPtr, IntPtr),
+                int Function(int, int)>('AssignProcessToJobObject')(
+              job,
+              process,
+            ) !=
+            0;
+    _close(process);
+    if (assigned) return _WindowsJob._(job);
+    if (job != 0) _close(job);
+    return null;
+  }
+
+  /// Ends every process in the job.
+  void kill() => _k32.lookupFunction<Int32 Function(IntPtr, Uint32),
+      int Function(int, int)>('TerminateJobObject')(_handle, 1);
+
+  /// Lets go of the job. What still runs in it goes on.
+  void close() => _close(_handle);
 }
 
 /// Whether [commandLine] matches a tool run with [arguments] (and optional
