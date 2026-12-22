@@ -156,7 +156,7 @@ export const guides: DocEntry[] = [
       },
       {
         type: "prose",
-        md: "It finds the app by itself and follows it through reloads and restarts. The app needs dart_tui 3.4.0 or later. To watch an app that runs with `--enable-vm-service`, give its address: `dart_tui devtools <uri>`.",
+        md: "It finds the app by itself and follows it through reloads and restarts. The app needs dart_tui 3.6.0 or later. To watch an app that runs with `--enable-vm-service`, give its address: `dart_tui devtools <uri>`.",
       },
       {
         type: "table",
@@ -1860,7 +1860,7 @@ Iterable<String> completeValue(String option, String partial) => [
         type: "table",
         headers: ["Package", "Latest version", "First release", "Releases in the last 12 months"],
         rows: [
-          ["[dart_tui](https://pub.dev/packages/dart_tui/versions)", "3.6.0, 23 Dec 2026", "Mar 2026", "15"],
+          ["[dart_tui](https://pub.dev/packages/dart_tui/versions)", "3.6.0, 23 Dec 2026", "Mar 2026", "13"],
           ["[nocterm](https://pub.dev/packages/nocterm/versions)", "0.9.0, 10 Aug 2026", "Sep 2025", "18"],
           ["[mason_logger](https://pub.dev/packages/mason_logger/versions)", "0.3.6, 15 Sep 2026", "Nov 2021 (0.1.0 in Jul 2022)", "3"],
           ["[interact](https://pub.dev/packages/interact/versions)", "2.2.0, 5 Feb 2023", "Dec 2020", "0"],
@@ -1998,7 +1998,7 @@ Iterable<String> completeValue(String option, String partial) => [
       { type: "prose", md: "**It is young.** The first release was in March 2026. It has had two major versions with breaking changes since then." },
       { type: "prose", md: "**It has few users.** It has the fewest downloads and likes on this page." },
       { type: "prose", md: "**One person maintains it.** On 22 December 2026, GitHub credited one account with all but 4 of the commits it linked to an account." },
-      { type: "prose", md: "**Layout is newer.** Flexible rows and columns arrived in 3.4.0. nocterm has had them for longer and has more layout components." },
+      { type: "prose", md: "**Layout is newer.** Flexible rows and columns are new in 3.6.0. nocterm has had them for longer and has more layout components." },
       { type: "prose", md: "**Windows is proven only in part.** Windows 10, a real keyboard and mouse, and the terminal in VS Code were not tested." },
       { type: "prose", md: "**Browser support was not found.** nocterm has it." },
       { type: "prose", md: "**Markdown and images are new,** since 3.6.0. Real pictures were tested in Ghostty only." },
@@ -2089,7 +2089,7 @@ truncateLeft('hello world', 5)  // → 'world'   (drop left)`,
       },
       {
         type: "prose",
-        md: "Widths follow Unicode 16. In scripts such as Hindi or Thai, spacing marks and joined consonants take a cell of their own where most terminals give them one. Symbols that terminals draw as text, such as ✓ ✗ ★ ⚠, are one cell. With U+FE0F after them they are two. Before 3.4.0 they counted as two: if you added spaces to make up for that, remove them.",
+        md: "Widths follow Unicode 16. In scripts such as Hindi or Thai, spacing marks and joined consonants take a cell of their own where most terminals give them one. Symbols that terminals draw as text, such as ✓ ✗ ★ ⚠, are one cell. With U+FE0F after them they are two. Before 3.6.0 they counted as two: if you added spaces to make up for that, remove them.",
       },
       { type: "heading", text: "Tab width & margin background" },
       {
