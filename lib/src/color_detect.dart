@@ -42,6 +42,17 @@ import 'msg.dart';
 ColorProfile detectColorProfile({
   Map<String, String>? environment,
   bool? isTerminal,
+}) =>
+    detectColorProfileLazy(
+      environment: environment,
+      isTerminal: isTerminal == null ? stdoutIsTerminal : () => isTerminal,
+    );
+
+/// Internal: [detectColorProfile] asking [isTerminal] only when the
+/// environment does not already decide.
+ColorProfile detectColorProfileLazy({
+  Map<String, String>? environment,
+  required bool Function() isTerminal,
 }) {
   final (system, version) = switch (Zone.current[colorSystemKey]) {
     final (String, String) system => system,
@@ -51,7 +62,7 @@ ColorProfile detectColorProfile({
     system,
     version,
     environment ?? Platform.environment,
-    isTerminal == null ? stdoutIsTerminal : () => isTerminal,
+    isTerminal,
   );
 }
 

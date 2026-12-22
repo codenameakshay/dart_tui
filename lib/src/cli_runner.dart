@@ -299,11 +299,16 @@ class CliRunner<T> extends CommandRunner<T> {
       if (_globals.contains('color') && results.wasParsed('color')) {
         // --color is FORCE_COLOR=1: at least 16 colours, more when the
         // terminal says so.
+        final out = logger._out;
         final forced = results.flag('color')
-            ? detectColorProfile(
+            ? detectColorProfileLazy(
                 environment: {...logger._env, 'FORCE_COLOR': '1'},
-                isTerminal:
-                    identical(logger._out, io.stdout) && stdoutIsTerminal())
+                isTerminal: () =>
+                    out is io.Stdout &&
+                    (identical(out, io.stdout)
+                        ? stdoutIsTerminal()
+                        : out.hasTerminal),
+              )
             : ColorProfile.noColor;
         logger._profile = forced;
         Style.defaultProfile = forced;
