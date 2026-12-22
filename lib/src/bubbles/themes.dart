@@ -712,7 +712,7 @@ final class Theme {
         selected: _selected,
         disabled: muted.italic(),
         match: _accentBold.underline().unsetReverse(),
-        description: muted,
+        description: _text,
         noResults: muted,
       );
 

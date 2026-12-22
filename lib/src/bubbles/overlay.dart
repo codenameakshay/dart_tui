@@ -394,8 +394,8 @@ final class ModalModel extends Model {
   ///
   /// It keeps the size of the terminal, and an open modal stays open. If the
   /// new box leaves a different size inside, the content gets a
-  /// [WindowSizeMsg] for it. The content keeps its own styles until you open
-  /// it again.
+  /// [WindowSizeMsg] for it; a command that it returns for that is not run.
+  /// The content keeps its own styles until you open it again.
   ModalModel withStyles(ModalStyles styles) {
     final next = ModalModel._(this, _content, _size, _closedBy, styles);
     final (content, size) = (_content, _size);

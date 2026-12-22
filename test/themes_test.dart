@@ -86,6 +86,16 @@ void main() {
     for (final MapEntry(key: theme, value: weak) in known.entries) {
       final colors = {for (final style in weak) style.foregroundRgb};
       final background = theme.base.backgroundRgb!;
+      // The description is information, so it is not in a weak role.
+      final description = _overlays(theme)['palette']!
+          .split('\n')
+          .firstWhere((line) => stripAnsi(line).contains('about'));
+      for (final cell in _cells(description, theme, background, true)) {
+        expect(_contrast(cell.foreground, cell.background),
+            greaterThanOrEqualTo(4.5),
+            reason: theme.name);
+        expect(cell.dim, isFalse, reason: theme.name);
+      }
       _overlays(theme).forEach((component, view) {
         final cells = _cells(view, theme, background, true).toList();
         expect(cells, isNotEmpty, reason: component);
