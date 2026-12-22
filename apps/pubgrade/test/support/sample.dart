@@ -21,10 +21,13 @@ dev_dependencies:
 ''';
 
 List<Map<String, Object?>> sampleOutdated() => [
-      pub('collection', '1.17.0', resolvable: '1.19.1'),
+      pub('collection', '1.17.0', upgradable: '1.19.1', resolvable: '1.19.1'),
       pub('http', '0.13.6', resolvable: '1.7.0'),
       pub('old_thing', '1.0.0',
-          resolvable: '1.0.4', discontinued: true, replacedBy: 'new_thing'),
+          upgradable: '1.0.4',
+          resolvable: '1.0.4',
+          discontinued: true,
+          replacedBy: 'new_thing'),
       pub('pinned_thing', '2.1.0', resolvable: '2.2.0'),
       pub('yaml', '3.1.1', resolvable: '3.1.4', advisory: true),
       pub('lints', '2.1.1', kind: 'dev', resolvable: '6.1.0'),

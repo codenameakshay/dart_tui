@@ -133,7 +133,9 @@ final class _UpgradeCommand extends _Command {
       ..addFlag('safe',
           abbr: 's',
           negatable: false,
-          help: 'Upgrade every package that can be without a breaking version.')
+          help:
+              'Upgrade within the constraints of today, and leave out breaking '
+              'versions. This always resolves.')
       ..addMultiOption('package',
           abbr: 'p',
           valueHelp: 'name[@target]',
@@ -363,7 +365,10 @@ final class _UpgradeCommand extends _Command {
           ? _printJson('nothing', json)
           : logger.info(report.candidates.isEmpty
               ? nothingToUpgrade(report)
-              : 'Nothing was selected, so nothing was changed.');
+              : args.flag('safe')
+                  ? 'Every newer version is breaking, pinned or held back. '
+                      'Nothing was changed.'
+                  : 'Nothing was selected, so nothing was changed.');
       return ExitCode.success;
     }
 

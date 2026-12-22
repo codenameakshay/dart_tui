@@ -358,7 +358,9 @@ final class UpgraderModel extends Model {
         _pickOnly(all.keys.every(_selected.contains) ? const {} : all);
       case 'b':
         _pickOnly(_pickable(safe: true), retarget: true);
-        if (_selected.isEmpty) _status = 'Every upgrade here can break code.';
+        if (_selected.isEmpty) {
+          _status = 'There is no non-breaking upgrade here.';
+        }
       case 't':
         if (candidate == null) break;
         // The next target that means another version.
@@ -497,7 +499,10 @@ final class UpgraderModel extends Model {
       _plan!,
       _run,
       runTests: runTests,
-      onStep: (_) => _send(_Progress()),
+      onStep: (_) {
+        _log.clear();
+        _send(_Progress());
+      },
       onLine: (line) {
         _log.add(line);
         if (_log.length > 200) _log.removeAt(0);

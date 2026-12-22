@@ -61,7 +61,7 @@ void main() {
     expect(t.screen, contains('Nothing is selected.'));
 
     await t.press('b');
-    expect(t.screen, contains('3 selected'));
+    expect(t.screen, contains('2 selected'));
     expect(t.screen, isNot(contains('[x] http')));
     await t.press('down');
     await t.press('space');
@@ -78,7 +78,7 @@ void main() {
     await t.press('enter');
     final ending = await end();
     expect(ending.exitCode, 0);
-    expect(ending.upgrade!.plan.targets, hasLength(4));
+    expect(ending.upgrade!.plan.targets, hasLength(3));
     expect(pubspec(), contains('http: ^1.7.0'));
     expect(pubspec(), contains('lints: ^2.0.0'));
     expect(Backup.find(root), isNull);

@@ -80,10 +80,26 @@ void main() {
         FakeTools(sampleOutdated(), gitStatus: ' M pubspec.yaml\n').run);
     final json = jsonOf(result);
     expect(json['status'], 'dry-run');
-    expect(pluck(json['changes'], 'name'), ['collection', 'old_thing', 'yaml']);
+    expect(pluck(json['changes'], 'name'), ['collection', 'old_thing']);
     expect(json['uncommitted'], ['pubspec.yaml']);
-    expect(json['diff'], contains('+  yaml: ">=3.0.0 <4.0.0"'));
+    expect(json['diff'], contains('+  collection: ^1.19.1'));
     expect(snapshot(root), before);
+  });
+
+  test('--safe never takes a version that can need a breaking one', () async {
+    // From a real project: gen 10.6.0 is a minor version, but needs lib 13.
+    final root = makeProject({
+      'pubspec.yaml': 'dependencies:\n  gen: ^10.5.0\n  lib: ^10.0.0\n',
+    });
+    final result = await runCli(
+        ['--safe', '-n', '--json', '-C', root],
+        FakeTools([
+          pub('gen', '10.5.0', resolvable: '10.6.0'),
+          pub('lib', '10.0.1', upgradable: '10.0.2', resolvable: '13.3.0'),
+        ]).run);
+    expect(jsonOf(result)['changes'], [
+      {'name': 'lib', 'from': '10.0.1', 'to': '10.0.2', 'breaking': false},
+    ]);
   });
 
   test('--all applies, keeps the comments and reports', () async {

@@ -253,6 +253,26 @@ class PubgradeTest(unittest.TestCase):
         self.assertFalse((root / ".dart_tool/pubgrade/backup").exists())
         self.assert_usable(app)
 
+    def test_flags_on_a_terminal_ask_nothing(self):
+        root = self.project()
+        app = self.start(root, "--safe", "--test")
+        self.assertEqual(app.finish(), 0)
+        self.assertIn("Upgraded 2 packages.", app.text())
+        self.assertNotIn(b"\x1b[?1049h", app.output)
+        self.assert_usable(app)
+
+    def test_ctrl_c_with_flags(self):
+        root = self.project()
+        before = self.sums(root)
+        app = self.start(root, "-p", "slow")
+        app.wait("Get packages")
+        time.sleep(0.5)
+        # The terminal sends SIGINT to the app and to pub.
+        app.key("\x03")
+        self.assertEqual(app.finish(), 130)
+        self.assertEqual(self.sums(root), before)
+        self.assert_usable(app)
+
     def test_plain_mode_asks_line_by_line(self):
         root = self.project()
         app = self.start(root, "--plain")

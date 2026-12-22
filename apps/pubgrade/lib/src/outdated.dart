@@ -8,7 +8,7 @@ import 'tools.dart';
 
 /// Which version of a package to move to.
 enum Target {
-  /// The newest version the constraints allow today.
+  /// The newest version that works within today's constraints.
   compatible,
 
   /// The newest version that works with the other packages and the SDK.
@@ -68,14 +68,16 @@ final class Candidate {
   Target get bestTarget => [Target.resolvable, Target.compatible]
       .firstWhere((t) => versionFor(t) != null, orElse: () => Target.latest);
 
-  /// The newest target that should not break code, or null.
-  Target? get safeTarget => [
-        Target.resolvable,
-        Target.compatible,
-      ].where((target) {
-        final version = versionFor(target);
-        return version != null && !isBreaking(version);
-      }).firstOrNull;
+  /// The target that should not break code, or null.
+  ///
+  /// Never [Target.resolvable], even when that version is not breaking: it can
+  /// need a breaking version of another package. The compatible versions are
+  /// one solution that pub found for today's constraints, so they always work
+  /// together.
+  Target? get safeTarget => switch (versionFor(Target.compatible)) {
+        final version? when !isBreaking(version) => Target.compatible,
+        _ => null,
+      };
 
   /// The version [target] means, or null when that is not an upgrade.
   Version? versionFor(Target target) {
