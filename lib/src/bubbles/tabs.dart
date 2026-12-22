@@ -2,6 +2,7 @@ import '../cmd.dart';
 import '../model.dart';
 import '../msg.dart';
 import '../view.dart';
+import 'nested_style.dart';
 import 'style.dart';
 
 /// Style configuration for [TabsModel].
@@ -19,7 +20,7 @@ final class TabsStyles {
   /// Applied to inactive tab labels.
   final Style inactiveTab;
 
-  /// Applied to the divider character between tabs (`│`).
+  /// Applied to the dividers: `│` between tabs, and the line below them.
   final Style divider;
 
   /// Applied to the content area below the tab bar.
@@ -70,6 +71,14 @@ final class TabsModel extends Model {
   final TabsStyles styles;
 
   int get _safeActive => activeTab.clamp(0, tabs.length - 1);
+
+  /// This component with other [styles], for example after a change of theme.
+  /// The active tab stays the same.
+  TabsModel withStyles(TabsStyles styles) => TabsModel(
+        tabs: tabs,
+        activeTab: activeTab,
+        styles: styles,
+      );
 
   @override
   (Model, Cmd?) update(Msg msg) {
@@ -122,7 +131,8 @@ final class TabsModel extends Model {
 
   @override
   View view() {
-    final divider = '─' * 40;
-    return newView('${tabBar()}\n$divider\n\n${activeContent()}');
+    final divider = styles.divider.render('─' * 40);
+    final content = renderAround(styles.content, activeContent());
+    return newView('${tabBar()}\n$divider\n\n$content');
   }
 }

@@ -2,6 +2,7 @@ import '../cmd.dart';
 import '../model.dart';
 import '../msg.dart';
 import '../view.dart';
+import 'nested_style.dart';
 import 'style.dart';
 
 // ── TreeNode data structure ───────────────────────────────────────────────────
@@ -150,6 +151,18 @@ final class TreeModel extends Model {
 
   /// Total number of currently visible (expanded) nodes in the tree.
   int get nodeCount => _flat.length;
+
+  /// This tree with other [styles], for example after a change of theme. The
+  /// cursor, the scroll position and the expanded nodes stay as they are.
+  TreeModel withStyles(TreeStyles styles) => TreeModel._withFlat(
+        root: root,
+        cursor: cursor,
+        scrollOffset: scrollOffset,
+        height: height,
+        styles: styles,
+        viewOffsetY: viewOffsetY,
+        flat: _flat,
+      );
 
   // ── Flat-list builder ──────────────────────────────────────────────────────
 
@@ -372,8 +385,8 @@ final class TreeModel extends Model {
       // Label
       final labelText = '$icon${node.label}';
       final label = isSelected
-          ? styles.selectedLabel.render(labelText)
-          : styles.label.render(labelText);
+          ? renderAround(styles.selectedLabel, labelText)
+          : renderAround(styles.label, labelText);
 
       b.write('$prefix$label');
       if (i < end - 1) b.writeln();

@@ -36,9 +36,12 @@ import 'tree.dart';
 ///     theme.pane(focused: true).render(list.view().content)));
 /// ```
 ///
-/// A component keeps the styles it was made with, so after a switch to another
-/// theme, make the components again with the new styles. [auto] needs no
-/// switch: its colours follow the terminal background on every render.
+/// A component keeps the styles it was made with. To switch to another theme,
+/// give each one its new styles with `withStyles`, for example
+/// `list.withStyles(next.listStyles)`. It keeps the rest of the component, such
+/// as the cursor. [TextInputModel], [TextAreaModel] and [TableModel] have
+/// `copyWith(styles: ...)` for this instead. [auto] needs no switch: its
+/// colours follow the terminal background on every render.
 ///
 /// In true colour, the themes other than [catppuccin], [nord] and [dracula]
 /// have a contrast of at least 4.5:1 for text (7:1 in the high-contrast
