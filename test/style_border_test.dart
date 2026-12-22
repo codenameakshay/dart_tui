@@ -1,3 +1,5 @@
+import 'dart:math';
+
 // Tests for border color, border title, and combined Style pipeline.
 import 'package:dart_tui/dart_tui.dart';
 import 'package:test/test.dart';
@@ -210,4 +212,219 @@ void main() {
           '\x1b[35m');
     });
   });
+
+  group('a coloured border around styled text', () {
+    const red = RgbColor(255, 0, 0);
+    const blue = RgbColor(0, 0, 255);
+    const green = RgbColor(0, 255, 0);
+    const text = 'bold 38;2;255;0;0 48;2;0;0;255';
+    const edge = 'bold 38;2;0;255;0 48;2;0;0;255';
+    const base = Style(
+      isBold: true,
+      foregroundRgb: red,
+      backgroundRgb: blue,
+      border: Border.normal,
+      borderForeground: green,
+      profile: ColorProfile.trueColor,
+    );
+
+    /// What each run of cells on [line] looks like.
+    List<(String, String)> runs(String line) {
+      final runs = <(String, String)>[];
+      for (final (char, look) in _looks(line)) {
+        if (runs.isNotEmpty && runs.last.$2 == look) {
+          runs.last = ('${runs.last.$1}$char', look);
+        } else {
+          runs.add((char, look));
+        }
+      }
+      return runs;
+    }
+
+    test('keeps the style of the text on every line', () {
+      final lines = base.render('hi yo\nx').split('\n');
+      expect(runs(lines[0]), [('+-----+', edge)]);
+      expect(runs(lines[1]), [('|', edge), ('hi yo', text), ('|', edge)]);
+      expect(runs(lines[2]), [('|', edge), ('x    ', text), ('|', edge)]);
+      expect(runs(lines[3]), [('+-----+', edge)]);
+    });
+
+    test('keeps it with only a border background', () {
+      const style = Style(
+        isBold: true,
+        border: Border.normal,
+        borderBackground: green,
+        profile: ColorProfile.trueColor,
+      );
+      const side = 'bold 48;2;0;255;0';
+      expect(runs(style.render('hi').split('\n')[1]),
+          [('|', side), ('hi', 'bold'), ('|', side)]);
+    });
+
+    test('keeps it without a left border', () {
+      final style = base.withBorderSides(showLeft: false);
+      expect(
+          runs(style.render('hi').split('\n')[1]), [('hi', text), ('|', edge)]);
+    });
+
+    test('keeps the edge after a styled title', () {
+      final style = base.withWidth(5);
+      expect(runs(style.withBorderTitle('T').render('hi').split('\n').first),
+          [('+T----+', edge)]);
+      final styled = style.withBorderTitle('\x1b[4mT\x1b[0m').render('hi');
+      final top = runs(styled.split('\n').first);
+      expect(top.first, ('+', edge));
+      expect(top.last, ('----+', edge));
+      final long = style.withBorderTitle('\x1b[4mTITLES\x1b[0m').render('hi');
+      expect(runs(long.split('\n').first).last, ('+', edge));
+    });
+
+    test('has the same border on both sides after an inner reset', () {
+      final line = base.render('a \x1b[4mb\x1b[0m').split('\n')[1];
+      expect(runs(line).first, ('|', edge));
+      expect(runs(line).last, ('|', edge));
+      expect(runs(line)[1], ('a ', text));
+    });
+
+    test('has the same border on both sides next to a margin background', () {
+      const margin = RgbColor(9, 9, 9);
+      final line = base
+          .withMargin(const EdgeInsets.symmetric(horizontal: 1))
+          .withMarginBackground(margin)
+          .render('hi')
+          .split('\n')[1];
+      const side = '38;2;0;255;0';
+      expect(
+          runs(line).sublist(1, 4), [('|', side), ('hi', text), ('|', side)]);
+    });
+
+    test('paints the right margin like the left one', () {
+      final lines = base
+          .withMargin(const EdgeInsets.symmetric(horizontal: 1))
+          .render('hi')
+          .split('\n');
+      expect(runs(lines[0]), [(' ', text), ('+--+', edge), (' ', text)]);
+      expect(runs(lines[1]).first, (' ', text));
+      expect(runs(lines[1]).last, (' ', text));
+    });
+
+    test('keeps it on wrapped lines and around spaces without a line', () {
+      final wrapped = base.withWidth(3).withWordWrap(true).render('one two');
+      for (final line in wrapped.split('\n').sublist(1, 3)) {
+        expect(runs(line)[1].$2, text);
+      }
+      final lined = base.underline().withUnderlineSpaces(false).render('hi yo');
+      expect(runs(lined.split('\n')[1]).sublist(1, 4),
+          [('hi', '$text underline'), (' ', text), ('yo', '$text underline')]);
+    });
+
+    test('keeps the underline colour, and one link per line', () {
+      const line = RgbColor(1, 2, 3);
+      final out = base
+          .underline()
+          .withUnderlineColor(line)
+          .withHyperlink('u')
+          .render('hi yo')
+          .split('\n')[1];
+      expect(out.split('hi').first, endsWith('m'));
+      final before = out.split('hi').first.split('\x1b[0m').last;
+      expect(before, contains('\x1b[58;2;1;2;3m'));
+      expect(']8;;u'.allMatches(out), hasLength(1));
+      expect(out.indexOf(']8;;\x1b'), greaterThan(out.indexOf('yo')));
+    });
+
+    test('looks inside like the same style without a border colour', () {
+      final random = Random(11);
+      T pick<T>(List<T> list) => list[random.nextInt(list.length)];
+      // Bold and the text colour do not show on a blank.
+      List<(String, String)> visible(String line) => [
+            for (final (char, look) in _looks(line))
+              (
+                char,
+                char != ' '
+                    ? look
+                    : look
+                        .split(' ')
+                        .where((p) => p.startsWith('48') || p == 'underline')
+                        .join(' '),
+              ),
+          ];
+      const parts = [
+        'ab', ' ', 'c d', '界', '\n', '\x1b[38;5;1m', '\x1b[1mx\x1b[0m', //
+        '\x1b[48;5;2m', '\x1b[4m',
+      ];
+      for (var i = 0; i < 1500; i++) {
+        final content = [
+          for (var n = random.nextInt(7); n >= 0; n--) pick(parts),
+        ].join();
+        final margin = random.nextInt(3);
+        final plain = Style(
+          isBold: pick([null, true]),
+          foregroundRgb: pick([null, red]),
+          backgroundRgb: pick([null, blue]),
+          isUnderline: pick([null, true]),
+          underlineSpaces: random.nextBool(),
+          border: Border.normal,
+          margin: EdgeInsets.all(margin),
+          width: pick([null, 1, 3, 8]),
+          wordWrap: random.nextBool(),
+          align: pick(Align.values),
+          borderTitle: pick(['', 'T']),
+          profile: ColorProfile.trueColor,
+        );
+        final coloured = plain.withBorderForeground(green);
+        final before = plain.render(content).split('\n');
+        final after = coloured.render(content).split('\n');
+        expect(after, hasLength(before.length));
+        for (var y = margin + 1; y < after.length - margin - 1; y++) {
+          final a = visible(before[y]), b = visible(after[y]);
+          final left = margin, right = b.length - margin - 1;
+          expect(b[left].$2, b[right].$2, reason: 'borders of case $i');
+          expect(b.sublist(left + 1, right), a.sublist(left + 1, right),
+              reason: 'case $i, row $y: ${after[y]}');
+        }
+      }
+    });
+
+    test('writes the same bytes as before without text styling', () {
+      const plain = Style(
+        border: Border.normal,
+        borderForeground: green,
+        profile: ColorProfile.trueColor,
+      );
+      const open = '\x1b[38;2;0;255;0m';
+      expect(
+        plain.render('hi'),
+        '$open+--+\x1b[0m\n$open|\x1b[0mhi$open|\x1b[0m\n$open+--+\x1b[0m',
+      );
+    });
+  });
+}
+
+/// Every character of [line] with its bold, colours and underline.
+List<(String, String)> _looks(String line) {
+  var bold = '', fg = '', bg = '', under = '';
+  final cells = <(String, String)>[];
+  final pattern = RegExp('\x1b\\[([0-9;:]*)m|\x1b\\][^\x1b]*\x1b\\\\|(.)');
+  for (final match in pattern.allMatches(line)) {
+    if (match[2] case final char?) {
+      final look = [bold, fg, bg, under].where((part) => part != '');
+      cells.add((char, look.join(' ')));
+    }
+    switch (match[1]) {
+      case '0':
+        bold = fg = bg = under = '';
+      case '1':
+        bold = 'bold';
+      case '4':
+        under = 'underline';
+      case '24':
+        under = '';
+      case final code? when code.startsWith('38'):
+        fg = code;
+      case final code? when code.startsWith('48'):
+        bg = code;
+    }
+  }
+  return cells;
 }

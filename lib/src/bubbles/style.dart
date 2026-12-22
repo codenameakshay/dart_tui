@@ -810,17 +810,31 @@ final class Style {
     final maxW = lines.isEmpty ? emptyWidth : _widestLine(lines);
     final horizontal = border.horizontal * maxW;
 
-    // Build top edge with optional title
-    final String topEdge;
-    if (borderTitle.isNotEmpty) {
-      topEdge = _buildBorderTitleEdge(maxW);
-    } else {
-      topEdge = horizontal;
-    }
-
     // Build ANSI open/close for border characters
     final bOpen = _borderAnsiOpen();
     final bClose = bOpen.isNotEmpty ? '\x1b[0m' : '';
+    // [bClose] also ends the style of the text, so it starts again after it.
+    final outerOpen = bOpen.isEmpty ? '' : _outerOpen;
+    // The background of a left margin ends that style before the left border.
+    final hasMarginReset = marginBackground != null;
+    final edgeOpen = outerOpen.isEmpty
+        ? bOpen
+        : '${hasMarginReset ? _sgrReset : outerOpen}$bOpen';
+
+    // A right margin has the look of the left one.
+    final rowEnd =
+        margin.right > 0 && !hasMarginReset ? '$bClose$outerOpen' : bClose;
+
+    // Build top edge with optional title
+    final String topEdge;
+    if (borderTitle.isNotEmpty) {
+      topEdge = _buildBorderTitleEdge(
+        maxW,
+        outerOpen.isNotEmpty && borderTitle.contains('\x1b') ? edgeOpen : '',
+      );
+    } else {
+      topEdge = horizontal;
+    }
 
     final out = <String>[];
 
@@ -828,15 +842,17 @@ final class Style {
     if (border.showTop) {
       final tl = border.showLeft ? border.topLeft : '';
       final tr = border.showRight ? border.topRight : '';
-      out.add('$bOpen$tl$topEdge$tr$bClose');
+      out.add('$bOpen$tl$topEdge$tr$rowEnd');
     }
 
     // Content lines with optional side borders
     for (final line in lines) {
       final vis = _visibleWidth(line);
       final pad = maxW - vis;
-      final left = border.showLeft ? '$bOpen${border.vertical}$bClose' : '';
-      final right = border.showRight ? '$bOpen${border.vertical}$bClose' : '';
+      final left =
+          border.showLeft ? '$bOpen${border.vertical}$bClose$outerOpen' : '';
+      final right =
+          border.showRight ? '$edgeOpen${border.vertical}$rowEnd' : '';
       out.add('$left$line${' ' * pad}$right');
     }
 
@@ -844,19 +860,20 @@ final class Style {
     if (border.showBottom) {
       final bl = border.showLeft ? border.bottomLeft : '';
       final br = border.showRight ? border.bottomRight : '';
-      out.add('$bOpen$bl$horizontal$br$bClose');
+      out.add('$bOpen$bl$horizontal$br$rowEnd');
     }
 
     return out;
   }
 
-  /// Build the top border edge string with the title embedded.
-  String _buildBorderTitleEdge(int innerWidth) {
+  /// Build the top border edge string with the title embedded. [reopen] follows
+  /// a title whose own codes can end the style of the edge.
+  String _buildBorderTitleEdge(int innerWidth, String reopen) {
     final titleLen = _visibleWidth(borderTitle);
     final availableForDashes = innerWidth - titleLen;
     if (availableForDashes <= 0) {
       // Title too long — truncate it
-      return _truncateVisible(borderTitle, innerWidth);
+      return '${_truncateVisible(borderTitle, innerWidth)}$reopen';
     }
     final leftDashes = switch (borderTitleAlignment) {
       Align.left => 0,
@@ -864,7 +881,7 @@ final class Style {
       Align.right => availableForDashes,
     };
     final rightDashes = availableForDashes - leftDashes;
-    return '${border.horizontal * leftDashes}$borderTitle${border.horizontal * rightDashes}';
+    return '${border.horizontal * leftDashes}$borderTitle$reopen${border.horizontal * rightDashes}';
   }
 
   /// Returns ANSI open sequence for border coloring, or empty string.
