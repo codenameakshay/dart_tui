@@ -54,7 +54,8 @@ final class ChartStyles {
   /// Defaults for light and dark terminal backgrounds.
   ///
   /// The six series colours have a contrast of at least 3:1 on both, and
-  /// neighbours stay apart for red-green colour-blind readers.
+  /// neighbours stay apart for red-green colour-blind readers. At 16 colours
+  /// there are fewer: use the markers of a line chart to tell series apart.
   static const ChartStyles defaults = ChartStyles(
     series: [
       Style(
@@ -62,12 +63,14 @@ final class ChartStyles {
           light: RgbColor(122, 76, 232), // Violet
           dark: RgbColor(163, 132, 245),
         ),
+        foregroundComplete: CompleteColor(ansi: 13),
       ),
       Style(
         adaptiveForeground: AdaptiveColor(
           light: RgbColor(200, 80, 0), // Orange
           dark: RgbColor(236, 122, 51),
         ),
+        foregroundComplete: CompleteColor(ansi: 9),
       ),
       Style(
         adaptiveForeground: AdaptiveColor(
@@ -92,6 +95,7 @@ final class ChartStyles {
           light: RgbColor(201, 58, 120), // Magenta
           dark: RgbColor(232, 87, 143),
         ),
+        foregroundComplete: CompleteColor(ansi: 9),
       ),
     ],
     axis: Style(
@@ -141,13 +145,16 @@ final class ChartGrid {
   /// Writes [char], which must be one cell wide.
   void put(int x, int y, String char, Style style) {
     if (x < 0 || y < 0 || x >= width || y >= height) return;
-    if (_chars[y][x].isEmpty && x > 0) {
-      _chars[y][x - 1] = ' ';
-      _styles[y][x - 1] = null;
-    } else if (x + 1 < width && _chars[y][x + 1].isEmpty) {
-      _chars[y][x + 1] = ' ';
-      _styles[y][x + 1] = null;
+    // Blank all cells of a wide character that this one covers in part.
+    var start = x, end = x + 1;
+    while (start > 0 && _chars[y][start].isEmpty) {
+      start--;
     }
+    while (end < width && _chars[y][end].isEmpty) {
+      end++;
+    }
+    _chars[y].fillRange(start, end, ' ');
+    _styles[y].fillRange(start, end, null);
     _chars[y][x] = char;
     _styles[y][x] = style;
   }
@@ -161,8 +168,10 @@ final class ChartGrid {
       final cells = graphemeWidth(char);
       if (cells == 0) continue;
       put(column, y, char, style);
-      // The right half of a wide character: no text of its own.
-      if (cells == 2) put(column + 1, y, '', style);
+      // The other cells of a wide character: no text of their own.
+      for (var i = 1; i < cells; i++) {
+        put(column + i, y, '', style);
+      }
       column += cells;
     }
   }

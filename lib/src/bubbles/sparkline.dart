@@ -71,6 +71,19 @@ final class SparklineModel extends Model {
   static const _blocks = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
   static const _ascii = ['.', ':', '-', '=', '+', '*', '%', '#'];
 
+  /// This chart with other [styles], for example after a change of theme.
+  /// Everything else, such as [style], stays as it is.
+  SparklineModel withStyles(ChartStyles styles) => SparklineModel(
+        values: values,
+        width: width,
+        height: height,
+        min: min,
+        max: max,
+        glyphs: glyphs,
+        style: style,
+        styles: styles,
+      );
+
   @override
   (Model, Cmd?) update(Msg msg) => (this, null);
 

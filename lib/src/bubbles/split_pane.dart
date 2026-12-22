@@ -106,6 +106,7 @@ final class SplitPaneModel extends Model implements KeyMap {
     double? ratio,
     CellRect? rect,
     bool? isDragging,
+    SplitPaneStyles? styles,
   })  : id = from.id,
         ratio = ratio ?? from.ratio,
         stacked = from.stacked,
@@ -116,7 +117,7 @@ final class SplitPaneModel extends Model implements KeyMap {
         grow = from.grow,
         ascii = from.ascii,
         rect = rect ?? from.rect,
-        styles = from.styles,
+        styles = styles ?? from.styles,
         isDragging = isDragging ?? from.isDragging;
 
   /// The key of the whole split in [Layout.rects]. Default `'split'`.
@@ -165,6 +166,11 @@ final class SplitPaneModel extends Model implements KeyMap {
         ratio: ratio == null || ratio.isNaN ? null : ratio.clamp(0.0, 1.0),
         rect: rect,
       );
+
+  /// This split with other [styles], for example after a change of theme. The
+  /// [ratio] and [rect] stay as they are, and a drag goes on.
+  SplitPaneModel withStyles(SplitPaneStyles styles) =>
+      SplitPaneModel._(this, styles: styles);
 
   List<LayoutSize> get _sizes => [
         LayoutSize.percent(ratio * 100, min: minFirst),

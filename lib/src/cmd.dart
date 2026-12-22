@@ -59,6 +59,9 @@ Cmd setClipboard(String s) => () => SetClipboardMsg(s);
 Msg readClipboard() => ReadClipboardMsg();
 Cmd setPrimaryClipboard(String s) => () => SetPrimaryClipboardMsg(s);
 Msg readPrimaryClipboard() => ReadPrimaryClipboardMsg();
+
+/// Writes [value] to the terminal as it is, between two frames. Plain output
+/// drops it. Never pass text from outside: it can hold any escape sequence.
 Cmd raw(Object value) => () => RawMsg(value);
 
 /// Execute an external process, releasing terminal control around it.

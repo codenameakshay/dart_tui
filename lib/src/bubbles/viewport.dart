@@ -520,13 +520,14 @@ final class ViewportModel extends Model {
       run = StringBuffer();
     }
 
-    var absolute = row.start;
+    var next = row.start - row.extraBlanks;
     for (final token in tokenizeAnsi('${row.open}${row.text}')) {
       if (token.isControl) {
         flush();
         state.accept(token.value);
         continue;
       }
+      final absolute = math.max(next++, row.start);
       Style? nextStyle;
       for (final h in lineHighlights) {
         final range = highlights[h];
@@ -543,7 +544,6 @@ final class ViewportModel extends Model {
         currentStyle = nextStyle;
       }
       run.write(token.value);
-      absolute++;
     }
     flush();
     return output.toString();
@@ -794,8 +794,8 @@ final class ViewportModel extends Model {
     return index;
   }
 
-  /// The cells of [row] from column [offset] on, at most [width] of them. A
-  /// blank stands for the rest of a wide character that the left edge cuts.
+  /// The cells of [row] from column [offset] on, at most [width] of them.
+  /// Blanks stand for the rest of a wide character that the left edge cuts.
   static _ViewportRow _sliceCells(_ViewportRow row, int offset, int width) {
     if (width <= 0) {
       return _ViewportRow('', row.logicalIndex, row.start, row.start);
@@ -818,6 +818,7 @@ final class ViewportModel extends Model {
     var close = '';
     var column = 0;
     var cells = 0;
+    var extraBlanks = 0;
     var start = row.start;
     var end = row.start;
     for (final token in tokenizeAnsi('${row.open}${row.text}')) {
@@ -834,8 +835,9 @@ final class ViewportModel extends Model {
         }
         if (column - token.width < offset) {
           open = state.openSequence;
-          out.write(' ');
-          cells = 1;
+          cells = math.min(column - offset, width);
+          out.write(' ' * cells);
+          extraBlanks = cells - 1;
           end++;
           close = state.closeSequence;
           continue;
@@ -855,7 +857,9 @@ final class ViewportModel extends Model {
       close = state.closeSequence;
     }
     return _ViewportRow(out.toString(), row.logicalIndex, start, end,
-        open: open ?? '', close: open == null ? '' : close);
+        open: open ?? '',
+        close: open == null ? '' : close,
+        extraBlanks: extraBlanks);
   }
 }
 
@@ -869,6 +873,7 @@ final class _ViewportRow {
     this.isSoftWrap = false,
     this.open = '',
     this.close = '',
+    this.extraBlanks = 0,
   }) : drawnEnd = drawnEnd ?? end;
 
   final String text;
@@ -885,6 +890,10 @@ final class _ViewportRow {
   /// after it.
   final String open;
   final String close;
+
+  /// The blanks before [text] after the first one: they all stand for the
+  /// grapheme at [start].
+  final int extraBlanks;
 }
 
 // Shared by cursor/scroll copies whose content layout is unchanged.

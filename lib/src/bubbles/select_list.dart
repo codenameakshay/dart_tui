@@ -66,6 +66,16 @@ final class SelectListModel extends Model {
 
   int get _safeCursor => cursor.clamp(0, items.length - 1);
 
+  /// This list with other [styles], for example after a change of theme.
+  /// The cursor stays where it is.
+  SelectListModel withStyles(ListStyles styles) => SelectListModel(
+        items: items,
+        cursor: cursor,
+        title: title,
+        styles: styles,
+        wrap: wrap,
+      );
+
   @override
   (Model, Cmd?) update(Msg msg) {
     if (msg is! KeyMsg) return (this, null);
