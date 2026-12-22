@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -10,12 +11,13 @@ import 'package:dart_tui/src/renderer.dart';
 import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
 
+import '../example/image.dart' show PageModel;
 import 'png_bytes.dart';
 
 const _red = [200, 30, 40];
 final _placeholder = String.fromCharCode(0x10eeee);
 
-/// Sends every message to the picture, and quits on `q`.
+/// Sends messages to the picture, resizes on window changes, and quits on `q`.
 final class _Host extends Model {
   _Host(this.image);
   final ImageModel image;
@@ -26,6 +28,10 @@ final class _Host extends Model {
   @override
   (Model, Cmd?) update(Msg msg) {
     if (msg is KeyPressMsg && msg.key == 'q') return (this, quit);
+    if (msg is WindowSizeMsg) {
+      final (next, cmd) = image.resize(msg.width, msg.height);
+      return (_Host(next), cmd);
+    }
     final (next, cmd) = image.update(msg);
     return (_Host(next), cmd);
   }
@@ -50,13 +56,15 @@ void main() {
     int? height,
     String alt = 'A red box',
     ImageProtocol protocol = ImageProtocol.kitty,
+    Style altStyle = const Style(),
   }) =>
       ImageModel(
           bytes: bytes ?? png,
           width: width,
           height: height,
           alt: alt,
-          protocol: protocol);
+          protocol: protocol,
+          altStyle: altStyle);
 
   Future<KittyImageMsg> sent(Cmd? cmd) async => await cmd!() as KittyImageMsg;
 
@@ -70,6 +78,7 @@ void main() {
       expect(detect({'TERM': 'xterm-ghostty'}), ImageProtocol.kitty);
       expect(detect({'TERM': 'xterm-256color', 'TERM_PROGRAM': 'ghostty'}),
           ImageProtocol.kitty);
+      expect(detect({'TERM': 'wezterm'}), ImageProtocol.iterm2);
       for (final env in [
         {'TERM_PROGRAM': 'iTerm.app'},
         {'TERM_PROGRAM': 'WezTerm'},
@@ -102,6 +111,13 @@ void main() {
         {'TERM': 'screen-256color', 'LC_TERMINAL': 'iTerm2'},
         {...kitty, 'STY': '1.x', 'COLORTERM': 'truecolor'},
         {...kitty, 'ZELLIJ': '0'},
+        {'TERM': 'xterm-ghostty', 'TERM_PROGRAM': 'tmux'},
+        {
+          'TERM': 'xterm-256color',
+          'TERM_PROGRAM': 'tmux',
+          'LC_TERMINAL': 'iTerm2'
+        },
+        {'TERM': 'xterm-ghostty', 'ZELLIJ_SESSION_NAME': 'main'},
       ]) {
         expect(detect(env), ImageProtocol.halfBlocks, reason: '$env');
       }
@@ -123,6 +139,10 @@ void main() {
           ImageProtocol.kitty);
       expect(detect({...kitty, 'ACCESSIBLE': '1'}), ImageProtocol.none);
       expect(detect({...kitty, 'ACCESSIBLE': '0'}), ImageProtocol.kitty);
+      expect(detect({...kitty, 'ACCESSIBLE': ' 0 '}), ImageProtocol.kitty);
+      expect(detect({...kitty, 'ACCESSIBLE': ' false '}), ImageProtocol.kitty);
+      expect(detect({...kitty, 'DART_TUI_ACCESSIBLE': '   '}),
+          ImageProtocol.kitty);
     });
 
     test('NO_COLOR turns off blocks, not real pictures', () {
@@ -165,6 +185,71 @@ void main() {
       ]) {
         expect(ImageSource(bytes).supports(ImageProtocol.iterm2), isFalse);
       }
+    });
+
+    test('validates PNG, JPEG and GIF framing strictly', () {
+      final gif87 = Uint8List.fromList([...'GIF87a'.codeUnits, 40, 0, 20, 0]);
+      final badGif = Uint8List.fromList([...'GIF8xx'.codeUnits, 40, 0, 20, 0]);
+      expect(ImageSource(gif87).supports(ImageProtocol.iterm2), isTrue);
+      expect(ImageSource(badGif).supports(ImageProtocol.iterm2), isFalse);
+
+      final zeroIhdr = Uint8List.fromList([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, //
+        0, 0, 0, 0, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1,
+        0, 0, 0, 1, 0x49, 0x44, 0x41, 0x54, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0, 0, 0, 0,
+      ]);
+      expect(ImageSource(zeroIhdr).supports(ImageProtocol.kitty), isFalse);
+
+      final badIend = Uint8List.fromList(png);
+      badIend[badIend.length - 9] = 1;
+      expect(ImageSource(badIend).supports(ImageProtocol.kitty), isFalse);
+
+      final jpegTem = Uint8List.fromList([
+        0xff, 0xd8, 0xff, 0x01, //
+        0xff, 0xc0, 0, 11, 8, 0, 20, 0, 40, 1, 1, 1, 1,
+      ]);
+      final temSource = ImageSource(jpegTem);
+      expect(temSource.supports(ImageProtocol.iterm2), isTrue);
+      expect(temSource.fit(40, null), (40, 10));
+
+      final jpegStuffed = Uint8List.fromList([
+        0xff, 0xd8, 0xff, 0x00, 0, 2, //
+        0xff, 0xc0, 0, 11, 8, 0, 20, 0, 40, 1, 1, 1, 1,
+      ]);
+      expect(ImageSource(jpegStuffed).supports(ImageProtocol.iterm2), isFalse);
+
+      final shortSof =
+          Uint8List.fromList([0xff, 0xd8, 0xff, 0xc0, 0, 2, 8, 0, 20, 0, 40]);
+      final truncatedSof = Uint8List.fromList(
+          [0xff, 0xd8, 0xff, 0xc0, 0, 0xff, 8, 0, 20, 0, 40]);
+      expect(ImageSource(shortSof).supports(ImageProtocol.iterm2), isFalse);
+      expect(ImageSource(truncatedSof).supports(ImageProtocol.iterm2), isFalse);
+    });
+
+    test('copies input bytes and rejects oversized lists without reading them',
+        () {
+      expect(
+        ImageSource(_UnreadableList(10 * 1024 * 1024 + 1))
+            .supports(ImageProtocol.iterm2),
+        isFalse,
+      );
+
+      final buf = Uint8List.fromList(png);
+      final source = ImageSource(buf);
+      buf.fillRange(0, buf.length, 0);
+      expect(source.halfBlocks(4, 2, ColorProfile.trueColor), isNotNull);
+
+      expect(
+        ImageSource(pngFile(10001, 1, const [0, 1, 2, 3]))
+            .halfBlocks(4, 1, ColorProfile.trueColor),
+        isNull,
+      );
+      expect(
+        ImageSource(solidPng(10001, 1, _red))
+            .halfBlocks(4, 1, ColorProfile.trueColor),
+        isNull,
+      );
     });
   });
 
@@ -245,6 +330,52 @@ void main() {
       expect(out.text, '[image: A red box]\n');
     });
 
+    test('printImage survives StdoutException from terminalColumns', () {
+      final out = CaptureSink();
+      IOOverrides.runZoned(
+        () => printImage(png,
+            width: 8, alt: 'A red box', protocol: ImageProtocol.none),
+        stdout: () => _ThrowingColumnsTerminal(out),
+      );
+      expect(out.text, '[image: A red box]\n');
+    });
+
+    test('printImage writes only the alt text on TERM=dumb, even when forced',
+        () {
+      for (final protocol in [
+        ImageProtocol.kitty,
+        ImageProtocol.iterm2,
+        ImageProtocol.halfBlocks,
+      ]) {
+        final out = CaptureSink();
+        writeImage(
+          out,
+          png,
+          alt: 'A red box',
+          protocol: protocol,
+          environment: const {'TERM': 'dumb'},
+          isTerminal: true,
+          terminalColumns: 80,
+        );
+        expect(out.text, '[image: A red box]\n', reason: '$protocol');
+      }
+    });
+
+    test('printImage clamps width to terminalColumns', () {
+      final out = CaptureSink();
+      writeImage(
+        out,
+        png,
+        width: 40,
+        alt: 'A red box',
+        protocol: ImageProtocol.kitty,
+        environment: const {'TERM': 'xterm-ghostty'},
+        isTerminal: true,
+        terminalColumns: 8,
+      );
+      expect(out.text, contains(',c=8,r=2,'));
+    });
+
     test('alt text cannot carry control characters', () {
       const evil = 'a\x1b]0;x\x07b\x1b[31m\nc\u009b2J\x1b_Gi=1\x1b\\d\r\x7f';
       final controls = RegExp('[\x00-\x09\x0b-\x1f\x7f-\x9f]');
@@ -254,6 +385,16 @@ void main() {
       expect(view, isNot(contains('\x1b[31m')));
       expect(view, isNot(contains('\x1b]')));
       expect(view.split('\n'), hasLength(3));
+
+      const bidi = 'a\u202eb\u2066c\u2069d\u200ee';
+      expect(cleanAltText(bidi), 'abcde');
+      expect(encode(ImageProtocol.none, alt: bidi), '[image: abcde]\n');
+
+      expect(cleanAltText('\ufe0fhello'), 'hello');
+      expect(cleanAltText('a \ufe0f'), 'a');
+      expect(cleanAltText('\u0301\ufe0fhello'), isNot(contains('\ufe0f')));
+      expect(cleanAltText('\u0301\ufe0fhello'), endsWith('hello'));
+      expect(cleanAltText('☀️ 👩‍👩‍👧'), '☀️ 👩‍👩‍👧');
     });
   });
 
@@ -335,6 +476,43 @@ void main() {
           '╭────╮\n│  A │\n╰────╯');
     });
 
+    test('altStyle layout properties and leading U+FE0F cannot break size', () {
+      final square = solidPng(20, 20, _red);
+      final styles = [
+        const Style(
+          padding: EdgeInsets.all(1),
+          margin: EdgeInsets.all(1),
+          border: Border.box,
+          width: 20,
+          height: 5,
+        ),
+        Style(transform: (s) => '$s\nextra wide text'),
+      ];
+      for (final style in styles) {
+        for (final alt in const ['\ufe0fhello', 'a\u202eb']) {
+          for (final bytes in [png, square, const <int>[]]) {
+            for (final (width, height) in const [(10, 3), (10, 5), (4, 1)]) {
+              final model = image(
+                bytes: bytes,
+                width: width,
+                height: height,
+                alt: alt,
+                protocol: ImageProtocol.none,
+                altStyle: style,
+              );
+              final (columns, rows) = model.size;
+              final lines = model.view().content.split('\n');
+              expect(lines, hasLength(rows), reason: '$width×$height "$alt"');
+              for (final line in lines) {
+                expect(getWidth(line), columns,
+                    reason: '$width×$height "$alt" "$line"');
+              }
+            }
+          }
+        }
+      }
+    });
+
     test('sends the file once, then only the new size', () async {
       final model = image();
       final first = await sent(model.init());
@@ -352,6 +530,22 @@ void main() {
       // The terminal does not have the file any more.
       expect((await sent(bigger.resize(8).$2)).sequence,
           startsWith('\x1b_Ga=T,U=1,'));
+    });
+
+    test('deferred resize observes init and dispose commands in sequence',
+        () async {
+      final first = image();
+      final c1 = first.init();
+      final (_, c2) = first.resize(16);
+      await sent(c1);
+      expect((await sent(c2)).sequence, startsWith('\x1b_Ga=p,U=1,'));
+
+      final second = image();
+      await sent(second.init());
+      final d = second.dispose();
+      final (_, r) = second.resize(16);
+      await sent(d);
+      expect((await sent(r)).sequence, startsWith('\x1b_Ga=T,U=1,'));
     });
 
     test('sends nothing when it is not a real picture', () {
@@ -409,14 +603,78 @@ void main() {
       });
     });
 
+    test(
+        'CapabilityMsg respects TERM guards and ordering, and EnvMsg downgrade disposes',
+        () => IOOverrides.runZoned(
+              () async {
+                for (final env in const [
+                  {'TERM': 'dumb'},
+                  {'TERM': 'tmux-256color'},
+                  {'TERM': 'screen-256color'},
+                ]) {
+                  final (afterEnv, _) =
+                      ImageModel(bytes: png, width: 8).update(EnvMsg(env));
+                  final (afterCap, cmd) =
+                      afterEnv.update(CapabilityMsg('TN=xterm-ghostty'));
+                  expect(afterCap.protocol, isNot(ImageProtocol.kitty),
+                      reason: '$env');
+                  expect(cmd, isNull, reason: '$env');
+                }
+
+                final (capFirst, _) = ImageModel(bytes: png, width: 8)
+                    .update(CapabilityMsg('TN=xterm-ghostty'));
+                final (afterPlainEnv, _) =
+                    capFirst.update(EnvMsg(const {'TERM': 'xterm-256color'}));
+                expect(afterPlainEnv.protocol, ImageProtocol.kitty);
+                final (afterTmuxEnv, _) = afterPlainEnv
+                    .update(EnvMsg(const {'TERM': 'tmux-256color'}));
+                expect(afterTmuxEnv.protocol, ImageProtocol.halfBlocks);
+
+                final (kittyModel, _) = ImageModel(bytes: png, width: 8)
+                    .update(EnvMsg(const {'TERM': 'xterm-ghostty'}));
+                expect(kittyModel.protocol, ImageProtocol.kitty);
+                await sent(kittyModel.init());
+                final (downgraded, disposeCmd) =
+                    kittyModel.update(EnvMsg(const {'TERM': 'xterm-256color'}));
+                expect(downgraded.protocol, ImageProtocol.halfBlocks);
+                expect(disposeCmd, isNotNull);
+                final disposed = await sent(disposeCmd);
+                expect(disposed.sequence, startsWith('\x1b_Ga=d,d=I,'));
+                expect(disposed.keeps, isFalse);
+
+                final (reUpgraded, _) =
+                    downgraded.update(EnvMsg(const {'TERM': 'xterm-ghostty'}));
+                expect(reUpgraded.protocol, ImageProtocol.kitty);
+                final (_, resizeCmd) = reUpgraded.resize(16);
+                expect((await sent(resizeCmd)).sequence,
+                    startsWith('\x1b_Ga=T,U=1,'));
+              },
+              stdout: () => _Terminal(CaptureSink()),
+            ));
+
     test('shows the alt text in a program under test, and follows a resize',
         () async {
       final t =
           TuiTester(_Host(image(width: 12, protocol: ImageProtocol.none)));
       addTearDown(t.dispose);
       await t.resize(5, 2);
-      expect(t.screen, contains('A red'));
+      expect(t.screen, contains('[A re'));
       await t.press('q');
+    });
+
+    test('PageModel keeps image width valid on narrow terminals', () {
+      final start = PageModel(image(width: 36, protocol: ImageProtocol.none));
+      final (narrow, _) = start.update(WindowSizeMsg(4, 10));
+      expect((narrow as PageModel).image.width, greaterThanOrEqualTo(1));
+
+      final (medium, _) = start.update(WindowSizeMsg(10, 24));
+      final page = medium as PageModel;
+      expect(page.image.width, 6);
+      final (afterPlus, _) = page.update(keyPressFor('+'));
+      expect((afterPlus as PageModel).image.width, 6);
+      final (afterMinus, _) = page.update(keyPressFor('-'));
+      expect((afterMinus as PageModel).image.width, lessThanOrEqualTo(6));
+      expect(afterMinus.image.width, greaterThanOrEqualTo(1));
     });
   });
 
@@ -517,4 +775,30 @@ final class _Terminal extends _Pipe {
   bool get hasTerminal => true;
   @override
   int get terminalColumns => 80;
+}
+
+final class _ThrowingColumnsTerminal extends _Terminal {
+  _ThrowingColumnsTerminal(super.out);
+
+  @override
+  int get terminalColumns => throw const StdoutException('no size');
+}
+
+final class _UnreadableList extends ListBase<int> {
+  _UnreadableList(this._length);
+  final int _length;
+
+  @override
+  int get length => _length;
+
+  @override
+  set length(int value) => throw UnsupportedError('fixed length');
+
+  @override
+  int operator [](int index) =>
+      throw StateError('should not read oversized list');
+
+  @override
+  void operator []=(int index, int value) =>
+      throw UnsupportedError('read only');
 }

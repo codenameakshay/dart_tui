@@ -74,14 +74,16 @@ final class PageModel extends Model {
       case KeyPressMsg(key: 'o'):
         return (_copy(dialog: !dialog), null);
       case KeyPressMsg(key: '+' || '='):
-        return _resized(math.min(image.width + 4, width - 4));
+        final maxImage = math.max(width - 4, 1);
+        return _resized(math.min(image.width + 4, maxImage));
       case KeyPressMsg(key: '-'):
-        return _resized(math.max(image.width - 4, 8));
+        final maxImage = math.max(width - 4, 1);
+        final minImage = math.min(8, maxImage);
+        return _resized(math.max(image.width - 4, minImage));
       case WindowSizeMsg(:final width, :final height):
         final next = _copy(width: width, height: height, offset: 0);
-        return image.width > width - 4
-            ? next._resized(width - 4)
-            : (next, null);
+        final maxImage = math.max(width - 4, 1);
+        return image.width > maxImage ? next._resized(maxImage) : (next, null);
     }
     // Everything else goes to the picture: it follows the environment, and is
     // sent again after a suspend.
@@ -133,9 +135,11 @@ final class PageModel extends Model {
           .withBorder(Border.rounded)
           .withPadding(const EdgeInsets.symmetric(horizontal: 2))
           .render('A dialog\non top');
+      final dialogX = math.min(10, math.max(width - 14, 0));
+      final dialogY = math.min(6, math.max(page.rows - 4, 0));
       body = (Canvas(width, page.rows)
             ..paint(0, 0, body)
-            ..paint(10, 6, box, zIndex: 1))
+            ..paint(dialogX, dialogY, box, zIndex: 1))
           .render();
     }
     final help = const Style()

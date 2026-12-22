@@ -3,8 +3,11 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:characters/characters.dart';
+
 import 'bubbles/style.dart';
 import 'color_detect.dart';
+import 'grapheme_width.dart';
 import 'msg.dart' show ColorProfile, Msg;
 import 'png_decoder.dart';
 import 'terminal_control.dart';
@@ -14,8 +17,8 @@ enum ImageProtocol {
   /// No picture: the alt text.
   none,
 
-  /// Two pixels per cell, drawn with `▀` and colours. PNG only. Works in any
-  /// terminal with 256 colours, and everywhere text works.
+  /// Two pixels per cell, drawn with `▀`, `▄` and colours. PNG only. Works in
+  /// any terminal with 256 colours, and everywhere text works.
   halfBlocks,
 
   /// The Kitty graphics protocol with Unicode placeholders: Ghostty (tested)
@@ -37,14 +40,15 @@ enum ImageProtocol {
 ///
 /// 1. Output that is not a terminal, or `TERM=dumb`, gives
 ///    [ImageProtocol.none].
-/// 2. `DART_TUI_IMAGES` set to `kitty`, `iterm2`, `blocks` or `none` gives
-///    that one. Use it for a terminal that is not in this list, such as VS
-///    Code with `terminal.integrated.enableImages` on (`iterm2`; the setting
-///    is off by default and a program cannot see it).
-/// 3. `DART_TUI_ACCESSIBLE` or `ACCESSIBLE` gives [ImageProtocol.none].
+/// 2. `DART_TUI_IMAGES` set to `kitty`, `iterm2`, `blocks` or `none` (also
+///    `off`, `0`, `false`) gives that one. Use it for a terminal that is not
+///    in this list, such as VS Code with `terminal.integrated.enableImages` on
+///    (`iterm2`; the setting is off by default and a program cannot see it).
+/// 3. `DART_TUI_ACCESSIBLE` or `ACCESSIBLE` (any value other than empty, `0`
+///    or `false`) gives [ImageProtocol.none].
 /// 4. Outside tmux, screen and Zellij, which do not pass images on: kitty and
-///    Ghostty give [ImageProtocol.kitty], iTerm2 and WezTerm give
-///    [ImageProtocol.iterm2].
+///    Ghostty give [ImageProtocol.kitty], iTerm2 and WezTerm (including
+///    `TERM=wezterm`) give [ImageProtocol.iterm2].
 /// 5. At least 256 colours (see [detectColorProfile]) gives
 ///    [ImageProtocol.halfBlocks].
 /// 6. Anything else gives [ImageProtocol.none].
@@ -69,8 +73,11 @@ ImageProtocol detectImageProtocol({
       return ImageProtocol.none;
   }
   bool isSet(String name) => (env[name] ?? '').isNotEmpty;
-  bool isOn(String name) =>
-      isSet(name) && env[name] != '0' && env[name]!.toLowerCase() != 'false';
+  bool isOn(String name) {
+    final v = env[name]?.trim().toLowerCase() ?? '';
+    return v.isNotEmpty && v != '0' && v != 'false';
+  }
+
   if (isOn('DART_TUI_ACCESSIBLE') || isOn('ACCESSIBLE')) {
     return ImageProtocol.none;
   }
@@ -79,6 +86,8 @@ ImageProtocol detectImageProtocol({
   final multiplexed = isSet('TMUX') ||
       isSet('STY') ||
       isSet('ZELLIJ') ||
+      isSet('ZELLIJ_SESSION_NAME') ||
+      program == 'tmux' ||
       term.startsWith('tmux') ||
       term.startsWith('screen');
   if (!multiplexed) {
@@ -89,6 +98,7 @@ ImageProtocol detectImageProtocol({
     }
     if (program == 'iTerm.app' ||
         program == 'WezTerm' ||
+        term.contains('wezterm') ||
         env['LC_TERMINAL'] == 'iTerm2') {
       return ImageProtocol.iterm2;
     }
@@ -106,12 +116,14 @@ ImageProtocol detectImageProtocol({
 /// cell is taken to be twice as high as it is wide. [alt] says what the
 /// picture shows; control characters are removed from it.
 ///
-/// [protocol] defaults to [detectImageProtocol]. Output that is not a terminal
-/// gets the line `[image: alt]`, whatever [protocol] is. So does a terminal
-/// that cannot show this file: Kitty and half blocks take only PNG, and a
-/// file that is damaged, over 10 MiB or over 10000 pixels wide or high is not
-/// sent. A file damaged inside its pixel data is sent as it is, and the
-/// terminal may show nothing for it.
+/// [protocol] defaults to [detectImageProtocol]. Output that is not a terminal,
+/// or `TERM=dumb`, gets the line `[image: alt]` (or `[image]` when [alt] is
+/// empty), whatever [protocol] is. So does a terminal that cannot show this
+/// file: Kitty and half blocks take only PNG (half blocks also refuse
+/// interlaced PNGs and PNGs over 16 million pixels), and a file that is
+/// damaged, over 10 MiB or over 10000 pixels wide or high is not sent. A file
+/// damaged inside its pixel data is sent as it is, and the terminal may show
+/// nothing for it.
 ///
 /// The picture stays in the scrollback. In a program use `ImageModel`.
 void printImage(
@@ -120,19 +132,44 @@ void printImage(
   int? height,
   String alt = '',
   ImageProtocol? protocol,
+}) =>
+    writeImage(stdout, bytes,
+        width: width, height: height, alt: alt, protocol: protocol);
+
+/// Internal: writes [printImage]'s output to [out].
+void writeImage(
+  StringSink out,
+  List<int> bytes, {
+  int width = 40,
+  int? height,
+  String alt = '',
+  ImageProtocol? protocol,
+  Map<String, String>? environment,
+  bool? isTerminal,
+  int? terminalColumns,
 }) {
-  final terminal = stdoutIsTerminal();
-  final columns = stdout.hasTerminal ? stdout.terminalColumns : 0;
-  stdout.write(encodeImage(
+  final env = environment ?? Platform.environment;
+  final terminal = isTerminal ?? stdoutIsTerminal();
+  final plain = isPlainOutput(env, terminal);
+  final columns = terminalColumns ?? _stdoutTerminalColumns();
+  out.write(encodeImage(
     ImageSource(bytes),
     width: columns > 0 ? math.min(width, columns) : width,
     height: height,
     alt: alt,
-    protocol: terminal
-        ? protocol ?? detectImageProtocol(isTerminal: true)
-        : ImageProtocol.none,
-    profile: detectColorProfile(isTerminal: terminal),
+    protocol: plain
+        ? ImageProtocol.none
+        : protocol ?? detectImageProtocol(environment: env, isTerminal: true),
+    profile: detectColorProfile(environment: env, isTerminal: terminal),
   ));
+}
+
+int _stdoutTerminalColumns() {
+  try {
+    return stdout.hasTerminal ? stdout.terminalColumns : 0;
+  } on StdoutException {
+    return 0;
+  }
 }
 
 /// Internal: what [printImage] writes.
@@ -164,18 +201,36 @@ String encodeImage(
   return text.isEmpty ? '[image]\n' : '[image: $text]\n';
 }
 
+final _bidiControls = RegExp(r'[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]');
+
 /// Internal: [alt] on one line, without control characters.
-String cleanAltText(String alt) =>
-    sanitizeOscText(alt.replaceAll(RegExp(r'\s+'), ' ')).trim();
+String cleanAltText(String alt) {
+  final cleaned = sanitizeOscText(alt.replaceAll(RegExp(r'\s+'), ' '))
+      .replaceAll(_bidiControls, '');
+  if (!cleaned.contains('\ufe0f')) return cleaned.trim();
+  final out = StringBuffer();
+  for (final grapheme in cleaned.characters) {
+    if (grapheme.contains('\ufe0f') &&
+        (grapheme.startsWith(' ') || graphemeWidth(grapheme) == 0)) {
+      out.write(grapheme.replaceAll('\ufe0f', ''));
+    } else {
+      out.write(grapheme);
+    }
+  }
+  return out.toString().trim();
+}
 
 const _maxBytes = 10 * 1024 * 1024;
 const _maxPixels = 10000; // Per side; kitty and Ghostty refuse more.
+final _random = math.Random();
 
 /// Internal: an image file, its size, and its forms for the terminal.
 final class ImageSource {
   ImageSource(List<int> bytes)
-      : bytes = bytes is Uint8List ? bytes : Uint8List.fromList(bytes) {
-    _info = this.bytes.length > _maxBytes ? null : _readInfo(this.bytes);
+      : bytes = bytes.length > _maxBytes
+            ? Uint8List(0)
+            : Uint8List.fromList(bytes) {
+    _info = this.bytes.isEmpty ? null : _readInfo(this.bytes);
   }
 
   final Uint8List bytes;
@@ -183,7 +238,7 @@ final class ImageSource {
 
   /// The Kitty image id, in the 24 bits a foreground colour holds. Ids are
   /// shared by all programs in a terminal, so it is random.
-  final int id = math.Random().nextInt(0xffffff) + 1;
+  final int id = _random.nextInt(0xffffff) + 1;
 
   /// Whether a program was asked to send the file, so that a new size does not
   /// need the file again.
@@ -254,7 +309,12 @@ final class ImageSource {
   /// The picture as `▀` cells, or null when [profile] has fewer than 256
   /// colours or the file cannot be decoded.
   String? halfBlocks(int columns, int rows, ColorProfile profile) {
-    if (profile.index < ColorProfile.ansi256.index) return null;
+    if (columns <= 0 ||
+        rows <= 0 ||
+        !supports(ImageProtocol.halfBlocks) ||
+        profile.index < ColorProfile.ansi256.index) {
+      return null;
+    }
     final pixels = _pixels;
     if (pixels == null) return null;
     final colors = pixels.scale(columns, rows * 2);
@@ -309,7 +369,7 @@ String kittyDelete(int id) => '\x1b_Ga=d,d=I,i=$id,q=2\x1b\\';
   try {
     info = switch (bytes) {
       [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...] => _pngInfo(data),
-      [0x47, 0x49, 0x46, 0x38, ...] => (
+      [0x47, 0x49, 0x46, 0x38, 0x37 || 0x39, 0x61, ...] => (
           png: false,
           width: data.getUint16(6, Endian.little),
           height: data.getUint16(8, Endian.little),
@@ -333,15 +393,19 @@ String kittyDelete(int id) => '\x1b_Ga=d,d=I,i=$id,q=2\x1b\\';
 /// Walks all chunks, so that a file that was cut short is refused.
 ({bool png, int width, int height})? _pngInfo(ByteData data) {
   const idat = 0x49444154, iend = 0x49454e44, ihdr = 0x49484452;
-  if (data.getUint32(12) != ihdr) return null;
+  if (data.getUint32(8) != 13 || data.getUint32(12) != ihdr) return null;
   var hasPixels = false;
-  for (var at = 8;; at += 12 + data.getUint32(at)) {
+  for (var at = 8;;) {
+    final length = data.getUint32(at);
     final type = data.getUint32(at + 4);
     if (type == idat) hasPixels = true;
-    if (type != iend) continue;
-    data.getUint32(at + 8); // Its checksum must be there too.
-    if (!hasPixels) return null;
-    return (png: true, width: data.getUint32(16), height: data.getUint32(20));
+    if (type == iend) {
+      if (length != 0) return null;
+      data.getUint32(at + 8); // Its checksum must be there too.
+      if (!hasPixels) return null;
+      return (png: true, width: data.getUint32(16), height: data.getUint32(20));
+    }
+    at += 12 + length;
   }
 }
 
@@ -354,12 +418,19 @@ String kittyDelete(int id) => '\x1b_Ga=d,d=I,i=$id,q=2\x1b\\';
       at++; // Fill byte.
       continue;
     }
+    if (marker == 0x00) return null;
+    if (marker == 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
+      at += 2;
+      continue;
+    }
     // C4, C8 and CC are tables, not frame headers.
     if (marker >= 0xc0 &&
         marker <= 0xcf &&
         marker != 0xc4 &&
         marker != 0xc8 &&
         marker != 0xcc) {
+      final length = data.getUint16(at + 2);
+      if (length < 8 || at + 2 + length > data.lengthInBytes) return null;
       return (
         png: false,
         width: data.getUint16(at + 7),
@@ -367,7 +438,9 @@ String kittyDelete(int id) => '\x1b_Ga=d,d=I,i=$id,q=2\x1b\\';
       );
     }
     if (marker == 0xd9 || marker == 0xda) return null;
-    at += 2 + data.getUint16(at + 2);
+    final length = data.getUint16(at + 2);
+    if (length < 2) return null;
+    at += 2 + length;
   }
 }
 

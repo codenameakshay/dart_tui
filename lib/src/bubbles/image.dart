@@ -60,7 +60,7 @@ final class ImageModel extends Model {
   /// [detectImageProtocol], first for this process and then, from the first
   /// [EnvMsg], for the environment of the program. [ImageProtocol.iterm2]
   /// pictures do not survive a redraw, so they are drawn as half blocks.
-  /// Pass it in tests, so that they do not depend on the terminal.
+  /// Pass [protocol] in tests, so that they do not depend on the terminal.
   ImageModel({
     required List<int> bytes,
     int width = 40,
@@ -77,6 +77,7 @@ final class ImageModel extends Model {
           protocol ?? detectImageProtocol(),
           protocol != null,
           Platform.environment,
+          null,
         );
 
   ImageModel._(
@@ -88,6 +89,7 @@ final class ImageModel extends Model {
     this.protocol,
     this._forced,
     this._environment,
+    this._terminalName,
   );
 
   final ImageSource _source;
@@ -109,6 +111,7 @@ final class ImageModel extends Model {
 
   final bool _forced;
   final Map<String, String> _environment;
+  final String? _terminalName;
 
   // The last half-block drawing and the colours it was made for.
   String? _blocks;
@@ -151,15 +154,21 @@ final class ImageModel extends Model {
   /// The same picture in at most [width] x [height] cells, and the command
   /// that tells the terminal. Run it, or the picture has the wrong size.
   (ImageModel, Cmd?) resize(int width, [int? height]) {
-    final next = ImageModel._(
-        _source, width, height, alt, altStyle, protocol, _forced, _environment);
+    final next = ImageModel._(_source, width, height, alt, altStyle, protocol,
+        _forced, _environment, _terminalName);
     final (columns, rows) = next._size;
     if (!_isKitty || columns == 0 || next._size == _size) return (next, null);
-    if (!_source.isSent) return (next, next.init());
     return (
       next,
-      () => KittyImageMsg(_source.id, _source.kittyPlace(columns, rows),
-          keeps: true)
+      () {
+        if (!_source.isSent) {
+          _source.isSent = true;
+          return KittyImageMsg(_source.id, _source.kittyTransmit(columns, rows),
+              keeps: true);
+        }
+        return KittyImageMsg(_source.id, _source.kittyPlace(columns, rows),
+            keeps: true);
+      }
     );
   }
 
@@ -173,25 +182,45 @@ final class ImageModel extends Model {
   @override
   (ImageModel, Cmd?) update(Msg msg) => switch (msg) {
         ResumeMsg() => (this, init()),
-        EnvMsg(:final environment) when !_forced => _follow(environment),
+        EnvMsg(:final environment) when !_forced =>
+          _use(_detect(environment, _terminalName), environment, _terminalName),
         CapabilityMsg(:final content)
             when !_forced && content.startsWith('TN=') =>
-          switch (detectImageProtocol(
-            environment: {..._environment, 'TERM': content.substring(3)},
-          )) {
-            ImageProtocol.kitty => _use(ImageProtocol.kitty, _environment),
-            _ => (this, null),
-          },
+          _use(
+            _detect(_environment, content.substring(3)),
+            _environment,
+            content.substring(3),
+          ),
         _ => (this, null),
       };
 
-  (ImageModel, Cmd?) _follow(Map<String, String> environment) =>
-      _use(detectImageProtocol(environment: environment), environment);
+  static ImageProtocol _detect(Map<String, String> env, String? terminalName) {
+    final base = detectImageProtocol(environment: env);
+    if (terminalName == null || base == ImageProtocol.kitty) return base;
+    final term = (env['TERM'] ?? '').toLowerCase();
+    if (env['TERM'] == 'dumb' ||
+        term.startsWith('tmux') ||
+        term.startsWith('screen')) {
+      return base;
+    }
+    return detectImageProtocol(
+              environment: {...env, 'TERM': terminalName},
+            ) ==
+            ImageProtocol.kitty
+        ? ImageProtocol.kitty
+        : base;
+  }
 
-  (ImageModel, Cmd?) _use(ImageProtocol next, Map<String, String> env) {
-    final model =
-        ImageModel._(_source, width, height, alt, altStyle, next, _forced, env);
-    return (model, next == protocol ? null : model.init());
+  (ImageModel, Cmd?) _use(
+      ImageProtocol next, Map<String, String> env, String? terminalName) {
+    final model = ImageModel._(_source, width, height, alt, altStyle, next,
+        _forced, env, terminalName);
+    if (next == protocol) return (model, null);
+    if (next == ImageProtocol.kitty) return (model, model.init());
+    if (protocol == ImageProtocol.kitty && _source.isSent) {
+      return (model, dispose());
+    }
+    return (model, null);
   }
 
   @override
@@ -215,18 +244,24 @@ final class ImageModel extends Model {
   String _altBox(int columns, int rows) {
     final text = alt.isEmpty ? 'image' : alt;
     if (columns < 5 || rows < 3) {
-      return _center(
-          columns, rows, altStyle.render(truncate('[$text]', columns)));
+      return _center(columns, rows, _styleLine('[$text]', columns));
     }
     final lines = Style(width: columns - 4, wordWrap: true)
         .render(text)
         .split('\n')
         .take(rows - 2)
-        .map((line) => altStyle.render(truncate(line.trimRight(), columns - 4)))
+        .map((line) => _styleLine(line.trimRight(), columns - 4))
         .join('\n');
     return const Style(border: Border.rounded)
         .render(_center(columns - 2, rows - 2, lines));
   }
+
+  String _styleLine(String text, int maxWidth) => truncate(
+      altStyle
+          .withInline(true)
+          .render(truncate(text, maxWidth))
+          .replaceAll('\n', ' '),
+      maxWidth);
 
   // Vertical first: it adds empty rows, which the horizontal step fills.
   static String _center(int width, int height, String text) => placeHorizontal(
