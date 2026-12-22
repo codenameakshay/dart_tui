@@ -40,12 +40,13 @@ import 'tree.dart';
 /// theme, make the components again with the new styles. [auto] needs no
 /// switch: its colours follow the terminal background on every render.
 ///
-/// The themes other than [catppuccin], [nord] and [dracula] have a contrast of
-/// at least 4.5:1 for text and 3:1 for borders in true colour (7:1 for the
-/// high-contrast themes). The component styles also mark the selected and
-/// focused item without colour (reverse video, bold, underline, border shape
-/// or a pointer), so they work with `NO_COLOR`, in 16-colour terminals, and
-/// in plain mode (where style codes are stripped).
+/// In true colour, the themes other than [catppuccin], [nord] and [dracula]
+/// have a contrast of at least 4.5:1 for text (7:1 in the high-contrast
+/// themes) and 3:1 for borders. The component styles also mark the selected
+/// and focused item without colour (reverse video, bold, underline, border
+/// shape or a pointer), so they work with `NO_COLOR` and in 16-colour
+/// terminals. Plain mode removes all styles, so only pointers and border shapes
+/// are left there.
 final class Theme {
   /// Creates a theme from one [Style] per role.
   ///
