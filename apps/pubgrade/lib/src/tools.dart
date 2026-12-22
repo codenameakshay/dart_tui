@@ -162,8 +162,10 @@ bool matchesCommandLine(String commandLine, String arguments, {String? tool}) {
   final argsPattern = RegExp('(?:^|\\s)${RegExp.escape(arguments)}(?:\\s|\$)');
   if (!argsPattern.hasMatch(commandLine)) return false;
   if (tool != null && tool.isNotEmpty) {
+    // flutter is a script that becomes `dart .../flutter_tools.snapshot`, so
+    // the name can go on after a `_`, but not with a letter or a digit.
     final toolPattern = RegExp(
-      '(?:^|[\\s/\\\\"\'])${RegExp.escape(tool)}(?:\\.exe|\\.bat|\\.cmd)?(?:[\\s"\']|\$)',
+      '(?:^|[\\s/\\\\"\'])${RegExp.escape(tool)}(?![a-z0-9])',
       caseSensitive: false,
     );
     if (!toolPattern.hasMatch(commandLine)) return false;

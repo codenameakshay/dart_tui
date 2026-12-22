@@ -21,18 +21,20 @@ const _version = '0.1.0';
 Future<Never> runApp(List<String> args) =>
     createRunner().runAndExit(withDefaultCommand(args));
 
+/// The runner's flags that can stand before the command.
+const _globalFlags = {
+  '-v',
+  '--verbose',
+  '-q',
+  '--quiet',
+  '--color',
+  '--no-color',
+  '--plain',
+};
+
 /// [args] with `upgrade` in front, unless they name a command or ask for help
 /// or the version: `pubgrade --all` means `pubgrade upgrade --all`.
 List<String> withDefaultCommand(List<String> args) {
-  const globals = {
-    '-v',
-    '--verbose',
-    '-q',
-    '--quiet',
-    '--color',
-    '--no-color',
-    '--plain',
-  };
   const own = {
     'upgrade',
     'restore',
@@ -44,7 +46,7 @@ List<String> withDefaultCommand(List<String> args) {
     '--version',
   };
   var i = 0;
-  while (i < args.length && globals.contains(args[i])) {
+  while (i < args.length && _globalFlags.contains(args[i])) {
     i++;
   }
   if (i < args.length && own.contains(args[i])) return args;
@@ -70,16 +72,7 @@ bool _wantsJson(List<String> args) {
   if (beforeSep.any(const {'-h', '--help', '--version'}.contains)) {
     return false;
   }
-  const globals = {
-    '-v',
-    '--verbose',
-    '-q',
-    '--quiet',
-    '--color',
-    '--no-color',
-    '--plain',
-  };
-  final first = beforeSep.where((a) => !globals.contains(a)).firstOrNull;
+  final first = beforeSep.where((a) => !_globalFlags.contains(a)).firstOrNull;
   return first == 'upgrade';
 }
 

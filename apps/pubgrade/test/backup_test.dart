@@ -346,6 +346,17 @@ void main() {
       matchesCommandLine('/usr/bin/python3 -c "# latest"', 'test'),
       isFalse,
     );
+    // What `flutter pub get` really runs as, after its script's `exec`.
+    expect(
+      matchesCommandLine(
+        '/sdk/bin/cache/dart-sdk/bin/dartvm '
+            '--packages=/sdk/packages/flutter_tools/.dart_tool/package_config.json '
+            '/sdk/bin/cache/flutter_tools.snapshot pub get --no-example',
+        'pub get --no-example',
+        tool: 'flutter',
+      ),
+      isTrue,
+    );
     expect(
       matchesCommandLine('/usr/bin/other test', 'test', tool: 'dart'),
       isFalse,
