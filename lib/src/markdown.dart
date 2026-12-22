@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:characters/characters.dart';
 
 import 'bubbles/style.dart';
+import 'bubbles/viewport.dart' show ViewportModel;
 import 'grapheme_width.dart';
 import 'markdown_parser.dart';
 import 'msg.dart';
@@ -216,17 +217,18 @@ final class MarkdownStyles {
 ///
 /// **What it does not read.** Footnotes, math, definition lists, front
 /// matter, and link definitions that span lines are shown as plain text. Known
-/// HTML tags and comments are dropped and their content is kept, so `<br>`
-/// starts a new line but `<b>` has no effect; anything else in angle brackets
-/// stays, so `List<int>` is readable. Quotes and lists nest up to 16 levels;
-/// deeper markers are shown as text. It follows CommonMark for everyday
-/// documents, not in every edge case.
+/// HTML tags are dropped and their content is kept, so `<br>` starts a new
+/// line but `<b>` has no effect; HTML comments are dropped; anything else in
+/// angle brackets stays, so `List<int>` is readable. Quotes and lists nest up
+/// to 16 levels; deeper markers are shown as text. It follows CommonMark for
+/// everyday documents, not in every edge case.
 ///
 /// **Links.** With [hyperlinks] on, the text of an `http`, `https` or `mailto`
 /// link is clickable (OSC 8), and its URL is only shown when the text looks
 /// like another URL. With it off, the URL follows the text in brackets. The
-/// default is [detectHyperlinks]. Links with any other scheme, and relative
-/// ones, are never clickable.
+/// default is [detectHyperlinks]. Links with any other scheme, relative URLs,
+/// and very long URLs are never clickable, and show their URL in brackets even
+/// when [hyperlinks] is on.
 ///
 /// **Narrow widths.** Long words and code lines break at [width]. Columns of
 /// a table that does not fit shrink and their cells wrap; when a column would
@@ -240,8 +242,9 @@ final class MarkdownStyles {
 /// backticks too.
 ///
 /// It never throws on malformed markdown. Escape sequences, control characters
-/// and bidirectional overrides in [markdown] are removed, also when they are
-/// written as entities, so text from outside cannot drive the terminal.
+/// and bidirectional overrides in [markdown] cannot drive the terminal: raw
+/// ones are removed, and numeric entities for them become U+FFFD (or a space
+/// for tab and line breaks).
 String renderMarkdown(
   String markdown, {
   int width = 80,
@@ -257,24 +260,30 @@ String renderMarkdown(
     plain: plain,
     hyperlinks: !plain && (hyperlinks ?? detectHyperlinks()),
   );
-  return renderer
-      .blocks(document.blocks, width, _textStyle(styles.text))
-      .join('\n');
+  final lines =
+      renderer.blocks(document.blocks, width, _textStyle(styles.text));
+  while (lines.isNotEmpty && lines.last.isEmpty) {
+    lines.removeLast();
+  }
+  return lines.join('\n');
 }
 
 /// Whether the terminal is known to support hyperlinks (OSC 8).
 ///
 /// There is no reliable query for it, so this goes by [environment] (default
-/// [Platform.environment]). `FORCE_HYPERLINK` decides when it is set: `0` and
-/// `false` mean no. Otherwise iTerm2, WezTerm, VS Code, Ghostty, kitty,
-/// Alacritty, foot, Windows Terminal, and VTE terminals from 0.50 give true,
-/// and everything else, such as Apple Terminal or an unknown one, false.
+/// [Platform.environment]). `FORCE_HYPERLINK` decides when it is set after
+/// trimming (empty or whitespace-only values are ignored): `0` and `false`
+/// mean no. Otherwise `TERM=dumb` returns `false`, while iTerm2, WezTerm,
+/// VS Code, Ghostty, kitty, Alacritty, foot, Windows Terminal, and VTE
+/// terminals from 0.50 give true, and everything else, such as Apple Terminal
+/// or an unknown one, false.
 bool detectHyperlinks({Map<String, String>? environment}) {
   final env = environment ?? Platform.environment;
-  if (env['FORCE_HYPERLINK'] case final forced? when forced.isNotEmpty) {
+  if (env['FORCE_HYPERLINK']?.trim() case final forced?
+      when forced.isNotEmpty) {
     return forced != '0' && forced.toLowerCase() != 'false';
   }
-  final term = env['TERM'] ?? '';
+  final term = (env['TERM'] ?? '').toLowerCase();
   if (term == 'dumb') return false;
   return const {'iTerm.app', 'WezTerm', 'vscode', 'ghostty'}
           .contains(env['TERM_PROGRAM']) ||
@@ -585,7 +594,9 @@ final class _Renderer {
 
   static final _spaces = RegExp('[ \t]+');
   static final _urlText =
-      RegExp(r'^\s*(?:https?://|www\.)', caseSensitive: false);
+      RegExp(r'^\s*(?:https?://|www\.|mailto:)', caseSensitive: false);
+  static final _explicitScheme =
+      RegExp(r'^(https?://|mailto:)', caseSensitive: false);
 
   List<_Run> _inlines(String text, Style base) {
     final spans = parseInlines(text, references);
@@ -604,11 +615,17 @@ final class _Renderer {
 
     final linkText = StringBuffer();
     var struck = false;
+    MdLink? lastLink;
+    String? lastUrl;
     for (var i = 0; i < spans.length; i++) {
       final span = spans[i];
       final link = span.link;
-      final url =
-          link == null || !hyperlinks ? null : _safeUrl(link.destination);
+      if (!identical(link, lastLink)) {
+        lastLink = link;
+        lastUrl =
+            link == null || !hyperlinks ? null : _safeUrl(link.destination);
+      }
+      final url = lastUrl;
       final style = _spanStyle(span, base);
 
       final strike = span.flags & MdFlag.strike != 0;
@@ -628,8 +645,8 @@ final class _Renderer {
       if (link == null) continue;
       linkText.write(span.text);
       if (i + 1 < spans.length && identical(spans[i + 1].link, link)) continue;
-      final target = link.destination.trim();
-      if (_showsUrl(linkText.toString(), target)) {
+      final target = link.destination.trim().replaceAll('\t', ' ');
+      if (_showsUrl(linkText.toString(), target, clickable: url != null)) {
         add(' ', base, null);
         add('($target)', _over(styles.linkUrl, base), url);
       }
@@ -653,24 +670,31 @@ final class _Renderer {
     return style;
   }
 
-  bool _showsUrl(String text, String target) {
+  bool _showsUrl(String text, String target, {required bool clickable}) {
     if (target.isEmpty || target.startsWith('#')) return false;
-    if (hyperlinks && !_urlText.hasMatch(text)) return false;
+    final textScheme = _explicitScheme.firstMatch(text.trim())?[1];
+    final targetScheme = _explicitScheme.firstMatch(target)?[1];
+    if (textScheme != null &&
+        targetScheme != null &&
+        textScheme.toLowerCase() != targetScheme.toLowerCase()) {
+      return true;
+    }
+    if (clickable && !_urlText.hasMatch(text)) return false;
     return _bareTarget(text) != _bareTarget(target);
   }
 
   static String _bareTarget(String url) => url
       .trim()
-      .replaceFirst(RegExp('^(?:https?://|mailto:)', caseSensitive: false), '')
+      .replaceFirst(_explicitScheme, '')
       .replaceFirst(RegExp(r'/$'), '');
 
   static final _scheme =
-      RegExp('^(?:https?://|mailto:)[^/]', caseSensitive: false);
+      RegExp(r'^(?:https?://|mailto:)[^/\s]', caseSensitive: false);
 
   /// [url] for an OSC 8 sequence, or null when it must not be clickable.
   static String? _safeUrl(String url) {
     final target = url.trim();
-    if (!_scheme.hasMatch(target)) return null;
+    if (target.length > 2000 || !_scheme.hasMatch(target)) return null;
     // OSC 8 allows printable ASCII only. Terminals ignore very long URLs.
     final encoded = target.replaceAllMapped(
         RegExp(r'[^\x21-\x7e]+'), (m) => Uri.encodeComponent(m[0]!));
@@ -744,7 +768,9 @@ final class _Renderer {
         continue;
       }
       final space = words && char == ' ';
-      final size = char.length == 1 && char.codeUnitAt(0) < 0x7f
+      final size = char.length == 1 &&
+              char.codeUnitAt(0) >= 0x20 &&
+              char.codeUnitAt(0) < 0x7f
           ? 1
           : graphemeWidth(char);
       // A mark at the start of a line would join the prefix before it.
@@ -754,7 +780,11 @@ final class _Renderer {
       }
       if (size > width) {
         if (at > start) emit(start, at);
-        lines.add((text: '?', width: 1));
+        while (ends[run] <= at) {
+          run++;
+        }
+        lines
+            .add((text: _paint('?', runs[run].style, runs[run].url), width: 1));
         next(offset);
         continue;
       }

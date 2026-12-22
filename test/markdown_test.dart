@@ -211,6 +211,12 @@ void main() {
     cases.forEach((source, expected) {
       test(source.replaceAll('\n', '⏎'), () => expect(plain(source), expected));
     });
+
+    test('fenced code block ending with blank lines has no trailing newline',
+        () {
+      expect(plain('```\na\n\n```'), '  a');
+      expect(styled('```\na\n\n```'), isNot(endsWith('\n')));
+    });
   });
 
   group('links', () {
@@ -236,6 +242,36 @@ void main() {
           'https://bank.com (https://evil.com)');
       expect(stripAnsi(styled('[www.bank.com](https://evil.com)')),
           'www.bank.com (https://evil.com)');
+    });
+
+    test('show the URL on scheme downgrade', () {
+      const source = '[https://bank.com](http://bank.com)';
+      const expected = 'https://bank.com (http://bank.com)';
+      expect(stripAnsi(styled(source)), expected);
+      expect(stripAnsi(renderMarkdown(source, hyperlinks: false)), expected);
+      expect(plain(source), expected);
+    });
+
+    test('show the URL when mailto text claims another target', () {
+      expect(stripAnsi(styled('[mailto:a@bank.com](mailto:evil@x.y)')),
+          'mailto:a@bank.com (mailto:evil@x.y)');
+      expect(stripAnsi(styled('[mailto:a@bank.com](https://evil.com)')),
+          'mailto:a@bank.com (https://evil.com)');
+    });
+
+    test('show the URL when not clickable even with hyperlinks on', () {
+      for (final (source, expected) in [
+        ('[guide](doc/guide.md)', 'guide (doc/guide.md)'),
+        ('[x](ssh://host)', 'x (ssh://host)'),
+      ]) {
+        final out = styled(source);
+        expect(out, isNot(contains('\x1b]8')), reason: source);
+        expect(stripAnsi(out), expected, reason: source);
+      }
+    });
+
+    test('are not clickable for mailto with a leading space', () {
+      expect(styled('[a](<mailto: a@b>)'), isNot(contains('\x1b]8')));
     });
 
     test('are clickable for http, https and mailto only', () {
@@ -293,6 +329,11 @@ void main() {
       {'FORCE_HYPERLINK': '', 'TERM': 'foot'}: true,
       {'FORCE_HYPERLINK': '0', 'TERM': 'foot'}: false,
       {'FORCE_HYPERLINK': 'false', 'TERM': 'foot'}: false,
+      {'TERM': 'XTERM-KITTY'}: true,
+      {'TERM': 'DUMB', 'TERM_PROGRAM': 'iTerm.app'}: false,
+      {'FORCE_HYPERLINK': ' 0 ', 'TERM': 'foot'}: false,
+      {'FORCE_HYPERLINK': ' false ', 'TERM': 'foot'}: false,
+      {'FORCE_HYPERLINK': '   '}: false,
     };
     cases.forEach((env, expected) {
       test('$env', () => expect(detectHyperlinks(environment: env), expected));
@@ -347,6 +388,27 @@ void main() {
       final out = styled('[a](https://x.y/${'é' * 900})');
       expect(out, isNot(contains('\x1b]8')));
     });
+
+    test('tabs in angle-bracket link destinations do not leak or overflow', () {
+      const inline = '[a](<https://x.y/a\tb>)';
+      const ref = '[r]\n\n[r]: <x\t\t\ty>';
+      const spoofed = '[https://bank.com](<https://evil.com/a\tb>)';
+      for (final source in [inline, ref]) {
+        expect(plain(source), isNot(contains('\t')), reason: source);
+      }
+      for (final width in [5, 10, 20]) {
+        for (final out in [
+          renderMarkdown(inline, width: width, hyperlinks: false),
+          renderMarkdown(ref, width: width, hyperlinks: false),
+          styled(spoofed, width: width),
+        ]) {
+          for (final line in out.split('\n')) {
+            expect(getWidth(line), lessThanOrEqualTo(width),
+                reason: 'width $width: $line');
+          }
+        }
+      }
+    });
   });
 
   group('width', () {
@@ -387,6 +449,18 @@ void main() {
       expect(plain('寿司が好き', 3), '寿\n司\nが\n好\nき');
       expect(plain('a 寿 b', 1), 'a\n?\nb');
       expect(plain('👨‍👩‍👧 family', 2).split('\n').first, '👨‍👩‍👧');
+    });
+
+    test('width-1 fallback keeps style and link', () {
+      expect(
+        styled('**寿司**', width: 1, styles: marks),
+        '\x1b[1m?\x1b[0m\n\x1b[1m?\x1b[0m',
+      );
+      const linked = '\x1b]8;;https://x.y\x1b\\\x1b[4m?\x1b[0m\x1b]8;;\x1b\\';
+      expect(
+        styled('[寿司](https://x.y)', width: 1, styles: marks),
+        '$linked\n$linked',
+      );
     });
 
     test('a grapheme that crosses styles is measured as one', () {
