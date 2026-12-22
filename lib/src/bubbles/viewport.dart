@@ -64,6 +64,7 @@ final class ViewportModel extends Model {
     this.yOffset = 0,
     this.xOffset = 0,
     this.softWrap = true,
+    this.wordWrap = false,
     this.fillHeight = false,
     this.gutterBuilder,
     this.lineStyleBuilder,
@@ -78,7 +79,7 @@ final class ViewportModel extends Model {
     this.searchCaseSensitive = false,
   })  : highlights = List<ViewportHighlight>.unmodifiable(highlights),
         _logicalLines = _splitLines(content),
-        _rows = _computeRows(content, width, softWrap, gutterBuilder),
+        _rows = _computeRows(content, width, softWrap, wordWrap, gutterBuilder),
         _derived = _ViewportDerived();
 
   ViewportModel._reuseRows({
@@ -88,6 +89,7 @@ final class ViewportModel extends Model {
     required this.yOffset,
     required this.xOffset,
     required this.softWrap,
+    required this.wordWrap,
     required this.fillHeight,
     required this.gutterBuilder,
     required this.lineStyleBuilder,
@@ -114,6 +116,17 @@ final class ViewportModel extends Model {
   final int yOffset;
   final int xOffset;
   final bool softWrap;
+
+  /// Whether [softWrap] breaks lines at spaces instead of at any character.
+  /// Default false. Does nothing without [softWrap].
+  ///
+  /// A word is cut only when it is longer than the row. So is a long text
+  /// without spaces, such as Japanese.
+  ///
+  /// The spaces at a break stay at the end of the row, so the next one starts
+  /// with a word. Spaces that do not fit there are not drawn, but still count
+  /// for [ViewportHighlight] and search.
+  final bool wordWrap;
   final bool fillHeight;
   final ViewportGutterBuilder? gutterBuilder;
   final ViewportLineStyleBuilder? lineStyleBuilder;
@@ -206,6 +219,7 @@ final class ViewportModel extends Model {
         yOffset: yOffset ?? this.yOffset,
         xOffset: xOffset ?? this.xOffset,
         softWrap: this.softWrap,
+        wordWrap: wordWrap,
         fillHeight: fillHeight ?? this.fillHeight,
         gutterBuilder: gutterBuilder,
         lineStyleBuilder: lineStyleBuilder,
@@ -233,6 +247,7 @@ final class ViewportModel extends Model {
       yOffset: yOffset ?? this.yOffset,
       xOffset: xOffset ?? this.xOffset,
       softWrap: nextSoftWrap,
+      wordWrap: wordWrap,
       fillHeight: fillHeight ?? this.fillHeight,
       gutterBuilder: gutterBuilder,
       lineStyleBuilder: lineStyleBuilder,
@@ -534,6 +549,7 @@ final class ViewportModel extends Model {
     String content,
     int width,
     bool softWrap,
+    bool wordWrap,
     ViewportGutterBuilder? gutterBuilder,
   ) {
     final lines = _splitLines(content);
@@ -551,9 +567,10 @@ final class ViewportModel extends Model {
         final step = softWrap ? available : math.max(1, line.length);
         var start = 0;
         do {
-          final end = math.min(start + step, line.length);
+          final edge = math.min(start + step, line.length);
+          final end = wordWrap ? _wordEnd(line, start, edge) : edge;
           rows.add(_ViewportRow(
-              line.substring(start, end), lineIndex, start, end,
+              line.substring(start, math.min(edge, end)), lineIndex, start, end,
               isSoftWrap: start > 0, open: open, close: close));
           start = end;
         } while (start < line.length);
@@ -578,19 +595,27 @@ final class ViewportModel extends Model {
         _dropEndedStyles(state);
       }
 
-      for (final token in tokenizeAnsi(line)) {
+      final tokens = tokenizeAnsi(line);
+      final breaks =
+          softWrap && wordWrap ? _wordBreaks(tokens, available) : null;
+      for (final token in tokens) {
         if (_isCutEscape(token)) continue;
         if (token.isControl) {
           state.accept(token.value);
           pending.write(token.value);
           continue;
         }
-        if (softWrap && cells > 0 && cells + token.width > available) {
+        if (breaks?.contains(end) ??
+            softWrap && cells > 0 && cells + token.width > available) {
           endRow();
           text = StringBuffer();
           pending.clear();
           start = end;
           cells = 0;
+        }
+        if (breaks != null && token.isSpace && cells >= available) {
+          end++; // A space at a break that does not fit.
+          continue;
         }
         if (end == start) {
           open = state.openSequence;
@@ -599,14 +624,57 @@ final class ViewportModel extends Model {
           text.write(pending);
           pending.clear();
         }
+        end++;
         text.write(token.value);
         cells += token.width;
-        end++;
         close = state.closeSequence;
       }
       endRow();
     }
     return List<_ViewportRow>.unmodifiable(rows);
+  }
+
+  /// Where the row from [start] ends in a printable ASCII [line] that has room
+  /// up to [edge]: after the last space, and the spaces after [edge].
+  static int _wordEnd(String line, int start, int edge) {
+    if (edge == line.length) return edge;
+    var end = edge;
+    while (end < line.length && line.codeUnitAt(end) == 0x20) {
+      end++;
+    }
+    if (end > edge) return end;
+    final space = line.lastIndexOf(' ', edge - 1);
+    return space >= start ? space + 1 : edge;
+  }
+
+  /// [_wordEnd] for all rows of [tokens]: the graphemes that start a new row.
+  static Set<int> _wordBreaks(List<AnsiToken> tokens, int available) {
+    final breaks = <int>{};
+    var cells = 0;
+    int? word; // The first grapheme after a space in this row.
+    var wordCells = 0;
+    var index = 0;
+    for (final token in tokens) {
+      if (token.isControl || _isCutEscape(token)) continue;
+      if (token.isSpace) {
+        word = index + 1;
+        wordCells = 0;
+      } else if (token.width > 0) {
+        if (cells + token.width > available && word != null) {
+          breaks.add(word);
+          cells = wordCells;
+          word = null;
+        }
+        if (cells + token.width > available && cells > 0) {
+          breaks.add(index);
+          cells = 0;
+        }
+        wordCells += token.width;
+      }
+      cells += token.width;
+      index++;
+    }
+    return breaks;
   }
 
   static final _sgrRe = RegExp('\x1b\\[([0-9;:]*)m');
