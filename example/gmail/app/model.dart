@@ -403,7 +403,7 @@ final class AppModel extends Model {
 
     if (msg is MouseClickMsg && m.button == MouseButton.left) {
       // Header tab hit-test (row 0).
-      if (m.y == 0 && height > 0 && m.x >= 0 && m.x < width) {
+      if (m.y == 0) {
         final bounds = <(int, int, int)>[];
         renderHeader(
           width: width,
@@ -419,7 +419,7 @@ final class AppModel extends Model {
         return (this, null);
       }
       // List pane rows.
-      if (list.contains(m.x, m.y) && list.width >= 4) {
+      if (list.contains(m.x, m.y)) {
         final localY = m.y - list.y - 1; // minus frame top
         final visibleRows = min(currentPage.length, max(0, list.height - 2));
         if (localY >= 0 && localY < visibleRows) {

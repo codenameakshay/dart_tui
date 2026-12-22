@@ -8,7 +8,8 @@ import 'msg.dart' show Mouse;
 /// that row or column. See [splitCells] for the exact rules.
 ///
 /// Bounds are in cells. When [min] is above [max], [min] wins. Negative
-/// values count as 0.
+/// values count as 0. Percentages are read to a thousandth and count as at
+/// most 1000, and weights count as at most 1000000.
 final class LayoutSize {
   /// Exactly [cells] cells.
   const LayoutSize.fixed(int cells) : this._(_Kind.fixed, cells, cells, cells);
@@ -38,13 +39,14 @@ final class LayoutSize {
   final int? max;
 
   int get _low => math.max(0, min);
-  int _high(int limit) =>
-      max == null ? math.max(_low, limit) : math.max(_low, max!);
 
-  num get _cleanAmount {
-    if (_amount.isNaN || _amount <= 0) return 0;
-    if (_amount.isInfinite) return double.maxFinite;
-    return _amount;
+  /// The share as a whole number, so that ties are exact: thousandths of a
+  /// percent, or the weight. Capped, so that the arithmetic cannot overflow.
+  int get _share {
+    if (!(_amount > 0)) return 0; // Also NaN.
+    return _kind == _Kind.percent
+        ? (math.min(_amount, 1000) * 1000).round()
+        : math.min(_amount, 1000000).toInt();
   }
 }
 
@@ -91,98 +93,40 @@ List<({int start, int size})> splitCells(
 }) {
   if (sizes.isEmpty) return const [];
   total = math.max(0, total);
-  final g = math.max(0, gap);
-  final cells = [for (final s in sizes) s._low];
+  gap = gap.clamp(0, total);
+  final cells = [for (final s in sizes) math.min(s._low, total)];
 
   // What the gaps, percent and fill children can use above the minimums.
-  var spare = total;
-  for (final c in cells) {
-    if (c >= spare) {
-      spare = 0;
-      break;
-    }
-    spare -= c;
-  }
-  final gapCount = sizes.length - 1;
-  final gaps = g == 0 || gapCount == 0
-      ? 0
-      : (spare ~/ g < gapCount ? spare : g * gapCount);
-  if (spare > gaps) {
-    final available = total - gaps;
-    _grow(
-        sizes, cells, _Kind.percent, spare - gaps, _percents(sizes, available));
-    final used = cells.fold<int>(0, (sum, c) => sum + c);
-    _grow(sizes, cells, _Kind.fill, available - used,
-        [for (final s in sizes) s._high(available)]);
+  final spare = math.max(0, total - _sum(cells));
+  var gapsLeft = math.min(gap * (sizes.length - 1), spare);
+  final available = total - gapsLeft;
+  if (spare > gapsLeft) {
+    int bound(int i, int wanted) =>
+        math.max(cells[i], math.min(wanted, sizes[i].max ?? total));
+
+    // 100% is 100000 thousandths. Without a percent child these are all 0.
+    final percents = _divide(available, 100000, [
+      for (final s in sizes) s._kind == _Kind.percent ? s._share : 0,
+    ]);
+    _grow(sizes, cells, _Kind.percent, available - _sum(cells),
+        [for (final (i, p) in percents.indexed) bound(i, p)]);
+    _grow(sizes, cells, _Kind.fill, available - _sum(cells),
+        [for (var i = 0; i < sizes.length; i++) bound(i, total)]);
   }
 
   final spans = <({int start, int size})>[];
   var start = 0;
-  var gapsLeft = gaps;
   for (final wanted in cells) {
     final size = math.min(wanted, total - start);
     spans.add((start: start, size: size));
-    final after = math.min(g, gapsLeft);
+    final after = math.min(gap, gapsLeft);
     gapsLeft -= after;
     start += size + after;
   }
   return spans;
 }
 
-/// The size each percent child wants, before the others are considered.
-List<int> _percents(List<LayoutSize> sizes, int available) {
-  final result = [for (final s in sizes) s._low];
-  final sub = <int>[];
-  for (final (i, s) in sizes.indexed) {
-    if (s._kind != _Kind.percent) continue;
-    final p = s._cleanAmount;
-    if (p >= 100) {
-      result[i] = available.clamp(s._low, s._high(available));
-    } else if (p > 0) {
-      sub.add(i);
-    }
-  }
-  if (sub.isEmpty) return result;
-
-  final allInt = sub.every((i) => _isExactInt(sizes[i]._cleanAmount));
-  final denom = allInt ? BigInt.from(100) : BigInt.from(100) << 52;
-  final bigAvail = BigInt.from(available);
-  final floors = List<int>.filled(sub.length, 0);
-  final rems = List<BigInt>.filled(sub.length, BigInt.zero);
-  var remSum = BigInt.zero;
-  for (var n = 0; n < sub.length; n++) {
-    final p = sizes[sub[n]]._cleanAmount;
-    final scaled =
-        allInt ? BigInt.from(p.toInt()) : _scaleSubPercent(p.toDouble());
-    final numer = bigAvail * scaled;
-    floors[n] = (numer ~/ denom).toInt();
-    rems[n] = numer % denom;
-    remSum += rems[n];
-  }
-  final left = ((remSum * BigInt.two + denom) ~/ (denom * BigInt.two)).toInt();
-  final order = [for (var n = 0; n < sub.length; n++) n]..sort((a, b) {
-      final byRem = rems[b].compareTo(rems[a]);
-      return byRem != 0 ? byRem : a.compareTo(b);
-    });
-  for (final n in order.take(left)) {
-    floors[n]++;
-  }
-  for (var n = 0; n < sub.length; n++) {
-    final i = sub[n];
-    result[i] = floors[n].clamp(sizes[i]._low, sizes[i]._high(available));
-  }
-  return result;
-}
-
-bool _isExactInt(num value) =>
-    value is int ||
-    (value <= 0x1fffffffffffff && value == value.truncateToDouble());
-
-BigInt _scaleSubPercent(double p) {
-  final whole = p.floor();
-  final frac = ((p - whole) * 4503599627370496.0).round();
-  return (BigInt.from(whole) << 52) + BigInt.from(frac);
-}
+int _sum(Iterable<int> values) => values.fold(0, (sum, v) => sum + v);
 
 /// Shares [extra] more cells between the children of [kind], in proportion to
 /// their amounts, with each one kept between its size in [cells] and [high].
@@ -193,75 +137,39 @@ void _grow(
   int extra,
   List<int> high,
 ) {
-  if (extra <= 0) return;
   var open = [
     for (final (i, s) in sizes.indexed)
-      if (s._kind == kind && s._cleanAmount > 0) i,
+      if (s._kind == kind && s._share > 0) i,
   ];
-  if (open.isEmpty) return;
   // The space these children share, including what they already hold.
-  var space = open.fold<int>(extra, (sum, i) => sum + cells[i]);
-  final weights = [for (final s in sizes) s._cleanAmount];
+  var space = extra + _sum(open.map((i) => cells[i]));
 
   // As in CSS flexbox: find the children whose fair share breaks a bound, fix
   // the ones on the side that is further out, and share the rest again.
   while (open.isNotEmpty) {
-    final bw = _bigWeights(open, weights);
-    var totalW = BigInt.zero;
-    for (final w in bw) {
-      totalW += w;
-    }
-    final bigSpace = BigInt.from(space);
-    var off = BigInt.zero;
-    final outs = List<BigInt>.filled(open.length, BigInt.zero);
-    final bounds = List<int>.filled(open.length, 0);
-    for (var n = 0; n < open.length; n++) {
-      final i = open[n];
-      final numShare = bigSpace * bw[n];
-      final low = cells[i];
-      final hi = math.min(high[i], space);
-      final lowW = BigInt.from(low) * totalW;
-      final hiW = BigInt.from(hi) * totalW;
-      if (numShare < lowW) {
-        outs[n] = lowW - numShare;
-        bounds[n] = low;
-      } else if (numShare > hiW) {
-        outs[n] = hiW - numShare;
-        bounds[n] = hi;
-      }
-      off += outs[n];
-    }
+    final shares = [for (final i in open) sizes[i]._share];
+    final whole = _sum(shares);
+    // How far each child's bound is from its fair share, times [whole].
+    final off = [
+      for (final (n, i) in open.indexed)
+        (space * shares[n]).clamp(cells[i] * whole, high[i] * whole) -
+            space * shares[n],
+    ];
+    final side = _sum(off);
     final stillOpen = <int>[];
-    for (var n = 0; n < open.length; n++) {
-      final i = open[n];
-      final out = outs[n];
-      if (out > BigInt.zero && off >= BigInt.zero ||
-          out < BigInt.zero && off <= BigInt.zero) {
-        cells[i] = bounds[n];
+    for (final (n, i) in open.indexed) {
+      if (off[n] > 0 && side >= 0) {
         space -= cells[i];
+      } else if (off[n] < 0 && side <= 0) {
+        space -= cells[i] = high[i];
       } else {
         stillOpen.add(i);
       }
     }
     if (stillOpen.length == open.length) {
-      final floors = List<int>.filled(open.length, 0);
-      final rems = List<BigInt>.filled(open.length, BigInt.zero);
-      var used = 0;
-      for (var n = 0; n < open.length; n++) {
-        final numShare = bigSpace * bw[n];
-        floors[n] = (numShare ~/ totalW).toInt();
-        rems[n] = numShare % totalW;
-        used += floors[n];
-      }
-      final order = [for (var n = 0; n < open.length; n++) n]..sort((a, b) {
-          final byRem = rems[b].compareTo(rems[a]);
-          return byRem != 0 ? byRem : a.compareTo(b);
-        });
-      for (final n in order.take(space - used)) {
-        floors[n]++;
-      }
-      for (var n = 0; n < open.length; n++) {
-        cells[open[n]] = floors[n];
+      final parts = _divide(space, whole, shares);
+      for (final (n, i) in open.indexed) {
+        cells[i] = parts[n];
       }
       return;
     }
@@ -269,23 +177,18 @@ void _grow(
   }
 }
 
-List<BigInt> _bigWeights(List<int> open, List<num> weights) {
-  if (open.every((i) => _isExactInt(weights[i]))) {
-    return [
-      for (final i in open)
-        BigInt.from(weights[i] is int ? weights[i] as int : weights[i].toInt()),
-    ];
+/// [space] * share / [whole] for each of [shares], in whole numbers that add
+/// up to their rounded sum (largest remainder method; ties go to the earlier
+/// one).
+List<int> _divide(int space, int whole, List<int> shares) {
+  final parts = [for (final s in shares) space * s ~/ whole];
+  final rest = [for (final s in shares) space * s % whole];
+  final order = [for (var i = 0; i < shares.length; i++) i]..sort((a, b) =>
+      rest[a] != rest[b] ? rest[b].compareTo(rest[a]) : a.compareTo(b));
+  for (final i in order.take((_sum(rest) + whole ~/ 2) ~/ whole)) {
+    parts[i]++;
   }
-  var maxW = 0.0;
-  for (final i in open) {
-    final w = weights[i].toDouble();
-    if (w > maxW) maxW = w;
-  }
-  final shift = 52 - (math.log(maxW) / math.ln2).floor();
-  final s1 = shift ~/ 2;
-  final f1 = math.pow(2.0, s1);
-  final f2 = math.pow(2.0, shift - s1);
-  return [for (final i in open) BigInt.from(((weights[i] * f1) * f2).round())];
+  return parts;
 }
 
 /// A rectangle of terminal cells. [x] and [y] count from 0 at the top left,
@@ -511,39 +414,27 @@ List<String> _fit(String content, int width, int height) {
     final runs = _asciiRuns(line);
     for (final token in runs ?? tokenizeAnsi(line)) {
       if (token.isControl) {
-        // Incomplete SS3 at line end would swallow padding or the next child.
-        if (token.value == '\x1bO') {
-          if (close == null) {
-            if (used + 1 > width) {
-              close = state.closeSequence;
-            } else {
-              out.write('O');
-              used++;
-            }
-          }
-          continue;
-        }
+        // A sequence cut off after ESC O would swallow what comes next.
+        if (token.value == '\x1bO') continue;
         // Past the edge, styles still count for the lines below.
         state.accept(token.value);
         if (close == null) out.write(token.value);
       } else if (close == null) {
         final isTab = token.value == '\t';
+        final text = isTab ? '    ' : token.value;
         final cells = isTab ? 4 : token.width;
         // A control character, a broken escape, or a mark without its base.
         if (cells == 0) continue;
         if (used + cells > width) {
-          if (isTab) {
-            out.write(' ' * (width - used));
-            used = width;
-          } else if (runs != null) {
-            out.write(token.value.substring(0, width - used));
+          if (isTab || runs != null) {
+            out.write(text.substring(0, width - used));
             used = width;
           }
           close = state.closeSequence;
           continue;
         }
         // A joiner at the end would merge with whatever is drawn next.
-        out.write(isTab ? '    ' : token.value.replaceAll(_endJoiner, ''));
+        out.write(text.replaceAll(_endJoiner, ''));
         used += cells;
       }
     }
