@@ -50,7 +50,14 @@ final class StatusBarStyles {
       backgroundRgb: RgbColor(49, 50, 68), // Surface0
     ),
     left: Style(isBold: true),
-    hints: HelpStyles.dark,
+    // Like HelpStyles.dark, but at 16 colours the bar is blue, and the grey of
+    // its description is hard to read there.
+    hints: HelpStyles(
+      title: Style(foregroundRgb: RgbColor(203, 166, 247), isBold: true),
+      key: Style(foregroundRgb: RgbColor(203, 166, 247), isBold: true),
+      description: Style(foregroundRgb: RgbColor(166, 173, 200)),
+      separator: Style(foregroundRgb: RgbColor(88, 91, 112)),
+    ),
   );
 
   static const StatusBarStyles light = StatusBarStyles(

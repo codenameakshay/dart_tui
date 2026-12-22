@@ -876,10 +876,6 @@ final class Style {
 
   static final _sgrCode = RegExp('\x1b\\[[0-9;:]*m');
 
-  /// A code that ends all styles, alone or in front of others: `ESC[m`,
-  /// `ESC[0m`, `ESC[0;31m`.
-  static final _sgrResetCode = RegExp('\x1b\\[0*(?:;[0-9;:]*)?m');
-
   /// Whether the outer style is off at the end of [line]. Lines with codes are
   /// closed: either [outerOpen] follows the last one, or a reset ended all.
   static bool _endsOuterStyle(String line, String outerOpen) =>
@@ -892,13 +888,25 @@ final class Style {
   String _buildBorderTitleEdge(int innerWidth, String outerOpen, String bOpen) {
     // Title too long — truncate it
     final title = _truncateVisible(borderTitle, innerWidth);
+    // A reset in the title also ends the border's colour: the mark in front is
+    // gone then, and what is left is a style that the title keeps open.
+    const mark = '\x1b[39;59m';
+    final state = AnsiStateTracker()..accept(mark);
+    if (bOpen.isNotEmpty && title.contains('\x1b')) {
+      for (final token in tokenizeAnsi(title)) {
+        if (token.isControl) state.accept(token.value);
+      }
+    }
+    final left = state.sgrOpenSequence;
+    final hasReset = !left.startsWith(mark);
+    final close = hasReset && left.isNotEmpty ? _sgrReset : '';
     // Without a border colour, a title that leaves its style open gives it to
     // the edge.
     final isEnded = outerOpen.isEmpty
-        ? bOpen.isNotEmpty && title.contains(_sgrResetCode)
+        ? hasReset
         : title.contains(_sgrCode) &&
             (bOpen.isNotEmpty || balanceAnsiState(title) == title);
-    final reopen = isEnded ? '$outerOpen$bOpen' : '';
+    final reopen = isEnded ? '$close$outerOpen$bOpen' : '';
     final availableForDashes = innerWidth - _visibleWidth(borderTitle);
     if (availableForDashes <= 0) return '$title$reopen';
     final leftDashes = switch (borderTitleAlignment) {

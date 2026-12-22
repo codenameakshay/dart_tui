@@ -562,7 +562,6 @@ void main() {
         ('palette description', palette.description, palette.title),
         ('palette without results', palette.noResults, palette.title),
         if (dark) ...[
-          ('palette key hint', palette.keyHint, palette.title),
           ('help', HelpStyles.dark.description, list.normalTitle),
           ('tabs', TabsStyles.defaults.inactiveTab, list.normalTitle),
           (
@@ -603,6 +602,16 @@ void main() {
             greaterThanOrEqualTo(2.9),
             reason: '${dark ? 'dark' : 'light'} $name');
       }
+      // The blue and the grey of real terminals are much closer than here.
+      if (dark) {
+        for (final (style, row) in [
+          (palette.keyHint, palette.selected),
+          (bar.hints.description, bar.bar),
+        ]) {
+          expect(background(row), 4);
+          expect(slot(style), isNot(8));
+        }
+      }
     }
 
     // auto has one slot for light and dark, and the muted text of
@@ -632,6 +641,10 @@ void main() {
           ), reason: name);
           if (complete != null) {
             expect(style.foregroundRgb ?? style.adaptiveForeground, isNotNull,
+                reason: name);
+          }
+          if (behind != null) {
+            expect(style.backgroundRgb ?? style.adaptiveBackground, isNotNull,
                 reason: name);
           }
         }

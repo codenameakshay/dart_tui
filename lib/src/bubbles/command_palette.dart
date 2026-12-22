@@ -172,10 +172,9 @@ final class CommandPaletteStyles {
       isBold: true,
       isUnderline: true,
     ),
-    keyHint: Style(
-      foregroundRgb: RgbColor(166, 173, 200), // Subtext0
-      foregroundComplete: CompleteColor(ansi: 8),
-    ),
+    // Without the grey slot of the description: the selected row is blue at 16
+    // colours, and grey is hard to read there.
+    keyHint: Style(foregroundRgb: RgbColor(166, 173, 200)), // Subtext0
     description: Style(
         foregroundRgb: RgbColor(166, 173, 200),
         foregroundComplete: CompleteColor(ansi: 8)), // Subtext0
