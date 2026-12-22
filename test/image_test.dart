@@ -104,6 +104,22 @@ void main() {
       }
     });
 
+    test('needs only TERM over SSH, and not one of a multiplexer', () {
+      expect(detect({'TERM': 'xterm-ghostty'}), ImageProtocol.kitty);
+      expect(detect({'TERM': 'xterm-kitty'}), ImageProtocol.kitty);
+      // The outer terminal's variables are still there; TMUX and STY are not.
+      const outer = {
+        'TERM_PROGRAM': 'ghostty',
+        'GHOSTTY_RESOURCES_DIR': '/x',
+        'KITTY_WINDOW_ID': '1',
+        'LC_TERMINAL': 'iTerm2',
+      };
+      for (final term in ['tmux-256color', 'screen-256color']) {
+        expect(detect({...outer, 'TERM': term}), ImageProtocol.halfBlocks);
+      }
+      expect(detect({...outer, 'TERM': 'screen'}), isNot(ImageProtocol.kitty));
+    });
+
     test('uses blocks inside tmux, screen and Zellij', () {
       for (final env in [
         {'TERM': 'tmux-256color', 'TERM_PROGRAM': 'tmux', 'TMUX': '/tmp/x'},

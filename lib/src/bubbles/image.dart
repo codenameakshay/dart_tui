@@ -45,7 +45,8 @@ export '../image.dart' show ImageProtocol, detectImageProtocol, printImage;
 /// program leaves its last view, with the picture, on the screen.
 ///
 /// **Other screens.** A terminal keeps pictures per screen. After
-/// [enterAltScreen] or [exitAltScreen], run [init] again.
+/// [enterAltScreen] or [exitAltScreen], run [init] again. Run [dispose] before
+/// you leave the alternate screen that way, or its pictures stay in memory.
 ///
 /// **Plain mode.** Output that is not a terminal gets the box with [alt]. When
 /// you force `withPlainMode()` on a terminal, pass [ImageProtocol.none]: the
@@ -175,10 +176,16 @@ final class ImageModel extends Model {
   /// Follows the program's environment ([EnvMsg]), and sends the picture again
   /// after a suspend ([ResumeMsg]).
   ///
-  /// Also reads the reply to `requestCapability('TN')`, the terminal's name.
-  /// Run that command to find kitty or Ghostty over SSH, where the environment
-  /// may not name them. The alt text or blocks show until the reply comes. It
-  /// is not sent for you, because an old terminal may print the question.
+  /// Also reads the terminal's own name, if you ask for it:
+  ///
+  /// ```dart
+  /// Cmd? init() => batch([image.init(), requestCapability('TN')]);
+  /// ```
+  ///
+  /// This finds kitty and Ghostty where the environment does not name them,
+  /// such as over SSH with another `TERM`. The alt text or blocks show until
+  /// the reply comes, and stay if none does. It is not sent for you, because an
+  /// old terminal may print the question.
   @override
   (ImageModel, Cmd?) update(Msg msg) => switch (msg) {
         ResumeMsg() => (this, init()),

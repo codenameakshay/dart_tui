@@ -46,12 +46,18 @@ enum ImageProtocol {
 ///    (`iterm2`; the setting is off by default and a program cannot see it).
 /// 3. `DART_TUI_ACCESSIBLE` or `ACCESSIBLE` (any value other than empty, `0`
 ///    or `false`) gives [ImageProtocol.none].
-/// 4. Outside tmux, screen and Zellij, which do not pass images on: kitty and
-///    Ghostty give [ImageProtocol.kitty], iTerm2 and WezTerm (including
-///    `TERM=wezterm`) give [ImageProtocol.iterm2].
+/// 4. Outside tmux, screen and Zellij, which do not pass images on: a `TERM`
+///    with `kitty` or `ghostty` in it, or `TERM_PROGRAM=ghostty`, gives
+///    [ImageProtocol.kitty]. A `TERM` with `wezterm` in it,
+///    `TERM_PROGRAM=WezTerm` or `iTerm.app`, or `LC_TERMINAL=iTerm2`, gives
+///    [ImageProtocol.iterm2].
 /// 5. At least 256 colours (see [detectColorProfile]) gives
 ///    [ImageProtocol.halfBlocks].
 /// 6. Anything else gives [ImageProtocol.none].
+///
+/// So a terminal that is not known never gets picture data. SSH passes on
+/// `TERM`, which is enough for kitty and Ghostty unless it was changed: see
+/// `ImageModel.update` for how to ask the terminal.
 ///
 /// `NO_COLOR` turns off half blocks, which are coloured text, but not the
 /// other two.
