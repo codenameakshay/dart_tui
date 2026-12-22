@@ -481,8 +481,9 @@ final class _PartsField<T extends Comparable<T>> extends FormField
     var cursor = 0;
     void write(String text, Style style) {
       if (text.isEmpty) return;
-      line.write(_inline(style).render(text));
-      width += getWidth(text);
+      final styled = _inline(style).render(text);
+      line.write(styled);
+      width += getWidth(styled);
     }
 
     for (final (i, typed) in shown.indexed) {
@@ -490,7 +491,10 @@ final class _PartsField<T extends Comparable<T>> extends FormField
         write(kind.separator, digits[i].isEmpty ? look.placeholder : look.text);
       }
       final isHere = active && i == part;
-      if (isHere) cursor = width + (isFresh ? 0 : typed.length);
+      if (isHere) {
+        final first = typed.isEmpty ? look.placeholder : styles.selectedOption;
+        cursor = width + _leftOf(first) + (isFresh ? 0 : typed.length);
+      }
       write(typed, isHere ? styles.selectedOption : look.text);
       write(kind.blanks[i].substring(typed.length), look.placeholder);
     }

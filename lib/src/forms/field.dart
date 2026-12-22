@@ -649,24 +649,24 @@ final class FieldDrawing {
   final String? keyHint;
 }
 
-bool _hasLayout(Style s) =>
+/// Whether [s] can turn one line into more.
+bool _addsRows(Style s) =>
     s.border.enabled ||
-    s.width != null ||
-    s.height != null ||
-    s.maxWidth != null ||
-    s.maxHeight != null ||
     s.wordWrap ||
+    (s.height ?? 1) > 1 ||
     s.padding.top > 0 ||
-    s.padding.right > 0 ||
     s.padding.bottom > 0 ||
-    s.padding.left > 0 ||
     s.margin.top > 0 ||
-    s.margin.right > 0 ||
-    s.margin.bottom > 0 ||
-    s.margin.left > 0;
+    s.margin.bottom > 0;
 
-Style _inline(Style s) =>
-    !s.inline && _hasLayout(s) ? s.copyWith(inline: true) : s;
+/// [s] for a text inside a row, which has to stay on that row. A width and
+/// horizontal padding stay.
+Style _inline(Style s) => _addsRows(s) ? s.copyWith(inline: true) : s;
+
+/// The cells [s] puts before a text inside a row.
+int _leftOf(Style s) => s.inline || _addsRows(s)
+    ? 0
+    : math.max<int>(0, s.padding.left) + math.max<int>(0, s.margin.left);
 
 int _frameWidth(Style s) =>
     (s.border.enabled
@@ -688,12 +688,10 @@ FieldDrawing drawField(
   bool checking = false,
 }) {
   List<String> block(String text, Style style, String indent) {
-    final hasLayout = _hasLayout(style);
-    final frame = hasLayout ? _frameWidth(style) : 0;
-    final room = math.max(1, width - indent.length - frame);
+    final room = math.max(1, width - indent.length - _frameWidth(style));
     final wrapped =
         width > 0 ? Style(wordWrap: true, maxWidth: room).render(text) : text;
-    if (hasLayout) {
+    if (_addsRows(style)) {
       return [
         for (final styled in style.render(wrapped).split('\n'))
           '$indent$styled',
@@ -837,7 +835,8 @@ final class _InputField extends FormField with _FieldCommon {
     if (input.value.isEmpty) {
       return _Body(
         [_inline(look.placeholder).render(input.placeholder)],
-        cursor: const Cursor(x: 0, y: 0, shape: CursorShape.bar),
+        cursor:
+            Cursor(x: _leftOf(look.placeholder), y: 0, shape: CursorShape.bar),
       );
     }
     final chars = input.echoMode == EchoMode.password
@@ -859,7 +858,8 @@ final class _InputField extends FormField with _FieldCommon {
     }
     return _Body(
       [_inline(look.text).render(text)],
-      cursor: Cursor(x: cells, y: 0, shape: CursorShape.bar),
+      cursor:
+          Cursor(x: _leftOf(look.text) + cells, y: 0, shape: CursorShape.bar),
     );
   }
 }
@@ -941,7 +941,18 @@ final class _TextField extends FormField with _FieldCommon {
       null => null,
     };
     final view = _sized(room).copyWith(styles: textAreaStyles).view();
-    return _Body(view.content.split('\n'), cursor: view.cursor);
+    final cursor = view.cursor;
+    return _Body(
+      view.content.split('\n'),
+      cursor: cursor == null
+          ? null
+          : Cursor(
+              x: cursor.x +
+                  _leftOf((textAreaStyles ?? TextAreaStyles.defaults).text),
+              y: cursor.y,
+              shape: cursor.shape,
+            ),
+    );
   }
 }
 

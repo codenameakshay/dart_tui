@@ -356,7 +356,6 @@ Future<void> main(List<String> arguments) async {
 }
 
 final _scenarios = {
-  'form-checking',
   for (final kind in ['confirm', 'select', 'multi', 'input'])
     for (final suffix in ['', '-ctrl-c']) 'sync-tui-$kind$suffix',
   'sync-exit',
@@ -365,6 +364,7 @@ final _scenarios = {
   'sync-after-program',
   'sync-busy',
   'sync-plain-chain',
+  'form-checking',
   'sync-cleanup-failure',
   'sync-busy-eof',
   'sync-utf8-split',

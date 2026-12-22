@@ -305,6 +305,36 @@ void main() {
     });
   });
 
+  test('a style keeps its width and horizontal padding, and the cursor fits',
+      () {
+    const pad = Style(padding: EdgeInsets.symmetric(horizontal: 2));
+    var form = Form(
+      [
+        Group([
+          Field.confirm(key: 'a', title: 'A'),
+          Field.select(key: 'b', title: 'B', options: ['x', 'y']),
+          Field.input(key: 'c', title: 'C', initial: 'text'),
+          Field.date(key: 'd', title: 'D', initial: CalendarDate(2026, 3, 14)),
+          Field.text(key: 'e', title: 'E', initial: 'area'),
+        ]),
+      ],
+      styles: const FormStyles(
+        selectedOption: pad,
+        option: Style(width: 12),
+        input: InputStyles(text: pad),
+        textArea: TextAreaStyles(text: pad),
+      ),
+    );
+    expect(lines(form)[1], '     Yes            ‹No›');
+    expect(lines(form)[3], '      (•) x');
+    form = press(form, ['tab', 'tab', 'home']);
+    expect(atCursor(form), 'text');
+    form = press(form, ['tab', 'right']);
+    expect(atCursor(form), startsWith('03'));
+    form = press(form, ['tab', 'home']);
+    expect(atCursor(form), 'area');
+  });
+
   group('errors', () {
     test('a confirm shows the error of its validator', () {
       var form = Form([

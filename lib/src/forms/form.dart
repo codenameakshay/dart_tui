@@ -634,17 +634,6 @@ final class Form extends Model implements OutcomeModel<FormValues> {
 
   @override
   (Model, Cmd?) update(Msg msg) {
-    if (submitted || cancelled) {
-      return msg is WindowSizeMsg
-          ? (
-              _copy(
-                width: math.max(0, msg.width),
-                height: math.max(0, msg.height),
-              ),
-              null
-            )
-          : (this, null);
-    }
     switch (msg) {
       case _CheckDueMsg(:final token):
         final at = _locate(token);

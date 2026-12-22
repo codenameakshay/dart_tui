@@ -387,8 +387,7 @@ void main() {
     expect((await t.done()).outcome, isNotNull);
   });
 
-  test('an embedded form ignores checks and keys after cancel or submit',
-      () async {
+  test('an embedded form drops its checks on cancel and submit', () async {
     var calls = 0;
     final answer = Completer<String?>();
     var form = Form([
@@ -418,13 +417,11 @@ void main() {
     expect(startCmd, isNull);
     expect(calls, 0);
 
-    final (afterEnter, enterCmd) =
-        (afterDue as Form).update(keyPressFor('enter'));
-    expect((afterEnter as Form).submitted, isFalse);
-    expect(afterEnter.outcome, isNull);
-    expect(enterCmd, isNull);
+    // The app decides what cancel means, so the form can still be edited.
+    final (more, _) = (afterDue as Form).update(keyPressFor('y'));
+    expect((more as Form).values.get<String>('a'), 'xy');
 
-    // A submitted embedded form also ignores late keys, cancel and check results.
+    // A submitted form ignores a late answer too.
     final subAnswer = Completer<String?>();
     var sub = Form([
       Group([
@@ -448,10 +445,6 @@ void main() {
     final doneMsg = await checkFut;
     final (s4, _) = sub.update(doneMsg!);
     expect((s4 as Form).groups.first.fields.first.error, isNull);
-    final (s5, _) = s4.update(keyPressFor('esc'));
-    expect((s5 as Form).cancelled, isFalse);
-    final (s6, _) = s5.update(keyPressFor('n'));
-    expect((s6 as Form).values.get<bool>('skip'), isTrue);
   });
 
   test('a hidden field does not keep isChecking true or fire a debounced check',
