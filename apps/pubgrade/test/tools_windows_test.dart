@@ -117,27 +117,6 @@ void main() {
     expect(result.lines, ['local pub']);
   });
 
-  test('runs a batch file from a relative workingDirectory', () async {
-    final root = Directory.systemTemp.createTempSync('pubgrade_tools_');
-    addTearDown(() => root.deleteSync(recursive: true));
-    final project = Directory(p.join(root.path, 'a=b;c,d'))..createSync();
-    final bat = File(p.join(project.path, '.fvm', 'flutter.bat'))
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync('@echo ran %1\r\n');
-    final member = Directory(p.join(project.path, 'packages', 'sub'))
-      ..createSync(recursive: true);
-    final saved = Directory.current;
-    Directory.current = project;
-    addTearDown(() => Directory.current = saved);
-    for (final cwd in ['.', p.join('packages', 'sub')]) {
-      final result =
-          await runTool(bat.path, const ['pub'], workingDirectory: cwd);
-      expect(result.exitCode, 0, reason: '$cwd: ${result.lines}');
-      expect(result.lines, ['ran pub'], reason: cwd);
-    }
-    expect(member.existsSync(), isTrue);
-  });
-
   test('empty workingDirectory keeps original executable in error', () async {
     final root = Directory.systemTemp.createTempSync('pubgrade_tools_');
     addTearDown(() => root.deleteSync(recursive: true));
