@@ -266,7 +266,7 @@ void main() {
       Style.hasDarkBackground = false;
       expect(Theme.auto.pane().render('x'), contains('38;2;124;127;147'));
       Style.hasDarkBackground = true;
-      expect(Theme.auto.pane().render('x'), contains('38;2;148;154;180'));
+      expect(Theme.auto.pane().render('x'), contains('38;2;127;132;156'));
     });
 
     test('restyles an existing form and chart after BackgroundColorMsg',

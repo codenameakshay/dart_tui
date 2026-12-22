@@ -224,7 +224,6 @@ final class Theme {
     base: Style(
       foregroundRgb: RgbColor(31, 35, 40), // #1F2328
       backgroundRgb: RgbColor(255, 255, 255),
-      backgroundComplete: CompleteColor(ansi256: 231),
     ),
     muted: Style(foregroundRgb: RgbColor(89, 99, 110)), // #59636E
     accent: Style(
@@ -254,14 +253,11 @@ final class Theme {
     name: 'high-contrast-dark',
     base: Style(
       foregroundRgb: RgbColor(255, 255, 255),
-      foregroundComplete: CompleteColor(ansi256: 231, ansi: 15),
       backgroundRgb: RgbColor(0, 0, 0),
-      backgroundComplete: CompleteColor(ansi256: 16),
     ),
     muted: Style(foregroundRgb: RgbColor(208, 208, 208)),
     accent: Style(
       foregroundRgb: RgbColor(86, 214, 255),
-      foregroundComplete: CompleteColor(ansi: 14),
       isBold: true,
     ),
     highlight: Style(isReverse: true),
@@ -271,7 +267,6 @@ final class Theme {
     ),
     warning: Style(
       foregroundRgb: RgbColor(255, 215, 0),
-      foregroundComplete: CompleteColor(ansi: 11),
     ),
     error: Style(
       foregroundRgb: RgbColor(255, 160, 160),
@@ -283,7 +278,6 @@ final class Theme {
     ),
     focusBorder: Style(
       foregroundRgb: RgbColor(86, 214, 255),
-      foregroundComplete: CompleteColor(ansi: 14),
       border: Border.thick,
     ),
   );
@@ -294,9 +288,7 @@ final class Theme {
     name: 'high-contrast-light',
     base: Style(
       foregroundRgb: RgbColor(0, 0, 0),
-      foregroundComplete: CompleteColor(ansi256: 16),
       backgroundRgb: RgbColor(255, 255, 255),
-      backgroundComplete: CompleteColor(ansi256: 231, ansi: 15),
     ),
     muted: Style(foregroundRgb: RgbColor(60, 60, 60)),
     accent: Style(foregroundRgb: RgbColor(0, 0, 160), isBold: true),
@@ -393,7 +385,10 @@ final class Theme {
       ),
     ),
     border: Style(
-      adaptiveForeground: _autoBorder,
+      adaptiveForeground: AdaptiveColor(
+        light: RgbColor(124, 127, 147),
+        dark: RgbColor(127, 132, 156),
+      ),
       border: Border.rounded,
     ),
     focusBorder: Style(
@@ -403,12 +398,6 @@ final class Theme {
       ),
       border: Border.thick,
     ),
-  );
-
-  // A darker grey becomes black, on a black background, at 16 colours.
-  static const _autoBorder = AdaptiveColor(
-    light: RgbColor(124, 127, 147),
-    dark: RgbColor(148, 154, 180),
   );
 
   /// Alias for [catppuccin] — the default theme applied to all component styles.
