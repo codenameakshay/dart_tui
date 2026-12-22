@@ -1,0 +1,24 @@
+pubgrade  my_app  review 5 upgrades
+
+--- a/pubspec.yaml
++++ b/pubspec.yaml
+@@ -4,13 +4,13 @@
+
+ dependencies:
+-  collection: ^1.17.0
+-  http: ^0.13.0 # 1.0 renames the client
++  collection: ^1.19.1
++  http: ^1.7.0 # 1.0 renames the client
+   local_kit:
+     path: ../local_kit
+-  old_thing: ^1.0.0
++  old_thing: ^1.0.4
+   pinned_thing: 2.1.0 # 2.2 breaks printing
+-  yaml: ">=3.0.0 <3.1.2"
++  yaml: ">=3.0.0 <4.0.0"
+
+ dev_dependencies:
+-  lints: ^2.0.0
++  lints: ^6.1.0
+
+enter apply   t run tests: off   esc back   q quit

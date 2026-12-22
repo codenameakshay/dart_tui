@@ -164,6 +164,12 @@ Future<void> main(List<String> arguments) async {
   }
 
   final scenario = arguments.single;
+  if (scenario.startsWith('alt-tall')) {
+    final cell = scenario.endsWith('-cell');
+    await Program(options: [if (cell) withCellRenderer()])
+        .run(const _AltTallModel(24));
+    return;
+  }
   if (scenario.startsWith('inline')) {
     // Normal-screen programs (#18): each draws where the cursor is.
     final cell = scenario.endsWith('-cell');
@@ -612,6 +618,8 @@ Future<void> main(List<String> arguments) async {
 }
 
 final _scenarios = {
+  'alt-tall',
+  'alt-tall-cell',
   for (final kind in ['confirm', 'select', 'multi', 'input'])
     for (final suffix in ['', '-ctrl-c']) 'sync-tui-$kind$suffix',
   'sync-exit',
@@ -673,6 +681,36 @@ final _scenarios = {
   'inline-chain',
   'inline-chain-cell',
 };
+
+/// An alternate-screen view as tall as the terminal, which it takes to have
+/// [rows] rows until the first [WindowSizeMsg]. `q` quits.
+final class _AltTallModel implements Model {
+  const _AltTallModel(this.rows, [this.version = 0]);
+
+  final int rows;
+  final int version;
+
+  @override
+  Cmd? init() => null;
+
+  @override
+  (Model, Cmd?) update(Msg msg) => switch (msg) {
+        WindowSizeMsg(:final height) => (
+            _AltTallModel(height, version + 1),
+            null,
+          ),
+        KeyMsg(key: 'q') => (this, () => quit()),
+        _ => (this, null),
+      };
+
+  @override
+  View view() => View(
+        altScreen: true,
+        content: [
+          for (var row = 1; row <= rows; row++) 'ALT_ROW_$row of $rows',
+        ].join('\n'),
+      );
+}
 
 /// A normal-screen view: `g` grows it, `s` shrinks it, `t` makes it taller
 /// than the terminal (and redraws it again on every later `t`), `p` prints a

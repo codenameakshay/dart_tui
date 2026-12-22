@@ -31,9 +31,11 @@ void main() {
     expect(File(serviceFilePath(root.path)).existsSync(), isFalse);
   });
 
-  // On Windows, opening the file while `dart_tui dev` renames over it briefly
-  // hits ERROR_SHARING_VIOLATION; `readServiceFile` must not report it missing.
-  test('reading while the writer replaces the file does not miss it', () async {
+  // Windows locks the file for a moment while `dart_tui dev` renames over it.
+  // `readServiceFile` waits for most of these locks. `InspectorLink` takes
+  // three misses in a row for the end of the app.
+  test('reads while the writer replaces the file do not miss it three times',
+      () async {
     final writer = ServiceFileWriter(root.path);
     await writer.write(Uri.parse('http://127.0.0.1:8100/token=/'));
 
@@ -43,26 +45,38 @@ void main() {
     final stopPath = '${root.path}${Platform.pathSeparator}stop';
     final reader = Isolate.run(() {
       final stop = File(stopPath);
-      var nulls = 0;
+      final file = File(serviceFilePath(rootPath));
+      var misses = 0;
+      var mostInARow = 0;
+      // What reads without the retries run into, for the failure message.
+      final errors = <int?, int>{};
       readServiceFile(rootPath);
       sendReady.send(null);
       while (!stop.existsSync()) {
-        if (readServiceFile(rootPath) == null) nulls++;
+        misses = readServiceFile(rootPath) == null ? misses + 1 : 0;
+        if (misses > mostInARow) mostInARow = misses;
+        try {
+          file.readAsStringSync();
+        } on FileSystemException catch (e) {
+          errors.update(e.osError?.errorCode, (n) => n + 1, ifAbsent: () => 1);
+        }
       }
-      return nulls;
+      return (mostInARow, errors);
     });
-    late final int nulls;
+    late final (int, Map<int?, int>) result;
     try {
       await ready.first;
-      for (var i = 1; i <= 15; i++) {
+      for (var i = 1; i <= 20; i++) {
         await writer.write(Uri.parse('http://127.0.0.1:${8100 + i}/token=/'));
       }
     } finally {
       ready.close();
       File(stopPath).writeAsStringSync('');
-      nulls = await reader;
+      result = await reader;
       await writer.close();
     }
-    expect(nulls, 0);
+    final (mostInARow, errors) = result;
+    expect(mostInARow, lessThan(3),
+        reason: 'errors of plain reads, by code: $errors');
   });
 }
