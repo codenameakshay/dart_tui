@@ -43,7 +43,8 @@ final class InputStyles {
   /// Applied to the typed text.
   final Style text;
 
-  /// Applied to the placeholder when value is empty and unfocused.
+  /// Applied to the placeholder when value is empty and unfocused. Where its
+  /// colour is not written, such as with `NO_COLOR`, it is faint.
   final Style placeholder;
 
   /// Applied to the autocomplete suggestion after the text. Where its colour is
@@ -81,7 +82,7 @@ final class InputStyles {
       foregroundRgb: RgbColor(108, 111, 133),
       isItalic: true,
     ),
-    suggestion: Style(foregroundRgb: RgbColor(108, 111, 133)),
+    suggestion: Style(foregroundRgb: RgbColor(108, 111, 133), isItalic: true),
   );
 
   /// Defaults remain optimized for dark terminal backgrounds.
@@ -142,7 +143,7 @@ final class TextInputModel extends Model {
   final bool Function(String value)? validate;
 
   /// Suggested completions. Prefix matches retain this ordering; the selected
-  /// match is rendered dimly and accepted with Tab.
+  /// match is shown with [InputStyles.suggestion] and accepted with Tab.
   final List<String> suggestions;
 
   /// Requested selection within [matchedSuggestions].

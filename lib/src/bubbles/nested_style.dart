@@ -34,11 +34,19 @@ String renderAround(Style style, String text) {
 /// For text that needs to look different, such as a placeholder. Faint on top
 /// of a muted colour is too dark: many terminals draw it at half brightness.
 Style faintWithoutColour(Style style) {
-  final hasColour = style.foregroundRgb != null ||
-      style.foreground256 != null ||
-      style.foregroundComplete != null ||
-      style.adaptiveForeground != null;
-  final isWritten =
-      (style.profile ?? Style.defaultProfile) != ColorProfile.noColor;
+  final complete = style.foregroundComplete;
+  final fallback = style.adaptiveForeground != null ||
+      style.foregroundRgb != null ||
+      style.foreground256 != null;
+  final hasColour = fallback ||
+      complete?.trueColor != null ||
+      complete?.ansi256 != null ||
+      complete?.ansi != null;
+  final isWritten = switch (style.profile ?? Style.defaultProfile) {
+    ColorProfile.noColor => false,
+    ColorProfile.trueColor => complete?.trueColor != null || fallback,
+    ColorProfile.ansi256 => complete?.ansi256 != null || fallback,
+    ColorProfile.ansi => complete?.ansi != null || fallback,
+  };
   return hasColour && !isWritten && style.isDim == null ? style.dim() : style;
 }

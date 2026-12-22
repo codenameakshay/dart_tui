@@ -81,7 +81,7 @@ final class Theme {
   /// A theme without a background colour here sits on the terminal's own.
   final Style base;
 
-  /// Secondary / dimmed text.
+  /// Secondary / muted text.
   final Style muted;
 
   /// Active item, cursor, selection highlight foreground.

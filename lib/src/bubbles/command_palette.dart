@@ -8,8 +8,8 @@ import '../model.dart';
 import '../msg.dart';
 import '../view.dart';
 import 'key_map.dart';
-import 'overlay.dart';
 import 'nested_style.dart';
+import 'overlay.dart';
 import 'style.dart';
 import 'text_input.dart';
 
@@ -66,8 +66,8 @@ final class PaletteCommand<T> {
   /// word has to be the start of one of them. Default none.
   final List<String> keywords;
 
-  /// Whether it can be chosen. A disabled command is shown faint, and the
-  /// selection skips it. Default true.
+  /// Whether it can be chosen. A disabled command uses
+  /// [CommandPaletteStyles.disabled], and the selection skips it. Default true.
   final bool enabled;
 
   /// What the app gets when it is chosen. Default null.
@@ -113,7 +113,8 @@ final class CommandPaletteStyles {
   /// Applied to the query.
   final Style query;
 
-  /// Applied to the placeholder while the query is empty.
+  /// Applied to the placeholder while the query is empty. Where its colour is
+  /// not written, such as with `NO_COLOR`, it is faint.
   final Style placeholder;
 
   /// Applied to the line below the query and the count in it.
@@ -177,7 +178,7 @@ final class CommandPaletteStyles {
   static const CommandPaletteStyles light = CommandPaletteStyles(
     prompt: Style(foregroundRgb: RgbColor(136, 57, 239), isBold: true),
     query: Style(foregroundRgb: RgbColor(76, 79, 105)),
-    placeholder: Style(foregroundRgb: RgbColor(108, 111, 133)),
+    placeholder: Style(foregroundRgb: RgbColor(108, 111, 133), isItalic: true),
     rule: Style(foregroundRgb: RgbColor(140, 143, 161)),
     group: Style(foregroundRgb: RgbColor(30, 102, 245)),
     title: Style(foregroundRgb: RgbColor(76, 79, 105)),
@@ -186,7 +187,7 @@ final class CommandPaletteStyles {
       backgroundRgb: RgbColor(204, 208, 218),
       isBold: true,
     ),
-    disabled: Style(foregroundRgb: RgbColor(140, 143, 161)),
+    disabled: Style(foregroundRgb: RgbColor(140, 143, 161), isItalic: true),
     match: Style(
       foregroundRgb: RgbColor(136, 57, 239),
       isBold: true,
@@ -572,7 +573,8 @@ final class CommandPaletteModel<T> extends Model
     if (query.isEmpty) {
       return (
         _paint(styles.prompt, prompt) +
-            _paint(styles.placeholder, _cut(_clean(placeholder), room)),
+            _paint(faintWithoutColour(styles.placeholder),
+                _cut(_clean(placeholder), room)),
         left,
       );
     }

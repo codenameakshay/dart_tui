@@ -5,6 +5,7 @@ import '../fuzzy.dart';
 import '../model.dart';
 import '../msg.dart';
 import '../view.dart';
+import 'nested_style.dart';
 import 'style.dart';
 
 /// A single item in a [ListModel].
@@ -56,7 +57,8 @@ final class FullListStyles {
   /// Applied to unselected items' titles.
   final Style normalTitle;
 
-  /// Applied to item description lines.
+  /// Applied to item description lines. Where their colour is not written, such
+  /// as with `NO_COLOR`, they are faint.
   final Style description;
 
   /// Applied to the cursor character (`›`).
@@ -454,6 +456,7 @@ final class ListModel extends Model {
   @override
   View view() {
     final b = StringBuffer();
+    final description = faintWithoutColour(styles.description);
     final fi = filteredItems;
     final cur = _safeCursor;
 
@@ -486,13 +489,13 @@ final class ListModel extends Model {
           b.write('${styles.cursor.render('›')} ');
           b.writeln(styles.selectedTitle.render(item.title));
           if (showDescription && item.description.isNotEmpty) {
-            b.writeln('  ${styles.description.render(item.description)}');
+            b.writeln('  ${description.render(item.description)}');
           }
         } else {
           b.write('  ');
           b.writeln(styles.normalTitle.render(item.title));
           if (showDescription && item.description.isNotEmpty) {
-            b.writeln('  ${styles.description.render(item.description)}');
+            b.writeln('  ${description.render(item.description)}');
           }
         }
       }

@@ -27,7 +27,8 @@ final class CursorStyles {
   /// Applied to the cursor character when the parent field is focused.
   final Style focused;
 
-  /// Applied to the cursor character when the parent field is blurred.
+  /// Applied to the cursor character when the parent field is blurred. Where
+  /// its colour is not written, such as with `NO_COLOR`, it is faint.
   final Style blurred;
 
   /// Beautiful defaults using the Catppuccin Mocha palette.

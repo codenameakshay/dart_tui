@@ -22,6 +22,9 @@ final class TextAreaStyles {
       TextAreaStyles.forDarkBackground(isDarkRgb(rgb));
 
   final Style text;
+
+  /// Applied to the placeholder when value is empty and unfocused. Where its
+  /// colour is not written, such as with `NO_COLOR`, it is faint.
   final Style placeholder;
 
   static const TextAreaStyles dark = TextAreaStyles(

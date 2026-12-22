@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:dart_tui/dart_tui.dart';
+import 'package:dart_tui/src/prompts.dart' show promptSummaryKey;
 import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
 
@@ -56,11 +58,15 @@ void main() {
               final cells = _cells(view, theme, background, dark).toList();
               expect(cells, isNotEmpty, reason: '$component, ${profile.name}');
               for (final cell in cells) {
+                expect(cell.dim, isFalse,
+                    reason:
+                        '$component, ${profile.name}: "${cell.char}" is faint');
                 expect(
                   _seen(cell),
                   greaterThanOrEqualTo(_isLine(cell.char) ? line : text),
                   reason: '$component, ${profile.name}: "${cell.char}" is '
-                      '${_hex(cell.foreground)} on ${_hex(cell.background)}',
+                      '${_hex(cell.foreground)} on ${_hex(cell.background)}'
+                      '${cell.dim ? ', faint' : ''}',
                 );
               }
             });
@@ -73,18 +79,31 @@ void main() {
   test('the older dark themes keep their contrast in every component', () {
     // Colours of these themes that are below the limits on their own
     // background, and how far. People know the colours, so they stay.
+    // Border-only entries apply only to lines, never to text.
     final known = {
-      Theme.catppuccin: {
-        const RgbColor(88, 91, 112): 2.45, // border
-      },
-      Theme.nord: {
-        const RgbColor(123, 136, 161): 3.48, // muted
-        const RgbColor(76, 86, 106): 1.69, // border
-        const RgbColor(191, 97, 106): 3.05, // error
-      },
-      Theme.dracula: {
-        const RgbColor(98, 114, 164): 3.02, // muted and border
-      },
+      Theme.catppuccin: (
+        text: <RgbColor, double>{},
+        line: {
+          const RgbColor(88, 91, 112): 2.45, // border
+        },
+      ),
+      Theme.nord: (
+        text: {
+          const RgbColor(123, 136, 161): 3.49, // muted
+          const RgbColor(191, 97, 106): 3.05, // error
+        },
+        line: {
+          const RgbColor(76, 86, 106): 1.69, // border
+        },
+      ),
+      Theme.dracula: (
+        text: {
+          const RgbColor(98, 114, 164): 3.02, // muted
+        },
+        line: {
+          const RgbColor(98, 114, 164): 3.02, // border
+        },
+      ),
     };
     known.forEach((theme, weak) {
       final background = theme.base.backgroundRgb!;
@@ -93,16 +112,22 @@ void main() {
           .split('\n')
           .firstWhere((line) => stripAnsi(line).contains('about'));
       for (final cell in _cells(description, theme, background, true)) {
+        expect(cell.dim, isFalse, reason: theme.name);
         expect(_seen(cell), greaterThanOrEqualTo(4.5), reason: theme.name);
       }
       _views(theme).forEach((component, view) {
         final cells = _cells(view, theme, background, true).toList();
         expect(cells, isNotEmpty, reason: component);
         for (final cell in cells) {
+          final isLine = _isLine(cell.char);
+          final floor = isLine
+              ? (weak.line[cell.foreground] ?? 3.0)
+              : (weak.text[cell.foreground] ?? 4.5);
+          expect(cell.dim, isFalse,
+              reason: '${theme.name}, $component: "${cell.char}" is faint');
           expect(
             _seen(cell),
-            greaterThanOrEqualTo(
-                weak[cell.foreground] ?? (_isLine(cell.char) ? 3.0 : 4.5)),
+            greaterThanOrEqualTo(floor),
             reason: '${theme.name}, $component: "${cell.char}" is '
                 '${_hex(cell.foreground)} on ${_hex(cell.background)}'
                 '${cell.dim ? ', faint' : ''}',
@@ -112,11 +137,31 @@ void main() {
     });
   });
 
-  test('text that must look different is faint only without colours', () {
+  test('text that must look different is faint only without colours', () async {
     // Everything that would look like other text with NO_COLOR.
-    Map<String, String> views(InputStyles input, TextAreaStyles area,
-            CursorStyles cursor, CommandPaletteStyles palette) =>
+    Map<String, String> views(
+            InputStyles input,
+            TextAreaStyles area,
+            CursorStyles cursor,
+            CommandPaletteStyles palette,
+            FullListStyles list,
+            FormStyles form) =>
         {
+          'list description': ListModel(items: const [
+            ListItem(title: 'a'),
+            ListItem(title: 'b', description: 'x'),
+          ], styles: list)
+              .view()
+              .content
+              .split('\n')
+              .firstWhere((line) => stripAnsi(line).trim() == 'x'),
+          'form placeholder': Form([
+            Group([Field.input(key: 'k', title: 'K', placeholder: 'x')]),
+          ], styles: form)
+              .view()
+              .content
+              .split('\n')
+              .firstWhere((line) => stripAnsi(line).trim() == 'x'),
           'placeholder':
               TextInputModel(placeholder: 'x', focused: false, styles: input)
                   .view()
@@ -134,6 +179,11 @@ void main() {
               .content,
           'blurred cursor':
               CursorModel(focused: false, styles: cursor).view().content,
+          'palette placeholder': CommandPaletteModel<int>(
+            commands: const [PaletteCommand('on')],
+            placeholder: 'x',
+            styles: palette,
+          ).view().content.split('\n').first,
           'disabled command': CommandPaletteModel<int>(commands: const [
             PaletteCommand('on'),
             PaletteCommand('x', enabled: false),
@@ -146,12 +196,38 @@ void main() {
     final sets = <String, Map<String, String>>{};
     for (final profile in ColorProfile.values) {
       Style.defaultProfile = profile;
-      sets['defaults'] = views(InputStyles.defaults, TextAreaStyles.defaults,
-          CursorStyles.defaults, CommandPaletteStyles.defaults);
+      Style.hasDarkBackground = true;
+      sets['defaults'] = views(
+          InputStyles.defaults,
+          TextAreaStyles.defaults,
+          CursorStyles.defaults,
+          CommandPaletteStyles.defaults,
+          FullListStyles.defaults,
+          FormStyles.defaults);
+      sets['light defaults'] = views(
+          InputStyles.light,
+          TextAreaStyles.light,
+          CursorStyles.defaults,
+          CommandPaletteStyles.light,
+          FullListStyles.light,
+          FormStyles.light);
       for (final theme in Theme.builtIn) {
-        sets[theme.name] = views(theme.inputStyles, theme.textAreaStyles,
-            theme.cursorStyles, theme.commandPaletteStyles);
+        sets[theme.name] = views(
+            theme.inputStyles,
+            theme.textAreaStyles,
+            theme.cursorStyles,
+            theme.commandPaletteStyles,
+            theme.listStyles,
+            theme.formStyles);
       }
+      Style.hasDarkBackground = false;
+      sets['auto light'] = views(
+          Theme.auto.inputStyles,
+          Theme.auto.textAreaStyles,
+          Theme.auto.cursorStyles,
+          Theme.auto.commandPaletteStyles,
+          Theme.auto.listStyles,
+          Theme.auto.formStyles);
       sets.forEach((name, views) => views.forEach((part, view) {
             final cell =
                 _cellsOf(view).lastWhere((c) => c.char == 'x' || c.char == '█');
@@ -159,33 +235,201 @@ void main() {
                 reason: '$name, $part, ${profile.name}');
           }));
     }
+    Style.hasDarkBackground = true;
 
-    // A style without a colour, and one that decides itself, stay as they are.
+    // The answer of a finished prompt is faint only without colours.
+    for (final profile in ColorProfile.values) {
+      final t = TuiTester.run(
+        () => runZoned(
+          () => promptConfirm('ok?'),
+          zoneValues: {promptSummaryKey: true},
+        ),
+        profile: profile,
+      );
+      addTearDown(t.dispose);
+      await t.press('y');
+      await t.done();
+      final cell = _cellsOf(t.styledScreen).lastWhere((c) => c.char == 'Y');
+      expect(cell.dim, profile == ColorProfile.noColor,
+          reason: 'prompt answer, ${profile.name}');
+    }
+  });
+
+  test('faintWithoutColour handles custom styles and profile fallbacks', () {
+    String renderPlaceholder(Style style) => TextInputModel(
+            placeholder: 'x',
+            focused: false,
+            styles: InputStyles(placeholder: style))
+        .view()
+        .content;
+
+    // Styles without a text colour, or that decide faint themselves, stay as
+    // they are.
     Style.defaultProfile = ColorProfile.noColor;
     for (final style in [
       const Style(),
+      const Style(backgroundRgb: RgbColor(1, 2, 3)),
       const Style(foregroundRgb: RgbColor(1, 2, 3), isDim: false),
+      const Style(foregroundComplete: CompleteColor()),
     ]) {
-      final view = TextInputModel(
-              placeholder: 'x',
-              focused: false,
-              styles: InputStyles(placeholder: style))
+      expect(_cellsOf(renderPlaceholder(style)).single.dim, isFalse,
+          reason: 'noColor: $style');
+    }
+
+    Style.defaultProfile = ColorProfile.trueColor;
+    expect(
+      _cellsOf(renderPlaceholder(
+              const Style(foregroundRgb: RgbColor(1, 2, 3), isDim: true)))
+          .single
+          .dim,
+      isTrue,
+    );
+    expect(
+      _cellsOf(renderPlaceholder(const Style(
+              foregroundRgb: RgbColor(1, 2, 3), profile: ColorProfile.noColor)))
+          .single
+          .dim,
+      isTrue,
+    );
+
+    // A CompleteColor that has no value for the active profile writes no text
+    // colour, so it becomes faint there.
+    const onlyTrueColor =
+        Style(foregroundComplete: CompleteColor(trueColor: RgbColor(1, 2, 3)));
+    const onlyAnsi = Style(foregroundComplete: CompleteColor(ansi: 8));
+    for (final profile in ColorProfile.values) {
+      Style.defaultProfile = profile;
+      expect(_cellsOf(renderPlaceholder(onlyTrueColor)).single.dim,
+          profile != ColorProfile.trueColor,
+          reason: 'onlyTrueColor, ${profile.name}');
+      expect(_cellsOf(renderPlaceholder(onlyAnsi)).single.dim,
+          profile != ColorProfile.ansi,
+          reason: 'onlyAnsi, ${profile.name}');
+    }
+  });
+
+  test('a match in a disabled command is faint too without colours', () {
+    List<_RawCell> disabledMatchRow(CommandPaletteStyles styles) {
+      final palette = CommandPaletteModel<int>(
+        commands: const [PaletteCommand('ab', enabled: false)],
+        styles: styles,
+      ).update(keyPressFor('a')).$1;
+      final line = palette
+          .view()
+          .content
+          .split('\n')
+          .firstWhere((l) => stripAnsi(l).contains('ab'));
+      return _cellsOf(line);
+    }
+
+    Style.defaultProfile = ColorProfile.noColor;
+    final noColorRow = disabledMatchRow(CommandPaletteStyles.defaults);
+    expect(noColorRow.firstWhere((c) => c.char == 'a').dim, isTrue);
+    expect(noColorRow.firstWhere((c) => c.char == 'a').underline, isTrue);
+    expect(noColorRow.firstWhere((c) => c.char == 'b').dim, isTrue);
+  });
+
+  test('16 colours keep placeholders, suggestions and disabled commands apart',
+      () {
+    Style.defaultProfile = ColorProfile.ansi;
+    // Muted and normal text can land in the same slot, and then need another
+    // attribute.
+    Object attrsOf(_RawCell c) => (
+          c.foreground,
+          c.bold,
+          c.dim,
+          c.italic,
+          c.reverse,
+          c.underline,
+        );
+    void check(String name, InputStyles input, TextAreaStyles area,
+        CommandPaletteStyles palette) {
+      final typedInput = TextInputModel(
+              value: 'd',
+              cursorPos: 1,
+              suggestions: const ['dx'],
+              styles: input)
           .view()
           .content;
-      expect(_cellsOf(view).single.dim, isFalse);
+      final inputCells = _cellsOf(typedInput);
+      expect(
+        attrsOf(inputCells.lastWhere((c) => c.char == 'x')),
+        isNot(attrsOf(inputCells.firstWhere((c) => c.char == 'd'))),
+        reason: '$name input suggestion',
+      );
+      final inputPlaceholder =
+          TextInputModel(placeholder: 'x', focused: false, styles: input)
+              .view()
+              .content;
+      expect(
+        attrsOf(_cellsOf(inputPlaceholder).single),
+        isNot(attrsOf(inputCells.firstWhere((c) => c.char == 'd'))),
+        reason: '$name input placeholder',
+      );
+      final areaText = TextAreaModel(value: 'x', styles: area).view().content;
+      final areaPlaceholder =
+          TextAreaModel(placeholder: 'x', focused: false, styles: area)
+              .view()
+              .content;
+      expect(
+        attrsOf(_cellsOf(areaPlaceholder).single),
+        isNot(attrsOf(_cellsOf(areaText).single)),
+        reason: '$name text area placeholder',
+      );
+      final paletteEmpty = CommandPaletteModel<int>(
+        commands: const [
+          PaletteCommand('sel'),
+          PaletteCommand('on'),
+          PaletteCommand('off', enabled: false),
+        ],
+        placeholder: 'x',
+        styles: palette,
+      );
+      final emptyLines = paletteEmpty.view().content.split('\n');
+      final typedLines =
+          paletteEmpty.update(keyPressFor('x')).$1.view().content.split('\n');
+      expect(
+        attrsOf(_cellsOf(emptyLines.first).lastWhere((c) => c.char == 'x')),
+        isNot(attrsOf(
+            _cellsOf(typedLines.first).lastWhere((c) => c.char == 'x'))),
+        reason: '$name palette placeholder',
+      );
+      final onLine =
+          emptyLines.firstWhere((l) => stripAnsi(l).contains('  on'));
+      final offLine =
+          emptyLines.firstWhere((l) => stripAnsi(l).contains('  off'));
+      expect(
+        attrsOf(_cellsOf(offLine).firstWhere((c) => c.char == 'o')),
+        isNot(attrsOf(_cellsOf(onLine).firstWhere((c) => c.char == 'o'))),
+        reason: '$name palette disabled command',
+      );
     }
+
+    Style.hasDarkBackground = true;
+    check('dark defaults', InputStyles.defaults, TextAreaStyles.defaults,
+        CommandPaletteStyles.defaults);
+    check('light defaults', InputStyles.light, TextAreaStyles.light,
+        CommandPaletteStyles.light);
+    for (final theme in Theme.builtIn) {
+      check(theme.name, theme.inputStyles, theme.textAreaStyles,
+          theme.commandPaletteStyles);
+    }
+    Style.hasDarkBackground = false;
+    check('auto light', Theme.auto.inputStyles, Theme.auto.textAreaStyles,
+        Theme.auto.commandPaletteStyles);
   });
 
   test('default styles are at least 3:1 on the background they are for', () {
     // Decoration that is weaker.
-    final known = {
-      const RgbColor(69, 71, 90): 2.30, // the track of a scrollbar, on black
+    const known = {
+      'dark scrollbar 2': 2.30, // the track of a scrollbar, on black
     };
     void check(String name, Style style, RgbColor background) {
       final cell = _cells(style.withInline(true).render('x'), Theme.auto,
               background, background == const RgbColor(0, 0, 0))
           .single;
-      expect(_seen(cell), greaterThanOrEqualTo(known[cell.foreground] ?? 3.0),
+      expect(cell.dim, isFalse, reason: '$name is faint');
+      expect(_seen(cell), greaterThanOrEqualTo(known[name] ?? 3.0),
           reason: '$name is ${_hex(cell.foreground)} on '
               '${_hex(cell.background)}${cell.dim ? ', faint' : ''}');
     }
