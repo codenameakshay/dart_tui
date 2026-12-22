@@ -15,7 +15,7 @@ Show
 
 Type "dart run tool/bin/tabs.dill"
 Enter
-Sleep 500ms
+Sleep 3s
 Right
 Sleep 500ms
 Right

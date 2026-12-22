@@ -15,7 +15,7 @@ Show
 
 Type "dart run tool/bin/table.dill"
 Enter
-Sleep 500ms
+Sleep 3s
 Down
 Sleep 200ms
 Down
