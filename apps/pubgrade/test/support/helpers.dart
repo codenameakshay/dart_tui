@@ -31,7 +31,10 @@ Map<String, List<int>> snapshot(String root) => {
           if (p.posix.joinAll(p.split(p.relative(entry.path, from: root)))
               case final path
               when !path.startsWith('.dart_tool/pubgrade/') &&
-                  !path.startsWith('.dart_tool/pub/'))
+                  // Where `dart test` keeps its compiled runner; the second one
+                  // is newer (seen in Dart 3.14.5).
+                  !path.startsWith('.dart_tool/pub/') &&
+                  !path.startsWith('.dart_tool/dartdev/'))
             path: entry.readAsBytesSync(),
     };
 

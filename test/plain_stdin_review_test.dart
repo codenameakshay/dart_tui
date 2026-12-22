@@ -1,3 +1,6 @@
+@Timeout(Duration(minutes: 2)) // For the compile in setUpAll.
+library;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -6,11 +9,18 @@ import 'dart:isolate';
 import 'package:dart_tui/dart_tui.dart';
 import 'package:test/test.dart';
 
+import 'compiled_probe.dart';
+
 void main() {
+  late final String probe;
+  setUpAll(() async {
+    probe = await compileProbe('tool/pty_program_probe.dart');
+  });
+
   test('closed pipe preserves pushed-back answers before EOF', () async {
     final process = await Process.start(
       Platform.resolvedExecutable,
-      ['run', 'tool/pty_program_probe.dart', 'plain-chain'],
+      [probe, 'plain-chain'],
     );
     addTearDown(() => process.kill(ProcessSignal.sigkill));
     final output = process.stdout.transform(utf8.decoder).join();
