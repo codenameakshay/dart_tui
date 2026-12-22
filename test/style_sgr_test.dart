@@ -334,4 +334,85 @@ void main() {
       });
     }
   });
+
+  group('inherit takes a colour from the parent only when there is none', () {
+    const red = RgbColor(255, 0, 0);
+    const blue = RgbColor(0, 0, 255);
+    CompleteColor complete(RgbColor rgb, int index, int ansi) =>
+        CompleteColor(trueColor: rgb, ansi256: index, ansi: ansi);
+    AdaptiveColor adaptive(RgbColor rgb) =>
+        AdaptiveColor(light: rgb, dark: rgb);
+
+    // Every way to set each colour, for a red child and a blue parent.
+    final groups = <String, List<Style> Function(RgbColor, int, int)>{
+      'text': (rgb, index, ansi) => [
+            Style(foregroundRgb: rgb),
+            Style(foreground256: index),
+            Style(foregroundComplete: complete(rgb, index, ansi)),
+            Style(adaptiveForeground: adaptive(rgb)),
+          ],
+      'background': (rgb, index, ansi) => [
+            Style(backgroundRgb: rgb),
+            Style(background256: index),
+            Style(backgroundComplete: complete(rgb, index, ansi)),
+            Style(adaptiveBackground: adaptive(rgb)),
+          ],
+      'border': (rgb, index, ansi) => [
+            Style(borderForeground: rgb),
+            Style(borderForegroundComplete: complete(rgb, index, ansi)),
+            Style(adaptiveBorderForeground: adaptive(rgb)),
+          ],
+    };
+    for (final MapEntry(key: name, value: styles) in groups.entries) {
+      for (final profile in [
+        ColorProfile.trueColor,
+        ColorProfile.ansi256,
+        ColorProfile.ansi,
+      ]) {
+        test('$name, ${profile.name}', () {
+          String render(Style style) =>
+              style.withProfile(profile).withBorder(Border.normal).render('x');
+          final parents = styles(blue, 21, 12);
+          for (final (i, child) in styles(red, 196, 9).indexed) {
+            for (final (j, parent) in parents.indexed) {
+              expect(render(child.inherit(parent)), render(child),
+                  reason: 'child $i, parent $j');
+            }
+          }
+          for (final parent in parents) {
+            expect(render(const Style().inherit(parent)), render(parent));
+            expect(render(const Style(isBold: true).inherit(parent)),
+                render(parent.bold()));
+          }
+        });
+      }
+    }
+
+    test('and a CompleteColor without a value for the profile is one', () {
+      const child = Style(
+        foregroundComplete: CompleteColor(),
+        backgroundComplete: CompleteColor(),
+        borderForegroundComplete: CompleteColor(),
+        border: Border.normal,
+        profile: ColorProfile.trueColor,
+      );
+      const parent = Style(
+        foregroundRgb: blue,
+        backgroundRgb: blue,
+        borderForeground: blue,
+      );
+      expect(child.inherit(parent).render('x'), '+-+\n|x|\n+-+');
+    });
+
+    test('and each colour on its own', () {
+      final merged = const Style(foregroundRgb: red).inherit(const Style(
+        foreground256: 21,
+        background256: 21,
+        borderForeground: blue,
+      ));
+      expect(merged.foreground256, isNull);
+      expect(merged.background256, 21);
+      expect(merged.borderForeground, blue);
+    });
+  });
 }
