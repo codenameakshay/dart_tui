@@ -243,7 +243,8 @@ void main() {
       expect(ulCells[4].underline, isFalse);
     });
 
-    test('colored border and margin do not pick up the outer background', () {
+    test('a coloured left border and the margins keep their own background',
+        () {
       const framed = Style(
         foregroundRgb: RgbColor(0, 0, 255),
         backgroundRgb: RgbColor(40, 40, 40),
