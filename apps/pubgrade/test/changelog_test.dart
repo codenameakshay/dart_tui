@@ -39,6 +39,37 @@ void main() {
     test('newest first, also when the file is oldest first', () {
       expect(versions('## 1.0.0\n## 1.1.0\n## 1.2.0\n', '1.0.0', '1.2.0'),
           ['1.2.0', '1.1.0']);
+      expect(versions('1.0.0\n-----\nold\n\n## 2.0.0\nnew\n', '1.0.0', '2.0.0'),
+          ['2.0.0']);
+    });
+
+    test('merges duplicate headings and keeps breaking step accurate', () {
+      const text = '## 2.0.0\n- part A\n\n## 2.0.0\n- part B\n\n## 1.0.0\n';
+      final result =
+          parseChangelog(text, package: 'x', from: v('1.0.0'), to: v('2.0.0'));
+      expect(result.sections, hasLength(1));
+      expect(result.sections.single.version, v('2.0.0'));
+      expect(result.sections.single.isBreakingStep, isTrue);
+      expect(result.sections.single.text,
+          allOf(contains('part A'), contains('part B')));
+    });
+
+    test('handles CommonMark code fences and inline triple backticks', () {
+      expect(
+        versions('## 2.0.0\n```foo``` inline\n## 1.5.0\nreal\n## 1.0.0\n',
+            '1.0.0', '2.0.0'),
+        ['2.0.0', '1.5.0'],
+      );
+      expect(
+        versions('## 2.0.0\n````markdown\n```\n## 1.9.0\n```\n````\n## 1.0.0\n',
+            '1.0.0', '2.0.0'),
+        ['2.0.0'],
+      );
+      expect(
+        versions('## 2.0.0\n```\n```dart\n## 1.8.0\n```\n## 1.0.0\n', '1.0.0',
+            '2.0.0'),
+        ['2.0.0'],
+      );
     });
 
     for (final heading in [
@@ -131,10 +162,17 @@ void main() {
   });
 
   group('untrusted files', () {
-    test('escape sequences and control characters are gone', () {
+    test(
+        'escape sequences, control chars, bidi and line separators are cleaned',
+        () {
       final text = decodeChangelog(utf8.encode(
           '\uFEFF## 1.0.0\r\n\x1b[2Ja\x1b]0;title\x07b\x00\x9b31mc\rd\x08\te'));
       expect(text, '## 1.0.0\nab31mc\nd\te');
+      expect(
+        decodeChangelog(utf8.encode(
+            '## 1.0.0\u2028\u202Eevil\u2066iso\u2069\u2029\x1b]0;unterminated\r## 2.0.0')),
+        '## 1.0.0\neviliso\n\n## 2.0.0',
+      );
     });
 
     test('reads UTF-16 and Latin-1', () {
@@ -172,6 +210,9 @@ void main() {
         '## 1.1.0\n' * 40000,
         '1.' * 200000,
         '1.1.0-${'a.' * 140}!\n' * 1000,
+        '1.0.0${' ' * 280}!\n\n' * 200,
+        '1.0.0 ${'-' * 280}!\n\n' * 500,
+        '1.0.0${'*' * 280}!\n\n' * 500,
       ]) {
         final clock = Stopwatch()..start();
         final clean = decodeChangelog(utf8.encode(text));
@@ -336,6 +377,124 @@ void main() {
           'https://b.example.com/packages/b');
       expect(packageLink(hosted, 'c', v('2.0.0')),
           'https://pub.dev/packages/c/versions/2.0.0/changelog');
+      final withCreds = Project.load(makeProject({
+        'pubspec.yaml': 'name: x\ndependencies:\n'
+            '  a:\n    hosted: "https://user:secret@pub.example.com:8443/dart/?token=abc#frag"\n'
+            '  b:\n    hosted: "https:///nohost"\n'
+            '  c:\n    hosted: "https://pub.example.com///"\n'
+            '  g: ^1.0.0\n'
+            '  moved:\n    hosted: https://new.example.com\n    version: ^1.0.0\n',
+        'pubspec.lock': 'packages:\n'
+            '  g:\n    source: git\n    description:\n      url: "https://github.com/org/g.git"\n    version: "1.0.0"\n'
+            '  moved:\n    source: hosted\n    description:\n      url: "https://old.example.com"\n    version: "1.0.0"\n',
+      }));
+      expect(packageLink(withCreds, 'a', v('2.0.0')),
+          'https://pub.example.com:8443/dart/packages/a');
+      expect(packageLink(withCreds, 'b', v('2.0.0')), '');
+      expect(packageLink(withCreds, 'c', v('2.0.0')),
+          'https://pub.example.com/packages/c');
+      expect(withCreds.serverOf('g'), isNot('https://github.com/org/g.git'));
+      expect(withCreds.serverOf('moved'), 'https://new.example.com');
+    });
+
+    test('rejects hostile package names and non-file rootUri without crashing',
+        () async {
+      final (at, alpha) = project({});
+      for (final bad in ['../evil', '--flag', 'a&calc', 'a/b']) {
+        final cand = Candidate(
+          name: bad,
+          declarations: const [],
+          current: v('1.0.0'),
+          resolvable: v('2.0.0'),
+          latest: v('2.0.0'),
+        );
+        await expectLater(
+          readChangelog(at, cand, v('2.0.0'), noTool, cancel: Cancel()),
+          throwsA(isA<AppError>()
+              .having((e) => e.exitCode, 'exitCode', ExitCode.usage)),
+          reason: bad,
+        );
+      }
+
+      // Non-file rootUri in package_config.json falls back cleanly to download.
+      File(p.join(at.root, '.dart_tool', 'package_config.json'))
+          .writeAsStringSync(jsonEncode({
+        'packages': [
+          {'name': 'alpha', 'rootUri': 'https://example.com/alpha-1.0.0'},
+        ],
+      }));
+      File(p.join(at.root, 'elsewhere', 'CHANGELOG.md'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('## 2.0.0\nok\n');
+      final found = await readChangelog(at, alpha, v('2.0.0'), (_, args,
+          {required workingDirectory, environment, onLine, cancel}) async {
+        // Notice with `{` before the JSON line must not break parsing.
+        return ToolResult(
+            0,
+            'Building tool {1}...\n${jsonEncode({
+                  'packages': {
+                    'alpha': {
+                      '2.0.0': {'location': p.join(at.root, 'elsewhere')},
+                    },
+                  },
+                })}',
+            const []);
+      }, cancel: Cancel());
+      expect(found.sections.single.text, '## 2.0.0\nok');
+    });
+
+    test('reads downgrades from retracted versions from the current folder',
+        () async {
+      final (at, _) = project({
+        'alpha-1.0.1/pubspec.yaml': '',
+        'alpha-1.0.1/CHANGELOG.md': '## 1.0.1\nbad\n## 1.0.0\ngood\n',
+      });
+      File(p.join(at.root, '.dart_tool', 'package_config.json'))
+          .writeAsStringSync(jsonEncode({
+        'packages': [
+          {
+            'name': 'alpha',
+            'rootUri':
+                '${p.toUri(p.join(at.root, 'cache/my host/alpha-1.0.1'))}',
+          },
+        ],
+      }));
+      final retracted = Candidate(
+        name: 'alpha',
+        declarations: at.pubspecs.single.declarations,
+        current: v('1.0.1'),
+        resolvable: v('1.0.0'),
+        latest: v('1.0.0'),
+        isRetracted: true,
+      );
+      final found = await readChangelog(at, retracted, v('1.0.0'), noTool,
+          cancel: Cancel());
+      expect(found.sections.single.version, v('1.0.1'));
+      expect(found.notice, 'You go back to 1.0.0, so these changes go away.');
+    });
+
+    test('cancelling right before timeout reports cancelled, not timeout',
+        () async {
+      final (at, alpha) = project({});
+      final cancel = Cancel();
+      await expectLater(
+        readChangelog(
+          at,
+          alpha,
+          v('2.0.0'),
+          (_, __,
+              {required workingDirectory, environment, onLine, cancel}) async {
+            cancel!.request();
+            // Simulate killTree taking longer than the timeout limit.
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            return ToolResult(ExitCode.cancelled, '', const []);
+          },
+          cancel: cancel,
+          limit: const Duration(milliseconds: 10),
+        ),
+        throwsA(isA<AppError>()
+            .having((e) => e.exitCode, 'exitCode', ExitCode.cancelled)),
+      );
     });
   });
 }

@@ -369,9 +369,6 @@ final class Project {
 
   /// The package server that [package] comes from, or null for pub's default.
   String? serverOf(String package) {
-    if (_locked()[package] case {'description': {'url': final String url}}) {
-      return url;
-    }
     for (final pubspec in pubspecs) {
       for (final section in ['dependencies', 'dev_dependencies']) {
         final entry = pubspec.root[section];
@@ -383,6 +380,13 @@ final class Project {
         }
       }
     }
-    return Platform.environment['PUB_HOSTED_URL'];
+    if (_locked()[package]
+        case final Map<Object?, Object?> entry &&
+            {'description': {'url': final String url}}
+        when entry['source'] == null || entry['source'] == 'hosted') {
+      return url;
+    }
+    final env = Platform.environment['PUB_HOSTED_URL'];
+    return env == null || env.trim().isEmpty ? null : env;
   }
 }

@@ -50,6 +50,14 @@ final _notBreaking = RegExp(
     r"\b(no|not|non|without|isn't|aren't)[ -](a |any )?breaking\b",
     caseSensitive: false);
 
+final _fence = RegExp(r'^ {0,3}(`{3,}|~{3,})(.*)$');
+final _twoPart = RegExp(r'^\d+\.\d+(?!\.?\d)');
+final _majorMinor = RegExp(r'^\d+\.\d+');
+final _bareRest =
+    RegExp(r'^[\])*_`:]*(?:\s*(?:[-–(]+\s*)?\d[\d./-]*\)?[*_:]*)?$');
+final _setext = RegExp(r'^(=+|-+)\s*$');
+final _validPackage = RegExp(r'^[A-Za-z0-9_]+$');
+
 /// The sections of [text] for the versions after [from], up to and including
 /// [to]; newest first. The whole text, with a notice, when there are none.
 Changelog parseChangelog(
@@ -70,9 +78,16 @@ Changelog parseChangelog(
   String? fence;
   final lines = text.split('\n');
   for (final (i, line) in lines.indexed) {
-    final mark = RegExp(r'^ {0,3}(```|~~~)').firstMatch(line)?.group(1);
-    if (mark != null) {
-      fence = fence == null ? mark : (fence == mark ? null : fence);
+    if (_fence.firstMatch(line) case final open?) {
+      final mark = open.group(1)!;
+      final rest = open.group(2)!;
+      if (fence == null) {
+        if (mark.startsWith('~') || !rest.contains('`')) fence = mark;
+      } else if (mark[0] == fence[0] &&
+          mark.length >= fence.length &&
+          rest.trim().isEmpty) {
+        fence = null;
+      }
     }
     final match =
         fence == null && line.length < 300 ? heading.firstMatch(line) : null;
@@ -83,7 +98,7 @@ Changelog parseChangelog(
         // "### 5.1.0" below "## 2.0.0" is about something else.
         !(found.isNotEmpty && depth > level && version > found.last.$1)) {
       found.add((version, [line]));
-      level = depth;
+      level = depth == 0 ? 2 : depth;
     } else if (found.isNotEmpty) {
       found.last.$2.add(line);
     }
@@ -94,11 +109,24 @@ Changelog parseChangelog(
       notice: 'No version headings found, so this is the whole file.',
     );
   }
-  // A file can be oldest first.
-  final picked = [
-    for (final section in found)
-      if (section.$1 > from && section.$1 <= to) section,
-  ]..sort((a, b) => b.$1.compareTo(a.$1));
+  // A file can be oldest first, or repeat a heading.
+  final byVersion = <Version, List<String>>{};
+  for (final (version, section) in found) {
+    if (version <= from || version > to) continue;
+    final existing = byVersion[version];
+    if (existing == null) {
+      byVersion[version] = [...section];
+    } else {
+      while (existing.isNotEmpty && existing.last.trim().isEmpty) {
+        existing.removeLast();
+      }
+      existing
+        ..add('')
+        ..addAll(section);
+    }
+  }
+  final picked = byVersion.entries.toList()
+    ..sort((a, b) => b.key.compareTo(a.key));
   if (picked.isEmpty) {
     return Changelog(
       [ChangelogSection(null, text, isBreakingStep: false)],
@@ -106,12 +134,12 @@ Changelog parseChangelog(
     );
   }
   return Changelog([
-    for (final (i, (version, lines)) in picked.indexed)
+    for (final (i, MapEntry(key: version, value: lines)) in picked.indexed)
       ChangelogSection(
         version,
         lines.join('\n').trimRight(),
         isBreakingStep: !VersionConstraint.compatibleWith(
-                i + 1 < picked.length ? picked[i + 1].$1 : from)
+                i + 1 < picked.length ? picked[i + 1].key : from)
             .allows(version),
       ),
   ]);
@@ -119,8 +147,8 @@ Changelog parseChangelog(
 
 Version? _version(String text) {
   try {
-    return Version.parse(RegExp(r'^\d+\.\d+(?!\.?\d)').hasMatch(text)
-        ? text.replaceFirstMapped(RegExp(r'^\d+\.\d+'), (m) => '${m[0]}.0')
+    return Version.parse(_twoPart.hasMatch(text)
+        ? text.replaceFirstMapped(_majorMinor, (m) => '${m[0]}.0')
         : text);
   } on FormatException {
     return null;
@@ -130,11 +158,10 @@ Version? _version(String text) {
 /// Whether line [i], a version without a `#`, is a heading: only a date can
 /// follow the version, and the line stands on its own.
 bool _isBareHeading(List<String> lines, int i, String rest) =>
-    RegExp(r'^[\])*_`:]*\s*[-–(]*\s*[\d./-]*\)?[*_:]*\s*$').hasMatch(rest) &&
+    _bareRest.hasMatch(rest.trim()) &&
     (i == 0 ||
         lines[i - 1].trim().isEmpty ||
-        (i + 1 < lines.length &&
-            RegExp(r'^(=+|-+)\s*$').hasMatch(lines[i + 1])));
+        (i + 1 < lines.length && _setext.hasMatch(lines[i + 1])));
 
 /// [markdown] without the addresses of links to issues, commits and versions.
 /// They are longer than the text around them.
@@ -150,11 +177,15 @@ const maxChangelogBytes = 512 * 1024;
 // never end.
 final _escapes = RegExp(r'\x1B\[[0-?]*[ -/]*[@-~]'
     r'|\x1B[\]PX^_][^\x07\x1B\n]{0,4096}(?:\x07|\x1B\\)?'
+    r'|\x1B[ -/]*[0-~]'
     r'|\x1B[^\n]?');
+final _lineEnds = RegExp(r'\r\n?|[\u2028\u2029]');
+final _unsafe =
+    RegExp(r'[\x00-\x08\x0B-\x1F\x7F-\x9F\u202A-\u202E\u2066-\u2069\uFEFF]');
 
-/// [bytes] as text with `\n` line ends, and without escape sequences and
-/// control characters: changelogs are written by strangers. [isCut] tells that
-/// the last character can be cut in two.
+/// [bytes] as text with `\n` line ends, and without escape sequences, control
+/// characters and bidirectional overrides: changelogs are written by
+/// strangers. [isCut] tells that the last character can be cut in two.
 String decodeChangelog(List<int> bytes, {bool isCut = false}) {
   String utf16(int high, int low) => String.fromCharCodes([
         for (var i = 2; i + 1 < bytes.length; i += 2)
@@ -177,9 +208,9 @@ String decodeChangelog(List<int> bytes, {bool isCut = false}) {
     text = decoded;
   }
   return text
+      .replaceAll(_lineEnds, '\n')
       .replaceAll(_escapes, '')
-      .replaceAll(RegExp(r'\r\n?'), '\n')
-      .replaceAll(RegExp(r'[\x00-\x08\x0B-\x1F\x7F-\x9F\uFEFF]'), '');
+      .replaceAll(_unsafe, '');
 }
 
 /// The changelog in the package folder [folder], cut to [maxChangelogBytes];
@@ -211,14 +242,21 @@ String decodeChangelog(List<int> bytes, {bool isCut = false}) {
 /// Where to read about [version] of [package] in a browser.
 String packageLink(Project project, String package, Version version) {
   final server = Uri.tryParse(project.serverOf(package) ?? 'https://pub.dev');
-  if (server == null || !server.isScheme('http') && !server.isScheme('https')) {
+  if (server == null ||
+      (!server.isScheme('http') && !server.isScheme('https')) ||
+      server.host.isEmpty) {
     return '';
   }
-  final base =
-      '${server.replace(userInfo: '')}'.replaceFirst(RegExp(r'/$'), '');
-  return server.host == 'pub.dev'
-      ? '$base/packages/$package/versions/$version/changelog'
-      : '$base/packages/$package';
+  final clean = Uri(
+    scheme: server.scheme,
+    host: server.host,
+    port: server.hasPort ? server.port : null,
+    path: server.path.replaceFirst(RegExp(r'/+$'), ''),
+  );
+  final name = Uri.encodeComponent(package);
+  return server.host == 'pub.dev' && clean.path.isEmpty
+      ? '$clean/packages/$name/versions/$version/changelog'
+      : '$clean/packages/$name';
 }
 
 /// Finds what changed in [candidate] on the way to [target].
@@ -239,12 +277,17 @@ Future<Changelog> readChangelog(
   Duration limit = const Duration(minutes: 1),
 }) async {
   final name = candidate.name;
+  if (!_validPackage.hasMatch(name)) {
+    throw AppError(ExitCode.usage, 'Invalid package name "$name".');
+  }
+  if (cancel.requested) throw AppError(ExitCode.cancelled, 'Cancelled.');
   // After a retracted version the way can also go down.
   final up = target > candidate.current;
   final (from, to) =
       up ? (candidate.current, target) : (target, candidate.current);
   final folder = _besideCurrent(project, name, to) ??
       await _download(project, name, to, run, cancel, limit);
+  if (cancel.requested) throw AppError(ExitCode.cancelled, 'Cancelled.');
   final ({String text, bool isCut})? file;
   try {
     file = readChangelogFile(folder);
@@ -279,7 +322,9 @@ String? _besideCurrent(Project project, String package, Version version) {
       for (final entry in packages) {
         if (entry case {'name': final String name, 'rootUri': final String uri}
             when name == package) {
-          final current = p.fromUri(config.absolute.uri.resolve(uri));
+          final resolved = config.absolute.uri.resolve(uri);
+          if (!resolved.isScheme('file')) return null;
+          final current = p.fromUri(resolved);
           final folder = p.join(p.dirname(current), '$package-$version');
           // pub writes the pubspec with the rest of the archive.
           return File(p.join(folder, 'pubspec.yaml')).existsSync()
@@ -298,6 +343,7 @@ Future<String> _download(Project project, String package, Version version,
     RunTool run, Cancel cancel, Duration limit) async {
   var isLate = false;
   final timer = Timer(limit, () {
+    if (cancel.requested) return;
     isLate = true;
     cancel.request();
   });
@@ -335,8 +381,9 @@ Future<String> _download(Project project, String package, Version version,
     }
     // Without a package config, or with another cache than `pub get` had.
     final list = await pub(['list']);
-    final start = list.stdout.indexOf('{');
-    final json = start < 0 ? null : jsonDecode(list.stdout.substring(start));
+    final start = RegExp(r'^\{', multiLine: true).firstMatch(list.stdout);
+    final json =
+        start == null ? null : jsonDecode(list.stdout.substring(start.start));
     if (json case {'packages': final Map<String, Object?> packages}) {
       if (packages[package] case final Map<String, Object?> versions) {
         if (versions['$version'] case {'location': final String location}) {
