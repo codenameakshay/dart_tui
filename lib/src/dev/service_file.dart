@@ -27,27 +27,37 @@ typedef ServiceFile = ({String session, Uri? uri});
 /// or it is not valid. Only a loopback URI counts: the file never names
 /// another machine, so one that does was not written by `dart_tui dev`.
 ServiceFile? readServiceFile(String root) {
-  try {
-    final json = jsonDecode(File(serviceFilePath(root)).readAsStringSync());
-    if (json case {'session': final String session, 'uri': final Object? uri}) {
-      if (uri == null) return (session: session, uri: null);
-      final parsed = uri is String ? Uri.tryParse(uri) : null;
-      if (parsed != null &&
-          parsed.isScheme('http') &&
-          const {'127.0.0.1', 'localhost', '::1'}.contains(parsed.host) &&
-          parsed.hasPort &&
-          parsed.userInfo.isEmpty &&
-          !parsed.hasQuery &&
-          !parsed.hasFragment) {
-        return (session: session, uri: parsed);
+  final file = File(serviceFilePath(root));
+  for (var attempt = 1;; attempt++) {
+    try {
+      final json = jsonDecode(file.readAsStringSync());
+      if (json
+          case {'session': final String session, 'uri': final Object? uri}) {
+        if (uri == null) return (session: session, uri: null);
+        final parsed = uri is String ? Uri.tryParse(uri) : null;
+        if (parsed != null &&
+            parsed.isScheme('http') &&
+            const {'127.0.0.1', 'localhost', '::1'}.contains(parsed.host) &&
+            parsed.hasPort &&
+            parsed.userInfo.isEmpty &&
+            !parsed.hasQuery &&
+            !parsed.hasFragment) {
+          return (session: session, uri: parsed);
+        }
       }
+    } on FileSystemException catch (error) {
+      // On Windows, opening the file while `dart_tui dev` renames over it can
+      // briefly hit ERROR_SHARING_VIOLATION (32).
+      if (Platform.isWindows && error.osError?.errorCode == 32 && attempt < 5) {
+        sleep(const Duration(milliseconds: 5));
+        continue;
+      }
+      // None, or being replaced.
+    } on FormatException {
+      // Not ours.
     }
-  } on FileSystemException {
-    // None, or being replaced.
-  } on FormatException {
-    // Not ours.
+    return null;
   }
-  return null;
 }
 
 /// One `dart_tui dev` run's hold on the service file. Two runs in a project

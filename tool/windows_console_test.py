@@ -712,6 +712,12 @@ class _DevTests:
     def service_file(self) -> Path:
         return self.app / ".dart_tool" / "dart_tui" / "service.json"
 
+    def read_service_file(self) -> str:
+        try:
+            return self.service_file.read_text("utf-8")
+        except OSError:
+            return ""
+
     def devtools(self) -> App:
         """`dart_tui devtools` in a second console, next to the app."""
         inspector = App(self)
@@ -769,7 +775,7 @@ class _DevTests:
         app = self.start()
         app.wait_screen("VIEW-ONE count=0")
         app.wait("the app's address",
-                 lambda: "http" in self.service_file.read_text("utf-8"))
+                 lambda: "http" in self.read_service_file())
         app.console.kill_tree()
         stale = self.devtools()
         stale.finish(69)
@@ -777,6 +783,7 @@ class _DevTests:
         self.service_file.unlink()
         missing = self.devtools()
         missing.finish(64)
+        self.assertIn("No running app found", missing.console.text())
 
     @unittest.skipUnless(HOST == "conpty", "needs a real Ctrl+C signal")
     def test_ctrl_c_before_the_app_has_started(self) -> None:

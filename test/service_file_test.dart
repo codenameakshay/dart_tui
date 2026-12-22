@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:dart_tui/src/dev/service_file.dart';
 import 'package:test/test.dart';
@@ -28,5 +29,40 @@ void main() {
     last.closeSync();
     await closed;
     expect(File(serviceFilePath(root.path)).existsSync(), isFalse);
+  });
+
+  // On Windows, opening the file while `dart_tui dev` renames over it briefly
+  // hits ERROR_SHARING_VIOLATION; `readServiceFile` must not report it missing.
+  test('reading while the writer replaces the file does not miss it', () async {
+    final writer = ServiceFileWriter(root.path);
+    await writer.write(Uri.parse('http://127.0.0.1:8100/token=/'));
+
+    final ready = ReceivePort();
+    final sendReady = ready.sendPort;
+    final rootPath = root.path;
+    final stopPath = '${root.path}${Platform.pathSeparator}stop';
+    final reader = Isolate.run(() {
+      final stop = File(stopPath);
+      var nulls = 0;
+      readServiceFile(rootPath);
+      sendReady.send(null);
+      while (!stop.existsSync()) {
+        if (readServiceFile(rootPath) == null) nulls++;
+      }
+      return nulls;
+    });
+    late final int nulls;
+    try {
+      await ready.first;
+      for (var i = 1; i <= 15; i++) {
+        await writer.write(Uri.parse('http://127.0.0.1:${8100 + i}/token=/'));
+      }
+    } finally {
+      ready.close();
+      File(stopPath).writeAsStringSync('');
+      nulls = await reader;
+      await writer.close();
+    }
+    expect(nulls, 0);
   });
 }
