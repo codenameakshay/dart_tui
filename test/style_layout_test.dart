@@ -157,6 +157,72 @@ void main() {
     });
   });
 
+  group('a style that wraps does not run into the padding', () {
+    const go = '\x1b[4mgo$_reset';
+    const now = '\x1b[4mnow$_reset';
+    const text = 'x \x1b[4mgo now$_reset y';
+
+    test('without a border', () {
+      expect(
+        const Style(wordWrap: true, width: 6).render(text),
+        'x $go  \n$now y ',
+      );
+    });
+
+    test('inside a border', () {
+      expect(
+        const Style(wordWrap: true, width: 6, border: Border.normal)
+            .render(text),
+        '+------+\n|x $go  |\n|$now y |\n+------+',
+      );
+    });
+
+    test('with horizontal padding', () {
+      expect(
+        const Style(
+          wordWrap: true,
+          width: 8,
+          padding: EdgeInsets.symmetric(horizontal: 1),
+        ).render(text),
+        ' x $go   \n $now y  ',
+      );
+    });
+
+    test('and the outer background still fills it', () {
+      const bg = '\x1b[48;5;4m';
+      expect(
+        const Style(wordWrap: true, width: 6, background256: 4)
+            .render(text)
+            .split('\n')
+            .first,
+        '${bg}x $go$bg  $_reset',
+      );
+    });
+
+    test('and a link and colour go on after the wrap', () {
+      const open = '\x1b]8;;https://example.com\x1b\\\x1b[31m';
+      const close = '$_reset\x1b]8;;\x1b\\';
+      expect(
+        const Style(wordWrap: true, width: 4).render('${open}go now$close'),
+        '${open}go$close  \n${open}now$close ',
+      );
+    });
+
+    test('on lines that end in CRLF', () {
+      expect(
+        const Style(wordWrap: true, width: 4).render('\x1b[41mab\r\ncd'),
+        '\x1b[41mab\r$_reset  \n\x1b[41mcd$_reset  ',
+      );
+    });
+
+    test('but without word wrap the output is unchanged', () {
+      expect(
+        const Style(width: 4).render('\x1b[41mab\ncd'),
+        '\x1b[41mab  $_reset\n\x1b[41mcd  $_reset',
+      );
+    });
+  });
+
   test('truncate closes a style when a code splits a grapheme', () {
     expect(truncate('\x1b[31m1\x1b[1m\ufe0f\u20e3', 1), endsWith(_reset));
   });

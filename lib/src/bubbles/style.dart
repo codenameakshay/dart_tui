@@ -515,15 +515,17 @@ final class Style {
     } else {
       final lines = expanded.split('\n');
       final wrapped = _applyWordWrap(lines);
+      // Word wrap closes every line it returns.
+      final isWrapped = !identical(wrapped, lines);
       final padded = _applyPadding(wrapped);
-      final constrained = _applyConstraints(padded);
-      final closed = _closeLinesInFrame(constrained);
+      final constrained = _applyConstraints(padded, isWrapped);
+      final closed = isWrapped ? constrained : _closeLinesInFrame(constrained);
       final withBorder = _applyBorder(closed);
       final withMargin = _applyMargin(withBorder);
       final joined = withMargin.join('\n');
-      // Lines closed for the frame stay closed, unless the title or a border
-      // character opens a style.
-      final isClosed = !identical(closed, constrained) &&
+      // Closed lines stay closed, unless the title or a border character opens
+      // a style.
+      final isClosed = (isWrapped || !identical(closed, constrained)) &&
           borderTitle.isEmpty &&
           !border._hasEscape;
       result = _wrapAnsi(isClosed ? joined : balanceAnsiState(joined));
@@ -533,7 +535,8 @@ final class Style {
 
   // ── Internal pipeline ─────────────────────────────────────────────────────
 
-  /// If [wordWrap] is true, expand lines that exceed the target width.
+  /// If [wordWrap] is true, expand lines that exceed the target width. A style
+  /// that spans lines is closed on each, so it does not run into the padding.
   List<String> _applyWordWrap(List<String> lines) {
     if (!wordWrap) return lines;
     final targetWidth = width ?? maxWidth;
@@ -541,7 +544,9 @@ final class Style {
     final padding = _nonNegative(this.padding);
     final innerWidth = targetWidth - padding.left - padding.right;
     if (innerWidth <= 0) return lines;
-    return lines.expand((line) => _wordWrapLine(line, innerWidth)).toList();
+    return _closeLines(
+      lines.expand((line) => _wordWrapLine(line, innerWidth)).toList(),
+    );
   }
 
   static EdgeInsets _nonNegative(EdgeInsets insets) => EdgeInsets.only(
@@ -578,14 +583,16 @@ final class Style {
     return out;
   }
 
-  List<String> _applyConstraints(List<String> lines) {
+  List<String> _applyConstraints(List<String> lines, bool isWrapped) {
     var result = lines;
 
     // Width constraint
     final targetWidth = width ?? maxWidth;
     if (targetWidth != null) {
       // wordWrap was already applied before padding; here just truncate
-      result = _cutLines(result, targetWidth);
+      result = isWrapped
+          ? [for (final line in result) _truncateVisible(line, targetWidth)]
+          : _cutLines(result, targetWidth);
     }
 
     // Alignment (horizontal) applied to target width
@@ -653,8 +660,7 @@ final class Style {
 
   /// Gives every line its own complete styling when a border or margin will go
   /// around it: their resets would end a style that spans lines, and that
-  /// style would colour them. The colours of this [Style] are opened again
-  /// after each closed line, for the border and margin on its right.
+  /// style would colour them.
   List<String> _closeLinesInFrame(List<String> lines) {
     final hasFrame = border.enabled ||
         marginBackground != null ||
@@ -667,16 +673,26 @@ final class Style {
     final maxW = widths.fold<int>(0, (m, w) => w > m ? w : m);
     // Without a border, a margin background fills short lines itself.
     final padsLines = border.enabled || marginBackground == null;
+    return _closeLines([
+      for (final (i, line) in lines.indexed)
+        padsLines ? '$line${' ' * (maxW - widths[i])}' : line,
+    ]);
+  }
+
+  /// Closes the styles still open at the end of each line and opens them again
+  /// on the next. The colours of this [Style] are opened again after each
+  /// closed line, for the cells on its right.
+  List<String> _closeLines(List<String> lines) {
+    if (!lines.any((line) => line.contains('\x1b'))) return lines;
     final outerOpen =
         copyWith(hyperlinkUrl: '')._wrapAnsi('\x00').split('\x00').first;
     var state = AnsiStateTracker();
     final out = <String>[];
-    for (final (i, line) in lines.indexed) {
+    for (final line in lines) {
       final reopen = state.openSequence;
       _acceptLine(state, line);
       final close = state.closeSequence;
-      final pad = padsLines ? ' ' * (maxW - widths[i]) : '';
-      out.add('$reopen$line$pad$close${close.isEmpty ? '' : outerOpen}');
+      out.add('$reopen$line$close${close.isEmpty ? '' : outerOpen}');
       state = _compactState(state);
     }
     return out;
