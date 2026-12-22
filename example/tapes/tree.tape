@@ -2,9 +2,16 @@ Output example/tapes/output/tree.gif
 
 Set FontSize 14
 Set Width 800
-Set Height 500
+Set Height 580
 Set Theme "Dracula"
 Set PlaybackSpeed 1.0
+
+# VHS does not say that it has true colour, so tell the app.
+Hide
+Type "export COLORTERM=truecolor; clear"
+Enter
+Sleep 300ms
+Show
 
 Type "dart run tool/bin/tree.dill"
 Enter
