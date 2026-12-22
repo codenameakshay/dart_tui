@@ -28,8 +28,8 @@ const features = [
   },
   {
     icon: Boxes,
-    title: "27+ components",
-    desc: "Spinners, tables, trees, lists, inputs, forms and more — batteries included.",
+    title: "20 components",
+    desc: "Spinners, tables, trees, lists, inputs, charts and more, plus forms.",
   },
   {
     icon: Palette,
