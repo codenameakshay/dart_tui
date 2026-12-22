@@ -346,7 +346,9 @@ void main() {
     expect(t.styledScreen, contains('\x1b[37m'));
     expect(t.styledScreen, isNot(contains('\x1b[30m')));
     await t.send(BackgroundColorMsg(0xFFFFFF));
-    expect(t.styledScreen, contains('\x1b[30m'));
+    // Black or dark grey, and never white or light grey.
+    expect(t.styledScreen, contains(RegExp('\x1b\\[(30|90)m')));
+    expect(t.styledScreen, isNot(contains(RegExp('\x1b\\[[39]7m'))));
     await t.press('q');
     await end();
   });
