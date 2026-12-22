@@ -10,7 +10,7 @@ import 'bubbles/style.dart';
 import 'cmd.dart';
 import 'color_detect.dart';
 import 'dev/describe.dart';
-import 'input_decoder.dart';
+import 'input_splitter.dart';
 import 'model.dart';
 import 'msg.dart';
 import 'posix_terminal.dart';
@@ -48,21 +48,6 @@ bool _stdinHasTerminal() {
   } on StdinException {
     return false;
   }
-}
-
-/// Whether [bytes], which the decoder has taken without a message, are a whole
-/// CSI, OSC or DCS sequence that it does not know.
-bool _isCompleteEscapeSequence(List<int> bytes) {
-  final length = bytes.length;
-  if (length < 3 || bytes[0] != 0x1b) return false;
-  final last = bytes[length - 1];
-  return switch (bytes[1]) {
-    0x5b => last >= 0x40 && last <= 0x7e, // CSI
-    0x5d => last == 0x07 ||
-        (length >= 4 && bytes[length - 2] == 0x1b && last == 0x5c), // OSC
-    0x50 => length >= 4 && bytes[length - 2] == 0x1b && last == 0x5c, // DCS
-    _ => false,
-  };
 }
 
 /// Process stdin shared by every [Program] in the main isolate that does not
@@ -746,22 +731,17 @@ final class Program {
     // `dart_tui devtools` watches (else null).
     // Messages from input also carry the bytes they came from.
     final queue = Queue<(Msg, _Cause?, List<int>?)>();
-    // Input bytes that do not make a whole message yet.
-    final partialInput = <int>[];
+    final splitter = InputSplitter();
     final syntheticBackgroundReplies = Set<BackgroundColorMsg>.identity();
 
-    // Keys this run did not handle are for the next reader; the terminal's
-    // replies and mouse events are not. The start of a reply is kept: without
-    // it, the rest would look like typed text.
     var unreadDone = false;
     void unreadLeftover() {
       if (unreadDone || !usesSharedStdin) return;
       unreadDone = true;
-      _sharedStdin.unread([
+      _sharedStdin.unread(splitter.leftover([
         for (final (msg, _, input) in queue)
-          if (msg is KeyMsg || msg is PasteMsg) ...?input,
-        ...partialInput,
-      ]);
+          if (input != null) (msg, input),
+      ]));
     }
 
     _unreadLeftover = unreadLeftover;
@@ -1276,57 +1256,34 @@ final class Program {
 
       if (!_disableInput) {
         final source = usesSharedStdin ? _sharedStdin.claim() : _input!;
-        final decoder = TerminalInputDecoder();
-        var inPaste = false;
-        void accept(List<Msg> msgs) {
-          if (msgs.isEmpty) {
-            if (!inPaste && _isCompleteEscapeSequence(partialInput)) {
-              partialInput.clear();
-            }
-            return;
+        void accept((Msg, List<int>) entry) {
+          final (msg, input) = entry;
+          final reply = switch (msg) {
+            ModeReportMsg(mode: 2026) => 2026,
+            ModeReportMsg(mode: 2027) => 2027,
+            BackgroundColorMsg() => 11,
+            _ => null,
+          };
+          if (reply != null &&
+              pendingReplies.remove(reply) &&
+              pendingReplies.isEmpty) {
+            repliesReceived.complete();
           }
-          // The bytes go with the first message, so that they are given back
-          // only when none of these was handled. A paste is one piece.
-          var input = const <int>[];
-          inPaste = msgs.first is PasteStartMsg;
-          if (!inPaste) {
-            input = List.of(partialInput);
-            partialInput.clear();
-          }
-          for (final msg in msgs) {
-            enqueue(msg, null, input);
-            input = const [];
-          }
+          enqueue(msg, null, input);
         }
 
         runInputSub = source.listen(
           (bytes) {
             _loneEscTimer?.cancel();
             _loneEscTimer = null;
-            // One byte at a time, to know which bytes each message came from.
             for (final byte in bytes) {
-              partialInput.add(byte);
-              final msgs = decoder.feed([byte]);
-              accept(msgs);
-              for (final msg in msgs) {
-                final reply = switch (msg) {
-                  ModeReportMsg(mode: 2026) => 2026,
-                  ModeReportMsg(mode: 2027) => 2027,
-                  BackgroundColorMsg() => 11,
-                  _ => null,
-                };
-                if (reply != null &&
-                    pendingReplies.remove(reply) &&
-                    pendingReplies.isEmpty) {
-                  repliesReceived.complete();
-                }
-              }
+              splitter.feed(byte).forEach(accept);
             }
-            if (decoder.hasPendingLoneEscape) {
+            if (splitter.hasPendingLoneEscape) {
               _loneEscTimer = Timer(const Duration(milliseconds: 10), () {
                 _loneEscTimer = null;
                 if (!_running) return;
-                accept(decoder.takeLoneEscapeIfStillPending());
+                splitter.takeLoneEscape().forEach(accept);
               });
             }
           },

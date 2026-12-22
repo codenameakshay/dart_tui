@@ -121,9 +121,12 @@ final class _StdinSyncInput implements SyncPromptInput {
   );
 }
 
-/// Gives bytes a sync prompt did not use back to the shared stdin owner.
-void _closeSyncInput(SyncPromptInput input) {
-  if (input is _StdinSyncInput) _sharedStdin.unread(input._pending);
+/// Gives bytes a sync prompt did not use back to the shared stdin owner:
+/// [leftover], which it had read, and what [input] still holds.
+void _closeSyncInput(SyncPromptInput input, [List<int> leftover = const []]) {
+  if (input is _StdinSyncInput) {
+    _sharedStdin.unread([...leftover, ...input._pending]);
+  }
 }
 
 /// Runs [initial] without an event loop: raw mode, `readByteSync`, the same
@@ -159,27 +162,30 @@ Model? runModelSync(Program program, Model initial, {required String name}) {
             );
   final raw = realStdin && !program._disableRenderer;
   var ended = false;
+  final splitter = InputSplitter();
+  var msgs = const <(Msg, List<int>)>[];
+  var handled = 0;
   try {
     if (raw) program._setRawMode(true);
     renderer.render(model.view());
-    final decoder = TerminalInputDecoder();
     var done = false;
     while (!done) {
       final byte = input.readByte();
-      final List<Msg> msgs;
       if (byte < 0) {
         // The end of input: a held ESC was a lone Escape key.
-        msgs = decoder.takeLoneEscapeIfStillPending();
+        msgs = splitter.takeLoneEscape();
         ended = msgs.isEmpty;
         done = true;
       } else {
-        final decoded = decoder.feed([byte]);
-        msgs = decoder.hasPendingLoneEscape && !input.waitForByte(_syncEscWait)
-            ? [...decoded, ...decoder.takeLoneEscapeIfStillPending()]
-            : decoded;
+        msgs = splitter.feed(byte);
+        if (splitter.hasPendingLoneEscape && !input.waitForByte(_syncEscWait)) {
+          msgs = [...msgs, ...splitter.takeLoneEscape()];
+        }
       }
+      handled = 0;
       if (msgs.isEmpty) continue;
-      for (final msg in msgs) {
+      for (final (msg, _) in msgs) {
+        handled++;
         if (msg is KeyMsg && msg.key == 'ctrl+c') interrupted = true;
         final (next, cmd) = model.update(msg);
         model = next;
@@ -205,7 +211,7 @@ Model? runModelSync(Program program, Model initial, {required String name}) {
         if (!program._disableRenderer && !altScreen) program._output.writeln();
       } finally {
         restoreStyle();
-        _closeSyncInput(input);
+        _closeSyncInput(input, splitter.leftover(msgs.skip(handled)));
       }
     }
   }

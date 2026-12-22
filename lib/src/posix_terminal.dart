@@ -180,9 +180,11 @@ void _setFlags(ByteData termios, int word, int value) => Platform.isMacOS
 ///
 /// For a signal from elsewhere (SIGINT, SIGTERM, SIGHUP) a helper isolate, the
 /// guard, restores the terminal. [start] and [stop] wait for it, so it never
-/// watches a moment too short or too long. When an uncaught error ends the process, [_atExit] does it. Not covered: SIGKILL,
-/// SIGQUIT and other signals, crashes of the VM, and an app that calls `exit`
-/// while the prompt waits (`exit` runs no exit handlers in newer SDKs).
+/// watches a moment too short or too long. When an uncaught error ends the
+/// process, [_atExit] does it. Both are extras: where the system lacks what
+/// they need, the prompt works without them. Not covered: SIGKILL, SIGQUIT and
+/// other signals, crashes of the VM, and an app that calls `exit` while the
+/// prompt waits (`exit` runs no exit handlers in newer SDKs).
 final class HiddenPosixInput {
   HiddenPosixInput._(this._settings, this._interrupt, this._suspend) {
     unawaited(Isolate.spawn(
@@ -290,13 +292,19 @@ final class HiddenPosixInput {
   }
 }
 
-/// The command [_atExit] runs, as a C string; empty for none.
-final Pointer<Uint8> _exitCommand = () {
-  final command = calloc<Uint8>(_termiosBytes);
-  final libc = DynamicLibrary.process();
-  libc.lookupFunction<_AtExitC, _AtExitD>('__cxa_atexit')(
-      libc.lookup<Void>('system'), command, nullptr);
-  return command;
+/// The command [_atExit] runs, as a C string; empty for none. Null where the C
+/// library does not have the functions, as in a static build.
+final Pointer<Uint8>? _exitCommand = () {
+  try {
+    final libc = DynamicLibrary.process();
+    final system = libc.lookup<Void>('system');
+    final atExit = libc.lookupFunction<_AtExitC, _AtExitD>('__cxa_atexit');
+    final command = calloc<Uint8>(_termiosBytes);
+    atExit(system, command, nullptr);
+    return command;
+  } on ArgumentError {
+    return null;
+  }
 }();
 
 /// Runs the shell [command] when `main` ends or an uncaught error ends the
@@ -307,8 +315,9 @@ final Pointer<Uint8> _exitCommand = () {
 /// process starts one shell, which does nothing when [command] is empty.
 void _atExit(String command) {
   final units = command.codeUnits;
-  if (units.length >= _termiosBytes) return;
-  _exitCommand.asTypedList(_termiosBytes)
+  final target = _exitCommand;
+  if (target == null || units.length >= _termiosBytes) return;
+  target.asTypedList(_termiosBytes)
     ..setAll(0, units)
     ..[units.length] = 0;
 }
@@ -349,8 +358,10 @@ void _guardHiddenInput((int, Uint8List) message) {
     ProcessSignal.sigterm,
     ProcessSignal.sighup,
   ]) {
-    // `nohup` ignores SIGHUP: leave that as it is.
-    if (_signalHandler(signal) == _sigIgn) continue;
+    // `nohup` ignores SIGHUP: leave that as it is. Without `sigaction` the
+    // signal could not be sent on, so do not take it.
+    final handler = _signalHandler(signal);
+    if (handler == null || handler == _sigIgn) continue;
     late final StreamSubscription<ProcessSignal> subscription;
     subscription = signal.watch().listen((_) {
       // Without this watcher the signal has its earlier effect again. Send it
@@ -360,7 +371,7 @@ void _guardHiddenInput((int, Uint8List) message) {
       final ends = _signalHandler(signal) == _sigDfl;
       if (ends || !stopped()) restorePosixTerminalSettings(settings);
       if (ends) Process.killPid(pid, signal);
-    });
+    }, onError: (Object _) {});
     signals.add(subscription);
   }
   state[1] = HiddenPosixInput._guardWatches;
@@ -380,8 +391,13 @@ const int _sigIgn = 1;
 /// The address of the handler for [signal] (one with the same number on macOS
 /// and Linux), [_sigDfl], [_sigIgn], or null when it is not known.
 int? _signalHandler(ProcessSignal signal) {
-  final sigaction = DynamicLibrary.process()
-      .lookupFunction<_SigActionC, _SigActionD>('sigaction');
+  final _SigActionD sigaction;
+  try {
+    sigaction = DynamicLibrary.process()
+        .lookupFunction<_SigActionC, _SigActionD>('sigaction');
+  } on ArgumentError {
+    return null;
+  }
   // The handler is the first field of `struct sigaction`.
   final action = calloc<IntPtr>(64);
   try {

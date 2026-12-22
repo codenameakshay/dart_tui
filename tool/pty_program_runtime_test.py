@@ -734,17 +734,18 @@ class ProgramRuntimePtyTest(unittest.TestCase):
 
     def test_late_terminal_reply_is_not_typed_into_the_next_prompt(self) -> None:
         replies = {
-            "background": (b"\x1b]11;rgb:1e1e/", b"1e1e/2e2e\x1b\\"),
-            "cursor": (b"\x1b[12", b";40R"),
-            "capability": (b"\x1bP1+r524742", b"=31\x1b\\"),
-            "all late": (b"", b"\x1b[?2026;2$y\x1b]11;rgb:1e1e/1e1e/2e2e\x07"),
+            "background": (b"q\x1b]11;rgb:1e1e/", b"1e1e/2e2e\x1b\\"),
+            "cursor": (b"q\x1b[12", b";40R"),
+            "capability": (b"q\x1bP1+r524742", b"=31\x1b\\"),
+            "after the Escape key": (b"\x1b\x1b[?20", b"26;2$y"),
+            "all late": (b"q", b"\x1b[?2026;2$y\x1b]11;rgb:1e1e/1e1e/2e2e\x07"),
         }
         for name, (first, rest) in replies.items():
             for reader in ("sync", "async", "plain", "syncplain"):
                 with self.subTest(reply=name, reader=reader):
                     probe = self._probe(f"next-{reader}", helper="slow")
                     probe.read_until(b"ENDING_READY")
-                    probe.send(b"q" + first)
+                    probe.send(first)
                     probe.read_until(b"GAP0")
                     probe.send(rest)
                     probe.read_until(b"NEXT0")
@@ -753,6 +754,24 @@ class ProgramRuntimePtyTest(unittest.TestCase):
                     probe.read_until(b"GOT0=")
                     self.assertIn(b"GOT0=[abc]", probe.finish())
                     self.assert_cooked_mode(probe)
+
+    def test_reply_after_esc_in_a_sync_prompt_is_not_typed_into_the_next(self) -> None:
+        for reader in ("sync", "plain"):
+            with self.subTest(reader=reader):
+                probe = self._probe(f"next-sync-{reader}")
+                probe.read_until(b"ENDING_READY")
+                probe.send(b"q")
+                probe.read_until(b"NEXT0")
+                # Esc cancels the prompt, which has read the reply's start too.
+                probe.send(b"\x1b\x1b[?20")
+                probe.read_until(b"GOT0=[null]")
+                probe.send(b"26;2$y")
+                probe.read_until(b"NEXT1")
+                time.sleep(0.1)
+                probe.send(b"abc\r")
+                probe.read_until(b"GOT1=")
+                self.assertIn(b"GOT1=[abc]", probe.finish())
+                self.assert_cooked_mode(probe)
 
     def test_stuck_stdin_helper_delays_the_exit_for_two_seconds_only(self) -> None:
         probe = self._probe("next-child", helper="stuck")

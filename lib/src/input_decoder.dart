@@ -16,11 +16,23 @@ final class TerminalInputDecoder {
   final List<int> _pasteBytes = <int>[];
   bool _inPaste = false;
 
+  /// How many bytes were still undecoded after each message that the last
+  /// [feed] or [takeLoneEscapeIfStillPending] returned.
+  final List<int> heldAfter = <int>[];
+
+  /// How many bytes are undecoded now. The text of a paste is not counted.
+  int get heldLength => _buffer.length - _bufferStart;
+
   List<Msg> feed(List<int> data) {
     _buffer.addAll(data);
     final out = <Msg>[];
+    heldAfter.clear();
 
     while (true) {
+      // Each round decodes at most one sequence.
+      while (heldAfter.length < out.length) {
+        heldAfter.add(heldLength);
+      }
       if (_inPaste) {
         final endMatch = _matchesPrefix(_buffer, _bufferStart, _pasteEnd);
         if (endMatch == _PrefixMatch.partial) break;
@@ -203,8 +215,12 @@ final class TerminalInputDecoder {
   /// bytes and nothing more are two key presses. An unfinished sequence after
   /// the first `ESC` stays.
   List<Msg> takeLoneEscapeIfStillPending() {
+    heldAfter.clear();
     if (!hasPendingLoneEscape) return const <Msg>[];
-    final count = _buffer.length - _bufferStart == 2 ? 2 : 1;
+    final count = heldLength == 2 ? 2 : 1;
+    for (var i = 1; i <= count; i++) {
+      heldAfter.add(heldLength - i);
+    }
     _consume(count);
     _compactBuffer();
     return <Msg>[
