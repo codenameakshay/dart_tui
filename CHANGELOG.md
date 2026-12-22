@@ -84,19 +84,17 @@ No existing call breaks, but these change what you see:
   Without colour, a placeholder or a disabled command is faint. For faint text
   again, add `.dim()` to a style, for example
   `HelpStyles(description: HelpStyles.defaults.description.dim())` with the other
-  fields from `HelpStyles.defaults` (at 16 colours it keeps the new dark-grey
-  slot). For Nord's old muted style, make a `Theme` with the other fields from
-  `Theme.nord` and
+  fields from `HelpStyles.defaults`. For Nord, make a `Theme` with the other
+  fields from `Theme.nord` and
   `muted: Style(foregroundRgb: RgbColor(76, 86, 106), isDim: true)`.
 - **The classic Windows console gets true colour** from Windows 10 build 14931,
   and 256 colours from build 10586. It had 16, because it does not set `TERM`.
   Images show there as half blocks now.
 - **A new colour replaces the old one at 16 colours too.** When you replace the
   colour of a style that also has a `CompleteColor` with only `ansi`, that `ansi`
-  value is dropped. Before, terminals with 16 colours kept showing it. A style
-  with only `CompleteColor(ansi: ...)` keeps it when you add another colour. To
-  keep it on a change, set `foregroundComplete`, `backgroundComplete` or
-  `borderForegroundComplete` again.
+  value is dropped. Before, terminals with 16 colours kept showing it. To keep it,
+  set `foregroundComplete`, `backgroundComplete` or `borderForegroundComplete`
+  again.
 - **Tree labels all have the terminal's own text colour.** Labels without children
   were a light grey that is hard to read on white. Set `TreeStyles.label` for the
   old colour.
