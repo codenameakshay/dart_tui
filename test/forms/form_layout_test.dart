@@ -357,6 +357,162 @@ void main() {
       form = form.update(FocusMsg()).$1 as Form;
       expect(lines(form).join('\n'), contains('✗ Nope.'));
     });
+
+    test('no-op keys keep errors on confirm, select and multi-select', () {
+      var confirm = Form([
+        Group([
+          Field.confirm(
+              key: 'c',
+              title: 'C',
+              initial: false,
+              validate: (v) => v ? null : 'Must accept.'),
+        ]),
+      ]);
+      confirm = press(confirm, ['enter', 'n']);
+      expect(lines(confirm).join('\n'), contains('✗ Must accept.'));
+
+      var select = Form([
+        Group([
+          Field.select(
+              key: 's',
+              title: 'S',
+              options: ['only'],
+              validate: (_) => 'Sold out.'),
+        ]),
+      ]);
+      select = press(select, ['enter', 'down']);
+      expect(lines(select).join('\n'), contains('✗ Sold out.'));
+
+      var multi = Form([
+        Group([
+          Field.multiSelect(
+                  key: 'm',
+                  title: 'M',
+                  options: ['a', 'b'],
+                  initial: {'a'},
+                  limit: 1)
+              .withError('Pick another.'),
+        ]),
+      ]);
+      multi = press(multi, ['down', 'space']);
+      expect(lines(multi).join('\n'), contains('✗ Pick another.'));
+    });
+
+    test('note-only page and empty select stay inside tiny heights', () {
+      final notePage = sized(
+        Form([
+          Group([Field.input(key: 'h')], hidden: (_) => true),
+          Group([Field.note(title: 'Info', description: 'Body')],
+              title: 'Header'),
+        ]),
+        40,
+        1,
+      );
+      expect(lines(notePage).length, lessThanOrEqualTo(1));
+
+      var emptySelect = sized(
+        Form([
+          Group([
+            Field.input(key: 'a', title: 'A'),
+            Field.selectOf<String>(key: 's', title: 'Pick', options: const []),
+            Field.input(key: 'c', title: 'C'),
+          ]),
+        ]),
+        40,
+        1,
+      );
+      emptySelect = press(emptySelect, ['tab']);
+      expect(lines(emptySelect), ['› Pick']);
+    });
+
+    test('styles with borders and padding keep size, cursor and pinned error',
+        () {
+      const bordered = FormStyles(
+        title: Style(border: Border.rounded),
+        activeTitle: Style(border: Border.rounded, padding: EdgeInsets.all(1)),
+        cursor: Style(padding: EdgeInsets.all(1)),
+        description: Style(border: Border.rounded),
+        error: Style(border: Border.rounded),
+        option: Style(padding: EdgeInsets.all(1)),
+        selectedOption: Style(border: Border.rounded),
+        checkedBox: Style(border: Border.rounded),
+        uncheckedBox: Style(padding: EdgeInsets.all(1)),
+        help: Style(border: Border.rounded, wordWrap: true, maxWidth: 14),
+        pageIndicator: Style(border: Border.rounded),
+        input: InputStyles(
+          text: Style(
+              border: Border.rounded,
+              padding: EdgeInsets.symmetric(horizontal: 1)),
+          placeholder: Style(border: Border.rounded),
+        ),
+        textArea: TextAreaStyles(
+          text: Style(border: Border.rounded),
+          placeholder: Style(border: Border.rounded),
+        ),
+      );
+
+      for (final (w, h) in [(30, 5), (20, 4), (60, 12), (5, 1)]) {
+        var form = sized(
+          Form([
+            Group.rows([
+              [
+                Field.input(
+                    key: 'a', title: 'Name', initial: 'Ada', description: 'D'),
+                Field.date(
+                    key: 'd', title: 'Day', initial: CalendarDate(2026, 3, 14)),
+              ],
+              [Field.text(key: 't', title: 'Bio', initial: 'one\ntwo')],
+              [
+                Field.select(key: 's', title: 'Pick', options: ['x', 'y']),
+                Field.multiSelect(key: 'm', title: 'Tags', options: ['1', '2']),
+                Field.confirm(key: 'c', title: 'OK?'),
+              ],
+            ], title: 'Page'),
+            Group([Field.confirm(key: 'z', title: 'End')]),
+          ], styles: bordered),
+          w,
+          h,
+        );
+        for (var i = 0; i < 6; i++) {
+          final view = form.view();
+          final rows = view.content.split('\n');
+          final where = '$w x $h field $i';
+          expect(rows.length, lessThanOrEqualTo(h), reason: where);
+          expect(rows.map(getWidth), everyElement(lessThanOrEqualTo(w)),
+              reason: where);
+          if (view.cursor case final cursor?) {
+            expect(cursor.x, inInclusiveRange(0, w - 1), reason: where);
+            expect(cursor.y, inInclusiveRange(0, rows.length - 1),
+                reason: where);
+            if (w >= 30 && i == 0) {
+              expect(stripAnsi(rows[cursor.y]), contains('Ada'),
+                  reason: 'cursor must sit on the text row');
+            }
+          }
+          form = press(form, ['tab']);
+        }
+      }
+
+      // Pinned error row of a scrolled select shows the error text, not a border.
+      final tallErr = press(
+        sized(
+          Form([
+            Group([
+              Field.select(
+                key: 's',
+                title: 'Select',
+                options: [for (var i = 0; i < 20; i++) 'Option $i'],
+                validate: (_) => 'Sold out.',
+              ),
+            ]),
+          ], styles: const FormStyles(error: Style(border: Border.rounded))),
+          40,
+          5,
+        ),
+        ['enter'],
+      );
+      expect(lines(tallErr).join('\n'), contains('✗ Sold out.'));
+    });
   });
 
   test('a file field opens a directory and returns the chosen file', () async {

@@ -168,4 +168,25 @@ void main() {
     expect((await ask(form(null), 'x\nsoon\n')).$1, isNull);
     expect((await ask(form(AsyncCheck((_) => 'No.')), 'x\n')).$1, isNull);
   });
+
+  test('plain mode accepts long, word and empty date separators', () async {
+    final (values, _) = await ask(
+      Form([
+        Group([
+          Field.date(key: 'a', locale: const DateLocale(separator: ' - - ')),
+          Field.date(
+              key: 'b',
+              locale:
+                  const DateLocale(order: DateOrder.dmy, separator: ' de ')),
+          Field.date(key: 'c', locale: const DateLocale(separator: '')),
+        ]),
+      ]),
+      '2026 - - 03 - - 14\n14 de 03 de 2026\n20260314\n',
+    );
+    expect(values, {
+      'a': CalendarDate(2026, 3, 14),
+      'b': CalendarDate(2026, 3, 14),
+      'c': CalendarDate(2026, 3, 14),
+    });
+  });
 }

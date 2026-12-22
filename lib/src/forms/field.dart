@@ -649,6 +649,34 @@ final class FieldDrawing {
   final String? keyHint;
 }
 
+bool _hasLayout(Style s) =>
+    s.border.enabled ||
+    s.width != null ||
+    s.height != null ||
+    s.maxWidth != null ||
+    s.maxHeight != null ||
+    s.wordWrap ||
+    s.padding.top > 0 ||
+    s.padding.right > 0 ||
+    s.padding.bottom > 0 ||
+    s.padding.left > 0 ||
+    s.margin.top > 0 ||
+    s.margin.right > 0 ||
+    s.margin.bottom > 0 ||
+    s.margin.left > 0;
+
+Style _inline(Style s) =>
+    !s.inline && _hasLayout(s) ? s.copyWith(inline: true) : s;
+
+int _frameWidth(Style s) =>
+    (s.border.enabled
+        ? (s.border.showLeft ? 1 : 0) + (s.border.showRight ? 1 : 0)
+        : 0) +
+    math.max<int>(0, s.padding.left) +
+    math.max<int>(0, s.padding.right) +
+    math.max<int>(0, s.margin.left) +
+    math.max<int>(0, s.margin.right);
+
 /// Draws [field] with its title, description and error in [width] cells (0:
 /// as wide as it needs). Internal: the barrel hides it.
 FieldDrawing drawField(
@@ -660,9 +688,17 @@ FieldDrawing drawField(
   bool checking = false,
 }) {
   List<String> block(String text, Style style, String indent) {
-    final room = math.max(1, width - indent.length);
+    final hasLayout = _hasLayout(style);
+    final frame = hasLayout ? _frameWidth(style) : 0;
+    final room = math.max(1, width - indent.length - frame);
     final wrapped =
         width > 0 ? Style(wordWrap: true, maxWidth: room).render(text) : text;
+    if (hasLayout) {
+      return [
+        for (final styled in style.render(wrapped).split('\n'))
+          '$indent$styled',
+      ];
+    }
     return [
       for (final line in wrapped.split('\n'))
         for (final styled in style.render(line).split('\n')) '$indent$styled',
@@ -676,10 +712,11 @@ FieldDrawing drawField(
     '  ',
   );
   if (active) {
-    title.first = '${styles.cursor.render('›')} ${title.first.substring(2)}';
+    title.first =
+        '${_inline(styles.cursor).render('›')} ${title.first.substring(2)}';
   }
   if (checking) {
-    final note = styles.description.render('checking…');
+    final note = _inline(styles.description).render('checking…');
     final fits = width <= 0 || getWidth('${title.last}  $note') <= width;
     fits ? title.last += '  $note' : title.add('    $note');
   }
@@ -692,8 +729,14 @@ FieldDrawing drawField(
     if (description != null) ...block(description, styles.description, '    '),
   ];
   final error = field.error;
-  final errorRow = error == null ? null : lines.length;
-  if (error != null) lines.addAll(block('✗ $error', styles.error, '    '));
+  final errorLines = error == null
+      ? const <String>[]
+      : block('✗ $error', styles.error, '    ');
+  final errorRow = error == null
+      ? null
+      : lines.length +
+          math.max<int>(0, errorLines.indexWhere((l) => l.contains('✗')));
+  lines.addAll(errorLines);
 
   final cursor = active ? body.cursor : null;
   return FieldDrawing(
@@ -705,7 +748,12 @@ FieldDrawing drawField(
             y: cursor.y + title.length,
             shape: cursor.shape,
           ),
-    title.length + (cursor?.y ?? body.focusRow),
+    math.min(
+      lines.length - 1,
+      body.lines.isEmpty
+          ? title.length - 1
+          : title.length + (cursor?.y ?? body.focusRow),
+    ),
     errorRow,
     field is _PartsField ? '←→↑↓ change' : null,
   );
@@ -788,7 +836,7 @@ final class _InputField extends FormField with _FieldCommon {
     final look = styles.input ?? InputStyles.defaults;
     if (input.value.isEmpty) {
       return _Body(
-        [look.placeholder.render(input.placeholder)],
+        [_inline(look.placeholder).render(input.placeholder)],
         cursor: const Cursor(x: 0, y: 0, shape: CursorShape.bar),
       );
     }
@@ -810,7 +858,7 @@ final class _InputField extends FormField with _FieldCommon {
       text = active ? truncate(text, room) : '${truncate(text, room - 1)}…';
     }
     return _Body(
-      [look.text.render(text)],
+      [_inline(look.text).render(text)],
       cursor: Cursor(x: cells, y: 0, shape: CursorShape.bar),
     );
   }
@@ -885,7 +933,14 @@ final class _TextField extends FormField with _FieldCommon {
 
   @override
   _Body _body(bool active, FormStyles styles, int room) {
-    final view = _sized(room).copyWith(styles: styles.textArea).view();
+    final textAreaStyles = switch (styles.textArea) {
+      final s? => TextAreaStyles(
+          text: _inline(s.text),
+          placeholder: _inline(s.placeholder),
+        ),
+      null => null,
+    };
+    final view = _sized(room).copyWith(styles: textAreaStyles).view();
     return _Body(view.content.split('\n'), cursor: view.cursor);
   }
 }
@@ -1063,20 +1118,26 @@ final class _SelectField<T> extends FormField with _FieldCommon {
   @override
   FormField updateEditor(Msg msg) {
     if (msg is! KeyMsg || options.isEmpty) return this;
+    final int nextIndex;
     switch (msg.key) {
       case 'up':
       case 'left':
       case 'k':
-        final nextIndex = index > 0 ? index - 1 : options.length - 1;
-        return _copy(index: nextIndex, selectedValue: options[nextIndex].value);
+        nextIndex = index > 0 ? index - 1 : options.length - 1;
       case 'down':
       case 'right':
       case 'j':
-        final nextIndex = index < options.length - 1 ? index + 1 : 0;
-        return _copy(index: nextIndex, selectedValue: options[nextIndex].value);
+        nextIndex = index < options.length - 1 ? index + 1 : 0;
       default:
         return this;
     }
+    if (nextIndex == index) return this;
+    final nextValue = options[nextIndex].value;
+    return _copy(
+      index: nextIndex,
+      selectedValue: nextValue,
+      error: nextValue == value ? error : null,
+    );
   }
 
   _SelectField<T> _pick(int i) =>
@@ -1106,15 +1167,19 @@ final class _SelectField<T> extends FormField with _FieldCommon {
       _copy(error: error, selectedValue: selectedValue);
 
   @override
-  _Body _body(bool active, FormStyles styles, int room) => _Body(
-        [
-          for (final (i, option) in options.indexed)
-            i == index
-                ? styles.selectedOption.render('(•) ${option.label}')
-                : styles.option.render('( ) ${option.label}'),
-        ],
-        focusRow: index,
-      );
+  _Body _body(bool active, FormStyles styles, int room) {
+    final selectedStyle = _inline(styles.selectedOption);
+    final optionStyle = _inline(styles.option);
+    return _Body(
+      [
+        for (final (i, option) in options.indexed)
+          i == index
+              ? selectedStyle.render('(•) ${option.label}')
+              : optionStyle.render('( ) ${option.label}'),
+      ],
+      focusRow: index,
+    );
+  }
 }
 
 // ── multiSelect ───────────────────────────────────────────────────────────
@@ -1183,10 +1248,16 @@ final class _MultiSelectField<T> extends FormField with _FieldCommon {
     switch (msg.key) {
       case 'up':
       case 'k':
-        return _copy(cursor: cursor > 0 ? cursor - 1 : options.length - 1);
+        return _copy(
+          cursor: cursor > 0 ? cursor - 1 : options.length - 1,
+          error: error,
+        );
       case 'down':
       case 'j':
-        return _copy(cursor: cursor < options.length - 1 ? cursor + 1 : 0);
+        return _copy(
+          cursor: cursor < options.length - 1 ? cursor + 1 : 0,
+          error: error,
+        );
       case 'space':
       case 'x':
         final next = {...selected};
@@ -1195,6 +1266,8 @@ final class _MultiSelectField<T> extends FormField with _FieldCommon {
           next.remove(value);
         } else if (limit == null || next.length < limit!) {
           next.add(value);
+        } else {
+          return this;
         }
         return _copy(selected: next);
       default:
@@ -1223,15 +1296,20 @@ final class _MultiSelectField<T> extends FormField with _FieldCommon {
   FormField withError(String? error) => _copy(error: error);
 
   @override
-  _Body _body(bool active, FormStyles styles, int room) => _Body(
-        [
-          for (final (i, option) in options.indexed)
-            '${active && i == cursor ? '› ' : '  '}'
-                '${selected.contains(option.value) ? styles.checkedBox.render('[x]') : styles.uncheckedBox.render('[ ]')}'
-                ' ${styles.option.render(option.label)}',
-        ],
-        focusRow: cursor,
-      );
+  _Body _body(bool active, FormStyles styles, int room) {
+    final checkedStyle = _inline(styles.checkedBox);
+    final uncheckedStyle = _inline(styles.uncheckedBox);
+    final optionStyle = _inline(styles.option);
+    return _Body(
+      [
+        for (final (i, option) in options.indexed)
+          '${active && i == cursor ? '› ' : '  '}'
+              '${selected.contains(option.value) ? checkedStyle.render('[x]') : uncheckedStyle.render('[ ]')}'
+              ' ${optionStyle.render(option.label)}',
+      ],
+      focusRow: cursor,
+    );
+  }
 }
 
 // ── confirm ───────────────────────────────────────────────────────────────
@@ -1288,10 +1366,10 @@ final class _ConfirmField extends FormField with _FieldCommon {
     switch (msg.key) {
       case 'y':
       case 'Y':
-        return _copy(state: true);
+        return state ? this : _copy(state: true);
       case 'n':
       case 'N':
-        return _copy(state: false);
+        return !state ? this : _copy(state: false);
       case 'left':
       case 'right':
       case 'h':
@@ -1307,12 +1385,14 @@ final class _ConfirmField extends FormField with _FieldCommon {
 
   @override
   _Body _body(bool active, FormStyles styles, int room) {
+    final selectedStyle = _inline(styles.selectedOption);
+    final optionStyle = _inline(styles.option);
     final yes = state
-        ? styles.selectedOption.render('‹$affirmative›')
-        : styles.option.render(' $affirmative ');
+        ? selectedStyle.render('‹$affirmative›')
+        : optionStyle.render(' $affirmative ');
     final no = state
-        ? styles.option.render(' $negative ')
-        : styles.selectedOption.render('‹$negative›');
+        ? optionStyle.render(' $negative ')
+        : selectedStyle.render('‹$negative›');
     final row = '$yes  $no';
     return room > 0 && getWidth(row) > room
         ? _Body([yes, no], focusRow: state ? 0 : 1)

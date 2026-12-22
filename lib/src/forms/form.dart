@@ -201,8 +201,9 @@ final class Form extends Model implements OutcomeModel<FormValues> {
   Form withStyles(FormStyles styles) => _copy(styles: styles);
 
   /// Whether an [AsyncCheck] is running, or will after its debounce.
-  bool get isChecking => groups
-      .any((g) => g.fields.any((field) => _checkOf(field)?.isPending ?? false));
+  bool get isChecking =>
+      _visibleFields([for (var i = 0; i < groups.length; i++) i]).any(
+          (at) => _checkOf(groups[at.$1].fields[at.$2])?.isPending ?? false);
 
   /// The values of every visible, keyed field (hidden fields excluded).
   FormValues get values {
@@ -356,7 +357,9 @@ final class Form extends Model implements OutcomeModel<FormValues> {
     final field = groups[gi].fields[fi];
     final check = field.asyncCheck;
     if (check == null || _checkOf(field) != null) return (this, null);
-    if (field.value == null || field.validate() != null) {
+    if (field.value == null ||
+        field.validate() != null ||
+        !_visibleFields([gi]).contains((gi, fi))) {
       return (_withCheck(field, null), null);
     }
     final token = Object();
@@ -391,7 +394,11 @@ final class Form extends Model implements OutcomeModel<FormValues> {
     final (gi, fi) = at;
     final next = _withResult(gi, fi, msg.error);
     if (!_isWaiting) return (next, null);
-    if (msg.error != null && _visibleFields([gi]).contains(at)) {
+    final onWaitedPage =
+        gi == next.groupIndex || next._nextGroup(next._rawValues) == null;
+    if (msg.error != null &&
+        onWaitedPage &&
+        next._visibleFields([gi]).contains(at)) {
       return (
         next._copy(groupIndex: gi, fieldIndex: fi, isWaiting: false),
         null
@@ -493,6 +500,7 @@ final class Form extends Model implements OutcomeModel<FormValues> {
   Form _recompute() {
     final rv = Map<String, Object?>.of(_rawValues.toMap());
     var changed = false;
+    Map<String, _Check>? checks;
     final next = <Group>[];
     for (final g in groups) {
       List<FormField>? updatedFields;
@@ -504,7 +512,13 @@ final class Form extends Model implements OutcomeModel<FormValues> {
           updatedFields[i] = updated;
         }
         final key = updated.key;
-        if (key != null) rv[key] = updated.value;
+        if (key != null) {
+          rv[key] = updated.value;
+          if (_checks[key] case final check?
+              when check.value != updated.value) {
+            (checks ??= Map<String, _Check>.of(_checks)).remove(key);
+          }
+        }
       }
       if (updatedFields == null) {
         next.add(g);
@@ -513,7 +527,9 @@ final class Form extends Model implements OutcomeModel<FormValues> {
         next.add(g._withFields(updatedFields));
       }
     }
-    return changed ? _copy(groups: next) : this;
+    return changed || checks != null
+        ? _copy(groups: next, checks: checks)
+        : this;
   }
 
   Form _normalizeFocus() {
@@ -572,6 +588,16 @@ final class Form extends Model implements OutcomeModel<FormValues> {
     return (next, batch([cmd, nextCmd]));
   }
 
+  (int, int)? _nextGroup(FormValues values) {
+    final visible = _visibleGroups(values);
+    for (var i = visible.indexOf(groupIndex) + 1; i < visible.length; i++) {
+      final gi = visible[i];
+      final field = _firstFocusable(gi, values);
+      if (field != null) return (gi, field);
+    }
+    return null;
+  }
+
   /// Goes from the active field to the next one, or submits.
   (Form, Cmd?) _leave(bool groupVisible) {
     final values = _rawValues;
@@ -583,17 +609,12 @@ final class Form extends Model implements OutcomeModel<FormValues> {
     }
     // The next page can depend on the answers of this one.
     if (_holdUp([groupIndex], asyncOnly: true) case final held?) return held;
-    final visible = _visibleGroups(values);
-    for (var i = visible.indexOf(groupIndex) + 1; i < visible.length; i++) {
-      final gi = visible[i];
-      final field = _firstFocusable(gi, values);
-      if (field != null) {
-        return (_copy(groupIndex: gi, fieldIndex: field), null);
-      }
+    if (_nextGroup(values) case (final gi, final field)?) {
+      return (_copy(groupIndex: gi, fieldIndex: field), null);
     }
     // Every visible field must be good; otherwise go to the first that is not.
     return _holdUp([for (var i = 0; i < groups.length; i++) i]) ??
-        (_copy(submitted: true), null);
+        (_copy(submitted: true, checks: const {}), null);
   }
 
   (Form, Cmd?) _back() {
@@ -613,10 +634,25 @@ final class Form extends Model implements OutcomeModel<FormValues> {
 
   @override
   (Model, Cmd?) update(Msg msg) {
+    if (submitted || cancelled) {
+      return msg is WindowSizeMsg
+          ? (
+              _copy(
+                width: math.max(0, msg.width),
+                height: math.max(0, msg.height),
+              ),
+              null
+            )
+          : (this, null);
+    }
     switch (msg) {
       case _CheckDueMsg(:final token):
         final at = _locate(token);
-        return at == null ? (this, null) : _startCheck(at.$1, at.$2);
+        if (at == null) return (this, null);
+        if (!_visibleFields([at.$1]).contains(at)) {
+          return (_withCheck(groups[at.$1].fields[at.$2], null), null);
+        }
+        return _startCheck(at.$1, at.$2);
       case _CheckDoneMsg():
         return _onCheckDone(msg);
       case WindowSizeMsg(:final width, :final height):
@@ -635,7 +671,7 @@ final class Form extends Model implements OutcomeModel<FormValues> {
       switch (msg.key) {
         case 'esc':
         case 'ctrl+c':
-          return (current._copy(cancelled: true), null);
+          return (current._copy(cancelled: true, checks: const {}), null);
         case 'ctrl+d':
         case 'tab':
           return _advance();
@@ -781,7 +817,9 @@ final class Form extends Model implements OutcomeModel<FormValues> {
     var offset = 0;
     if (_height > 0 && header.length + lines.length + footer.length > _height) {
       // Give up the help and then the page title before the active field.
-      final needed = math.min(active?.lines.length ?? 0, 5);
+      final needed = lines.isEmpty
+          ? 0
+          : math.max(1, math.min(active?.lines.length ?? 0, 5));
       int room() => _height - header.length - footer.length;
       final hasHelp = room() >= needed;
       if (!hasHelp) footer = const [];
@@ -793,7 +831,8 @@ final class Form extends Model implements OutcomeModel<FormValues> {
       if (hasHelp) {
         final more = '${offset > 0 ? '↑' : ''}${end < lines.length ? '↓' : ''}';
         if (more.isNotEmpty) {
-          footer = _help(['$more more', ...help]).split('\n');
+          final withMore = _help(['$more more', ...help]).split('\n');
+          if (withMore.length <= footer.length) footer = withMore;
         }
       }
       // Say what is wrong, even when the end of a long field is not visible.

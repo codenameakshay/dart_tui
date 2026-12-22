@@ -322,6 +322,266 @@ void main() {
         asked, ['pw', 'tx', 'a', 1, CalendarDate(2026, 3, 14), ClockTime(9, 0)],
         reason: 'an empty date and file are not checked');
   });
+
+  test('dynamic options changing a select value drops its old running check',
+      () async {
+    final server = Server();
+    final t = start(Form([
+      Group([
+        Field.select(key: 'country', title: 'Country', options: ['US', 'UK']),
+        Field.selectOf<String>(
+          key: 'city',
+          title: 'City',
+          optionsFor: (v) => v.get<String>('country') == 'US'
+              ? const [Option('NYC', 'NYC')]
+              : const [Option('London', 'London')],
+          validateAsync: server.check(debounce: never),
+        ),
+      ]),
+    ]));
+    await t.press('tab');
+    await t.press('enter');
+    expect(server.asked, ['NYC']);
+    await t.press('shift+tab');
+    await t.press('down'); // country -> UK, city -> London
+    server.answer(0, 'NYC full.');
+    await pumpEventQueue();
+    await t.press('up'); // country -> US, city -> NYC again
+    expect(formOf(t).isChecking, isFalse);
+    await t.press('tab');
+    await t.press('enter');
+    expect(server.asked, ['NYC', 'NYC']);
+    server.answer(1);
+    expect(((await t.done()).outcome as FormValues).toMap(),
+        {'country': 'US', 'city': 'NYC'});
+  });
+
+  test('dynamic options becoming empty drops its old running check', () async {
+    final server = Server();
+    final t = start(Form([
+      Group([
+        Field.select(key: 'country', title: 'Country', options: ['US', 'UK']),
+        Field.selectOf<String>(
+          key: 'city',
+          title: 'City',
+          optionsFor: (v) => v.get<String>('country') == 'US'
+              ? const [Option('NYC', 'NYC')]
+              : const [],
+          validateAsync: server.check(debounce: never),
+        ),
+      ]),
+    ]));
+    await t.press('tab');
+    await t.press('enter');
+    expect(server.asked, ['NYC']);
+    await t.press('shift+tab');
+    await t.press('down'); // options become empty while check 0 is running
+    server.answer(0, 'NYC full.');
+    await pumpEventQueue();
+    await t.press('up'); // options return to NYC
+    expect(formOf(t).isChecking, isFalse);
+    await t.press('tab');
+    await t.press('enter');
+    expect(server.asked, ['NYC', 'NYC']);
+    server.answer(1);
+    expect((await t.done()).outcome, isNotNull);
+  });
+
+  test('an embedded form ignores checks and keys after cancel or submit',
+      () async {
+    var calls = 0;
+    final answer = Completer<String?>();
+    var form = Form([
+      Group([
+        Field.input(
+          key: 'a',
+          title: 'A',
+          validateAsync: AsyncCheck((_) {
+            calls++;
+            return answer.future;
+          }, debounce: Duration.zero),
+        ),
+      ]),
+    ]);
+    final (edited, dueCmd) = form.update(keyPressFor('x'));
+    form = edited as Form;
+    expect(form.isChecking, isTrue);
+
+    final (cancelledForm, _) = form.update(keyPressFor('esc'));
+    form = cancelledForm as Form;
+    expect(form.cancelled, isTrue);
+    expect(form.isChecking, isFalse);
+    expect(plainScreen(form.view().content), isNot(contains('checking')));
+
+    final dueMsg = await dueCmd!();
+    final (afterDue, startCmd) = form.update(dueMsg!);
+    expect(startCmd, isNull);
+    expect(calls, 0);
+
+    final (afterEnter, enterCmd) =
+        (afterDue as Form).update(keyPressFor('enter'));
+    expect((afterEnter as Form).submitted, isFalse);
+    expect(afterEnter.outcome, isNull);
+    expect(enterCmd, isNull);
+
+    // A submitted embedded form also ignores late keys, cancel and check results.
+    final subAnswer = Completer<String?>();
+    var sub = Form([
+      Group([
+        Field.input(
+          key: 'a',
+          initial: 'v',
+          hidden: (v) => v.get<bool>('skip') == true,
+          validateAsync: AsyncCheck((_) => subAnswer.future, debounce: never),
+        ),
+        Field.confirm(key: 'skip', title: 'Skip?'),
+      ]),
+    ]);
+    final (s1, checkCmd) = sub.update(keyPressFor('tab'));
+    final (s2, _) = (s1 as Form).update(keyPressFor('y'));
+    final (s3, _) = (s2 as Form).update(keyPressFor('enter'));
+    sub = s3 as Form;
+    expect(sub.submitted, isTrue);
+    expect(sub.isChecking, isFalse);
+    final checkFut = Future.sync(checkCmd!);
+    subAnswer.complete('Late error.');
+    final doneMsg = await checkFut;
+    final (s4, _) = sub.update(doneMsg!);
+    expect((s4 as Form).groups.first.fields.first.error, isNull);
+    final (s5, _) = s4.update(keyPressFor('esc'));
+    expect((s5 as Form).cancelled, isFalse);
+    final (s6, _) = s5.update(keyPressFor('n'));
+    expect((s6 as Form).values.get<bool>('skip'), isTrue);
+  });
+
+  test('a hidden field does not keep isChecking true or fire a debounced check',
+      () async {
+    var calls = 0;
+    var form = Form([
+      Group([
+        Field.input(
+          key: 'a',
+          title: 'A',
+          hidden: (v) => v.get<String>('a') == 'h',
+          validateAsync: AsyncCheck((_) {
+            calls++;
+            return null;
+          }, debounce: Duration.zero),
+        ),
+        Field.confirm(key: 'ok', title: 'OK?'),
+      ]),
+    ]);
+    final (f1, dueCmd) = form.update(keyPressFor('h'));
+    form = f1 as Form;
+    expect(form.isChecking, isFalse);
+    expect(dueCmd, isNull);
+
+    // Also when hidden by another field while debounce is already due.
+    var otherCalls = 0;
+    var form2 = Form([
+      Group([
+        Field.confirm(key: 'hide', title: 'Hide?'),
+        Field.input(
+          key: 'b',
+          title: 'B',
+          hidden: (v) => v.get<bool>('hide') == true,
+          validateAsync: AsyncCheck((_) {
+            otherCalls++;
+            return null;
+          }, debounce: Duration.zero),
+        ),
+      ]),
+    ]);
+    final (h1, _) = form2.update(keyPressFor('tab'));
+    final (h2, hDueCmd) = (h1 as Form).update(keyPressFor('x'));
+    final (h3, _) = (h2 as Form).update(keyPressFor('shift+tab'));
+    final (h4, _) = (h3 as Form).update(keyPressFor('y'));
+    form2 = h4 as Form;
+    expect(form2.isChecking, isFalse);
+    final hDueMsg = await hDueCmd!();
+    final (h5, hStartCmd) = form2.update(hDueMsg!);
+    expect(hStartCmd, isNull);
+    expect(otherCalls, 0);
+    expect(calls, 0);
+    expect((h5 as Form).isChecking, isFalse);
+  });
+
+  test(
+      'a failed check on a later page does not interrupt waiting on an earlier page',
+      () async {
+    final server = Server();
+    final t = start(Form([
+      Group([
+        Field.input(
+            key: 'a',
+            title: 'A',
+            initial: '1',
+            validateAsync: server.check(debounce: never)),
+      ]),
+      Group([
+        Field.input(
+            key: 'b',
+            title: 'B',
+            initial: '2',
+            validateAsync: server.check(debounce: never)),
+      ]),
+      Group([
+        Field.input(
+            key: 'c',
+            title: 'C',
+            initial: '3',
+            validateAsync: server.check(debounce: never)),
+      ]),
+    ]));
+    await t.press('enter'); // check 0: a='1'
+    server.answer(0);
+    await t.waitFor((s) => s.contains('› B'));
+    await t.press('enter'); // check 1: b='2'
+    server.answer(1);
+    await t.waitFor((s) => s.contains('› C'));
+    await t.type('x');
+    await t.press('enter'); // check 2: c='3x'
+    await t.press('shift+tab');
+    await t.press('shift+tab');
+    expect(formOf(t).groupIndex, 0);
+    await t.type('x');
+    await t.press('enter'); // check 3: a='1x', waiting on page 0
+    server.answer(2, 'C is bad.');
+    await _until(() => formOf(t).groups[2].fields[0].error == 'C is bad.');
+    expect(formOf(t).groupIndex, 0,
+        reason: 'still waiting for page 0 to finish');
+    expect(t.screen, contains('checking… · esc cancel'));
+    server.answer(3);
+    await t.waitFor((s) => s.contains('› B'));
+    expect(formOf(t).groupIndex, 1);
+    await t.press('enter');
+    await t.waitFor((s) => s.contains('› C'));
+    expect(t.screen, contains('✗ C is bad.'));
+  });
+
+  test('no-op arrow at date max preserves failed async check error', () async {
+    final server = Server();
+    final t = start(Form([
+      Group([
+        Field.date(
+          key: 'day',
+          title: 'Day',
+          initial: CalendarDate(2026, 3, 31),
+          max: CalendarDate(2026, 3, 31),
+          validateAsync: AsyncCheck(
+            (d) => server.check(debounce: never).check('$d'),
+            debounce: never,
+          ),
+        ),
+      ]),
+    ]));
+    await t.press('enter');
+    server.answer(0, 'Booked out.');
+    await t.waitFor((s) => s.contains('✗ Booked out.'));
+    await t.press('end');
+    await t.press('up'); // clamped to 2026-03-31
+    expect(t.screen, contains('✗ Booked out.'));
+  });
 }
 
 Future<void> _until(bool Function() test) async {

@@ -240,6 +240,52 @@ void main() {
       expect(x(['end']), 8);
       expect(x(['end', 'type:1']), 9);
     });
+
+    test('parses long, word, emoji and empty locale separators and Kitty space',
+        () {
+      for (final (locale, text) in [
+        (const DateLocale(separator: ' - - '), '2026 - - 03 - - 14'),
+        (
+          const DateLocale(order: DateOrder.dmy, separator: ' de '),
+          '14 de 03 de 2026'
+        ),
+        (
+          const DateLocale(order: DateOrder.mdy, separator: ' / '),
+          '3 / 14 / 2026'
+        ),
+        (const DateLocale(separator: '📅📅'), '2026📅📅03📅📅14'),
+        (const DateLocale(separator: ''), '20260314'),
+        (const DateLocale(order: DateOrder.dmy, separator: ''), '14032026'),
+      ]) {
+        final pasted = drive(field(locale: locale), [PasteMsg(text)]);
+        expect(value(pasted), d(2026, 3, 14), reason: text);
+        // ISO still works in every locale.
+        final iso = drive(field(locale: locale), [PasteMsg('2026-03-14')]);
+        expect(value(iso), d(2026, 3, 14),
+            reason: 'ISO with ${locale.separator}');
+      }
+      // Kitty keyboard protocol sends KeyCode.space for spacebar.
+      final space = KeyPressMsg(const TeaKey(code: KeyCode.space));
+      final typed = drive(field(), ['type:2026', 'type:1', space, 'type:2']);
+      expect(value(typed), d(2026, 1, 2));
+    });
+
+    test('keeps the error when arrows, paste or ctrl+u do not change the value',
+        () {
+      final atMax = drive(
+        field(
+          initial: d(2026, 3, 31),
+          max: d(2026, 3, 31),
+          validate: (_) => 'Closed.',
+        ),
+        ['end', 'enter', 'up'],
+      );
+      expect(error(atMax), 'Closed.');
+      final samePaste = atMax.update(PasteMsg('2026-03-31')).$1 as Form;
+      expect(error(samePaste), 'Closed.');
+      final emptyClear = drive(field(), ['enter', 'ctrl+u']);
+      expect(error(emptyClear), 'Enter a date.');
+    });
   });
 
   group('Field.time', () {

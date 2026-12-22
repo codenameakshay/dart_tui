@@ -118,9 +118,8 @@ final class _DateKind extends _PartsKind<CalendarDate> {
 
   @override
   CalendarDate? parse(String text) {
-    final match = _typed.firstMatch(text.trim());
-    if (match == null) return null;
-    final parts = [for (var i = 1; i <= 3; i++) match[i]!];
+    final parts = _splitParts(text.trim());
+    if (parts == null) return null;
     // A year has 4 digits, so a year in front is ISO order in every locale.
     final isIso = parts.first.length == 4;
     final year = isIso ? 0 : _order.indexOf(0);
@@ -131,6 +130,27 @@ final class _DateKind extends _PartsKind<CalendarDate> {
     return isIso
         ? const _DateKind(DateLocale()).value(numbers)
         : value(numbers);
+  }
+
+  List<String>? _splitParts(String text) {
+    if (separator.isEmpty) {
+      if (RegExp(r'^\d{8}$').hasMatch(text)) {
+        return locale.order == DateOrder.ymd
+            ? [text.substring(0, 4), text.substring(4, 6), text.substring(6, 8)]
+            : [
+                text.substring(0, 2),
+                text.substring(2, 4),
+                text.substring(4, 8)
+              ];
+      }
+    } else {
+      final sep = RegExp.escape(separator);
+      final exact =
+          RegExp('^(\\d{1,4})$sep(\\d{1,2})$sep(\\d{1,4})\$').firstMatch(text);
+      if (exact != null) return [exact[1]!, exact[2]!, exact[3]!];
+    }
+    final match = _typed.firstMatch(text);
+    return match == null ? null : [match[1]!, match[2]!, match[3]!];
   }
 
   @override
@@ -354,15 +374,21 @@ final class _PartsField<T extends Comparable<T>> extends FormField
       case 'delete':
         return digits[part].isEmpty ? this : _withPart(part, '');
       case 'ctrl+u':
-        return _copy(
-          digits: List.filled(digits.length, ''),
-          part: 0,
-          isFresh: true,
-        );
+        return digits.every((d) => d.isEmpty)
+            ? this
+            : _copy(
+                digits: List.filled(digits.length, ''),
+                part: 0,
+                isFresh: true,
+              );
       default:
         final key = msg.keyEvent;
-        if (key.code != KeyCode.rune || key.modifiers.isNotEmpty) return this;
-        final text = key.text;
+        if (key.modifiers.isNotEmpty) return this;
+        final text = key.code == KeyCode.space
+            ? ' '
+            : key.code == KeyCode.rune
+                ? key.text
+                : '';
         if (RegExp(r'^\d$').hasMatch(text)) return _type(text);
         // The digits before it can have moved on to the next part already.
         final isSeparator =
@@ -405,8 +431,11 @@ final class _PartsField<T extends Comparable<T>> extends FormField
         : next;
   }
 
-  _PartsField<T> _set(T value) =>
-      _copy(digits: kind.digits(value), isFresh: true);
+  _PartsField<T> _set(T value) => _copy(
+        digits: kind.digits(value),
+        isFresh: true,
+        error: value == this.value ? error : null,
+      );
 
   /// Up or down on the current part. One that is not set starts at today.
   _PartsField<T> _step(int delta) {
@@ -452,7 +481,7 @@ final class _PartsField<T extends Comparable<T>> extends FormField
     var cursor = 0;
     void write(String text, Style style) {
       if (text.isEmpty) return;
-      line.write(style.render(text));
+      line.write(_inline(style).render(text));
       width += getWidth(text);
     }
 
@@ -467,7 +496,7 @@ final class _PartsField<T extends Comparable<T>> extends FormField
     }
     final note = value == null ? '' : kind.note(value);
     if (note.isNotEmpty && (room <= 0 || width + 2 + getWidth(note) <= room)) {
-      line.write('  ${styles.description.render(note)}');
+      line.write('  ${_inline(styles.description).render(note)}');
     }
     return _Body([line.toString()], cursor: Cursor(x: cursor, y: 0));
   }
