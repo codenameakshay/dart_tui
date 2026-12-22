@@ -1,5 +1,162 @@
 # Changelog
 
+## 3.4.0 - 2026-12-22
+
+Watch a running app with `dart_tui devtools`, split the screen into rows and
+columns with `Layout`, and draw charts. On Windows, keys, prompts and resizing
+now work in a real console, and CI tests them there. Some symbols, such as ✓,
+are now measured as one cell: read **Changed** before you upgrade.
+
+### Features
+
+- **`dart_tui devtools`: the inspector.** Run it in a second terminal next to
+  `dart_tui dev`. It shows each message with its update time, each command with
+  its duration, its result and the message that caused it, each frame with its
+  times and bytes, and the type of the model. It has a filter, a pause and a
+  detail view, and it follows the app through reloads and restarts. Typed
+  characters, pasted text and other free text show as `[hidden]`; `--raw` shows
+  them. With `--plain`, or in a pipe, it prints one line per event.
+  `dart_tui devtools <uri>` watches an app that runs with
+  `--enable-vm-service`. The app needs this version of dart_tui. Sync prompts
+  do not show. `Program` registers two more service extensions,
+  `ext.dart_tui.inspect` and `ext.dart_tui.model`, under the same conditions as
+  the first two: only when the VM service runs, and never in AOT builds.
+- **The service file.** `dart_tui dev` writes the address of the app's VM
+  service to `.dart_tool/dart_tui/service.json` and deletes the file on exit.
+  Whoever has the address can run code in the app, so only you can open the
+  file, on macOS, Linux and Windows. On a drive without file permissions, such
+  as FAT, it is not written: give `dart_tui devtools` the address yourself.
+- **Rows and columns.** `Layout.row` and `Layout.column` split the screen
+  between children with fixed, percent and weighted fill sizes, `min`, `max`
+  and gaps. They can be nested. Each child is built with its exact width and
+  height, and the result is exactly the size you ask for when width and height
+  are above 0. Long lines are clipped without cutting an escape sequence or a
+  wide character, and a style never runs into the next pane. `Layout.rects`
+  returns where each part is, for mouse clicks. `splitCells` is the arithmetic
+  alone. See `example/layout.dart`.
+- **Charts: `SparklineModel`, `BarChartModel` and `LineChartModel`.** Display
+  components for lists of numbers, `width` x `height` cells (empty at 0 or
+  less). The line chart draws several series with braille dots, a value axis, x
+  labels and a legend. With two or more series, each line has its own marker,
+  so you can tell them apart without colour. Bars are horizontal or vertical,
+  start at zero and can be negative. In sparklines and line charts, peaks stay
+  visible when there are more values than columns, and NaN leaves a gap.
+  `ChartGlyphs.ascii` uses ASCII characters for the chart, and `plainText()`
+  gives the values for logs and screen readers. The colours come
+  from `ChartStyles` and suit light and dark backgrounds. See
+  `example/dashboard.dart`.
+- **`ViewportModel.resize`** changes the size and keeps the content, the
+  options and the highlights. The text at the top stays at the top.
+- **`Logger.isPlain`** tells whether a logger's prompts ask plain line questions
+  instead of drawing a TUI, so an app can choose between asking line by line
+  and opening a full screen.
+
+### Changed
+
+No public signature changed, but these change what you see:
+
+- **✓ ✗ ★ ⚠ ❤ ℹ © and similar symbols are measured as one cell, not two.**
+  Terminals draw them in one cell, so text and borders after them were off by
+  one. If you added spaces to make up for that, remove them. The same symbol
+  followed by U+FE0F (⚠️) is still two cells, and so are emoji such as ✅ and
+  ⚡. `getWidth`, `truncate`, borders, tables, text fields, the viewport and the
+  renderers use the new widths, which follow Unicode 16.
+- **On the alternate screen, a view taller than the terminal is cut.** It shows
+  its first rows. Inline programs still show the last rows.
+- **Null clears a setting.** `Style.withWidth`, `withHeight`, `withMaxWidth`,
+  `withMaxHeight`, `withProfile` and `withTransform` remove the value when you
+  pass null. They ignored it before.
+- **Styled text ends before the padding and the border.** With `wordWrap`, a
+  background or underline inside the text no longer fills the rest of a wrapped
+  row. Text with its own colours closes them before the right border.
+- **`gradientBackground` uses every text attribute of its foreground style.**
+  It dropped italic and the others, and dropped bold when a colour was set.
+- **`ViewportModel` highlights count only the text.** On styled lines, ranges
+  no longer count the characters of escape sequences. When highlights overlap,
+  the selected one shows.
+- **`stripAnsi` drops a broken ESC in the middle of a string,** so it cannot
+  join the text after it into a new sequence.
+- **Keys typed after the one that quits go to the next reader,** such as the
+  next prompt, when the program reads the process stdin. A quit is handled
+  before keys that still wait. `Program.wait` completes when the run has really
+  ended.
+- On Windows, `dart_tui dev` exits with `-1073741510` (0xC000013A) when Ctrl+C
+  ended the app. It was 1073741638.
+
+### Fixed
+
+- `ViewportModel` no longer counts escape sequences as text, or cuts one, when
+  a styled line wraps, scrolls sideways or has highlights. Colours and links go
+  on after a wrap and end at the edge of the row.
+- A first frame taller than the terminal no longer makes the next frame erase
+  the last row.
+- `Style.render` keeps the colour and hyperlink of styled text on every line
+  inside a border, next to a margin background, and after a line that is cut to
+  the width. The text no longer colours the border or the margin.
+- `Style.render` with `wordWrap` no longer adds an empty row for styled spaces
+  at the end of a line.
+- `Style.render` counts negative sizes, padding and margins as 0. A negative
+  `height` or `maxHeight` threw a `RangeError`.
+- An escape sequence that is cut off or broken no longer swallows the next
+  character, newline or escape, and no longer splits an emoji.
+- Private sequences such as `ESC[>4;2m` are no longer read as colours.
+- Tangut, Kana Supplement and other wide scripts are measured as two cells.
+- Two lines pasted into an async plain prompt and then a sync plain prompt
+  answer both.
+- `Program` stops reading before it leaves raw mode.
+- A key typed between a program and the next prompt, program or child process is
+  no longer lost on macOS and Linux. A sync prompt could wait for it forever.
+  Answers typed ahead arrive in order, once each.
+- The late part of a terminal reply is no longer typed into the next prompt.
+- After the end of input, a plain prompt or a `Logger` no longer fails with a
+  closed-stdin error.
+- Ctrl+C, Ctrl+Z, SIGTERM, SIGHUP or an uncaught error in a hidden prompt in
+  plain mode no longer leaves the terminal without echo, on macOS and Linux.
+  SIGKILL, SIGQUIT, a crash of the Dart VM and an app that calls `exit()` during
+  the prompt still can. Windows behaves as before: Ctrl+C there leaves the echo
+  off.
+- Escape is no longer lost when a reply of the terminal or another sequence
+  comes right after it, and such a reply no longer shows up as typed text. Two
+  quick presses of Escape both arrive. One limit is left: a reply that is split
+  right after its own ESC byte, for longer than the 10 ms timeout, is still read
+  as keys.
+- Alt with an arrow, navigation or function key works in terminals that send it
+  as Escape plus the key.
+- `dart_tui dev` keeps reloading after `lib/` or `bin/` is replaced, for example
+  by a tool that swaps the directory. On macOS it often stopped until you
+  started it again.
+- `dart_tui dev` leaves the alternate screen when an app there calls `exit()` or
+  is killed, so you get your shell back.
+- `dart_tui dev` no longer loses a redraw or the "restarted" banner when the app
+  is slow to answer.
+
+On Windows:
+
+- Sync prompts after an async prompt or a `Program`, and `execProcess`
+  children, get all of their input. This removes the limit listed under 3.0.0,
+  where the first input meant for a child could reach the parent.
+- Emoji and other characters outside the Basic Multilingual Plane arrive whole,
+  typed or pasted.
+- Resizing the console sends `WindowSizeMsg`.
+- Escape sequences are turned on again after a child process turned them off.
+- `dart_tui dev` restores the console after a restart or an app's `exit()`.
+
+### Documentation
+
+- [Choosing a Dart terminal package](docs/choosing-a-dart-terminal-package.md)
+  compares dart_tui with nocterm, mason_logger, interact, prompts, dart_console
+  and cli_completion, with a source for each claim. It says when another
+  package is the better choice.
+- [MAINTENANCE.md](MAINTENANCE.md) says how versions, the Dart SDK floor,
+  platforms, CI and releases work.
+- [pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade)
+  is a complete app built with dart_tui: it upgrades the dependencies of a Dart
+  or Flutter project. It lives in the repository and is not part of this
+  package.
+- CI runs programs, prompts, `dart_tui create`, `dart_tui dev` and
+  `dart_tui devtools` in a real Windows console (ConPTY), from source and
+  compiled, on stable Dart and Dart 3.5.4.
+
 ## 3.3.0 - 2026-11-26
 
 First app in a minute: `dart_tui create` writes a script, CLI or full-screen starter
