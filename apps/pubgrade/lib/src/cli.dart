@@ -815,7 +815,8 @@ final class _UpgradeCommand extends _Command {
     ];
     final next = [
       if (dart.isNotEmpty) command('dart', dart),
-      if (flutter.isNotEmpty) command('flutter', flutter),
+      if (flutter.isNotEmpty)
+        command(typedTool(plan.project.root, flutter: true), flutter),
     ];
     logger.info('Tests were not run. Next: ${next.join('; ')}');
   }

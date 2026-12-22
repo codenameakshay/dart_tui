@@ -414,6 +414,14 @@ String sdkTool(String root, {required bool flutter}) {
   return p.basenameWithoutExtension(exe) == 'dart' ? exe : 'dart';
 }
 
+/// What a user types to run the tool that [sdkTool] picks. A plain `flutter`
+/// is the one on PATH, not the one that fvm set up for the project.
+String typedTool(String root, {required bool flutter}) => !flutter
+    ? 'dart'
+    : sdkTool(root, flutter: true) == 'flutter'
+        ? 'flutter'
+        : 'fvm flutter';
+
 const _maxFvmrcBytes = 64 * 1024;
 
 /// What to say when [project] asks fvm for a Flutter version and

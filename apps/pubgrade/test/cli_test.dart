@@ -562,6 +562,35 @@ dev_dependencies:
       expect(sdkTool(makeProject({}), flutter: true), 'flutter');
     });
 
+    test('names the Flutter of fvm in what it tells the user to run', () async {
+      final name = Platform.isWindows ? 'flutter.bat' : 'flutter';
+      final root = makeProject({
+        'pubspec.yaml': 'workspace: [app, pkg]\ndependencies:\n  a: ^1.0.0\n',
+        'app/pubspec.yaml': 'name: app\nresolution: workspace\n'
+            'dependencies: {flutter: {sdk: flutter}}\n',
+        'app/test/a_test.dart': '',
+        'pkg/pubspec.yaml': 'name: pkg\nresolution: workspace\n',
+        'pkg/test/a_test.dart': '',
+        '.fvm/flutter_sdk/bin/$name': '',
+      });
+      final stale = await runCli(
+          ['-C', root],
+          (_, __,
+                  {required workingDirectory,
+                  environment,
+                  onLine,
+                  cancel}) async =>
+              ToolResult(69, '', [
+                'Package not available (the pubspec for sky_engine from sdk).'
+              ]));
+      expect(stale.err, contains('Run `fvm flutter pub get` and try again.'));
+
+      final done = await runCli(['--all', '-C', root],
+          FakeTools([pub('a', '1.0.0', resolvable: '2.0.0')]).run);
+      expect(done.out,
+          endsWith('Next: dart test in pkg; fvm flutter test in app\n'));
+    });
+
     test('advises pub get when the lockfile is from another SDK', () async {
       Future<String> err(String pubspec, List<String> lines) async {
         final root = makeProject({'pubspec.yaml': pubspec});

@@ -180,7 +180,7 @@ Future<Report> readReport(
       ExitCode.unavailable,
       '`pub outdated` failed (exit code ${result.exitCode}).\n$why'.trim() +
           (isStale
-              ? '\n\nRun `${project.usesFlutter ? 'flutter' : 'dart'} pub get` '
+              ? '\n\nRun `${typedTool(project.root, flutter: project.usesFlutter)} pub get` '
                   'and try again.'
               : ''));
 }
