@@ -3,6 +3,7 @@ import '../model.dart';
 import '../msg.dart';
 import '../view.dart';
 import 'key_map.dart';
+import 'nested_style.dart';
 import 'style.dart';
 
 typedef HelpEntry = ({String key, String description});
@@ -93,6 +94,15 @@ final class HelpModel extends Model {
   final bool showBorder;
   final HelpStyles styles;
 
+  /// This help with other [styles], for example after a change of theme.
+  /// Everything else stays as it is.
+  HelpModel withStyles(HelpStyles styles) => HelpModel(
+        entries: entries,
+        title: title,
+        showBorder: showBorder,
+        styles: styles,
+      );
+
   @override
   (Model, Cmd?) update(Msg msg) => (this, null);
 
@@ -100,7 +110,8 @@ final class HelpModel extends Model {
   View view() {
     final b = StringBuffer();
     if (showBorder) {
-      b.writeln(styles.separator.render('┌─ ${styles.title.render(title)} ─'));
+      b.writeln(
+          renderAround(styles.separator, '┌─ ${styles.title.render(title)} ─'));
     } else {
       b.writeln(styles.title.render(title));
     }

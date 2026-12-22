@@ -233,6 +233,21 @@ final class ListModel extends Model {
 
   // ── Update ─────────────────────────────────────────────────────────────────
 
+  /// This list with other [styles], for example after a change of theme.
+  /// The cursor and the filter stay as they are.
+  ListModel withStyles(FullListStyles styles) => ListModel(
+        items: items,
+        cursor: cursor,
+        title: title,
+        height: height,
+        filter: filter,
+        filterMode: filterMode,
+        styles: styles,
+        showStatusBar: showStatusBar,
+        showDescription: showDescription,
+        viewOffsetY: viewOffsetY,
+      );
+
   @override
   (Model, Cmd?) update(Msg msg) {
     // Mouse scroll wheel navigation

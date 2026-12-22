@@ -2,6 +2,7 @@ import '../cmd.dart';
 import '../model.dart';
 import '../msg.dart';
 import '../view.dart';
+import 'nested_style.dart';
 import 'style.dart';
 
 /// Style configuration for [TabsModel].
@@ -19,10 +20,12 @@ final class TabsStyles {
   /// Applied to inactive tab labels.
   final Style inactiveTab;
 
-  /// Applied to the divider character between tabs (`│`).
+  /// Applied to the dividers: `│` between tabs, and the line below them.
   final Style divider;
 
-  /// Applied to the content area below the tab bar.
+  /// Applied to the content area below the tab bar, as one block: shorter lines
+  /// are padded. By default it does nothing, and the content stays as it is, in
+  /// the terminal's own colour.
   final Style content;
 
   /// Beautiful defaults using the Catppuccin Mocha palette.
@@ -38,9 +41,6 @@ final class TabsStyles {
     ),
     divider: Style(
       foregroundRgb: RgbColor(88, 91, 112), // Surface2
-    ),
-    content: Style(
-      foregroundRgb: RgbColor(205, 214, 244), // Text
     ),
   );
 }
@@ -70,6 +70,14 @@ final class TabsModel extends Model {
   final TabsStyles styles;
 
   int get _safeActive => activeTab.clamp(0, tabs.length - 1);
+
+  /// This component with other [styles], for example after a change of theme.
+  /// The active tab stays the same.
+  TabsModel withStyles(TabsStyles styles) => TabsModel(
+        tabs: tabs,
+        activeTab: activeTab,
+        styles: styles,
+      );
 
   @override
   (Model, Cmd?) update(Msg msg) {
@@ -122,7 +130,21 @@ final class TabsModel extends Model {
 
   @override
   View view() {
-    final divider = '─' * 40;
-    return newView('${tabBar()}\n$divider\n\n${activeContent()}');
+    final divider = styles.divider.render('─' * 40);
+    final content = _changesNothing(styles.content)
+        ? activeContent()
+        : renderAround(styles.content, activeContent());
+    return newView('${tabBar()}\n$divider\n\n$content');
   }
 }
+
+/// Whether [style] has no effect, so that text can stay byte for byte as it is:
+/// [Style.render] pads lines and expands tab characters even then.
+bool _changesNothing(Style style) =>
+    style.transform == null &&
+    !style.inline &&
+    style.width == null &&
+    style.height == null &&
+    style.maxWidth == null &&
+    style.maxHeight == null &&
+    style.render('\x00') == '\x00';

@@ -147,6 +147,19 @@ final class ScrollbarModel extends Model {
         styles: styles,
       )._held(_grab);
 
+  /// This scrollbar with other [styles], for example after a change of theme.
+  /// Its numbers and [rect] stay as they are, and a drag goes on.
+  ScrollbarModel withStyles(ScrollbarStyles styles) => ScrollbarModel._(
+        total: total,
+        visible: visible,
+        offset: offset,
+        horizontal: horizontal,
+        ascii: ascii,
+        rect: rect,
+        styles: styles,
+        grab: _grab,
+      );
+
   /// A copy with the numbers of [viewport]: its rows as they are wrapped, or
   /// its columns when [horizontal].
   ScrollbarModel follow(ViewportModel viewport) => horizontal

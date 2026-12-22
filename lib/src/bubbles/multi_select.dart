@@ -148,6 +148,18 @@ final class MultiSelectModel extends Model {
   /// Values of all selected items.
   List<String> get selectedValues => selected.map((i) => i._value).toList();
 
+  /// This list with other [styles], for example after a change of theme.
+  /// The cursor and the selected items stay as they are.
+  MultiSelectModel withStyles(MultiSelectStyles styles) => MultiSelectModel(
+        items: items,
+        cursor: cursor,
+        title: title,
+        height: height,
+        showStatusBar: showStatusBar,
+        wrap: wrap,
+        styles: styles,
+      );
+
   @override
   (Model, Cmd?) update(Msg msg) {
     if (msg is! KeyMsg) return (this, null);

@@ -143,6 +143,11 @@ final class SpinnerModel extends Model {
 
   List<String> get frames => spinner.frames;
 
+  /// This spinner with other [styles], for example after a change of theme. Its
+  /// frame and its running tick chain stay as they are.
+  SpinnerModel withStyles(SpinnerStyles styles) =>
+      SpinnerModel._(spinner, index, prefix, suffix, styles, id, _tag);
+
   /// Starts this spinner's tick chain. It advances one frame at once; with an
   /// [id], each `update` then returns the next tick at the spinner's interval.
   Cmd tick() => () => TickMsg(DateTime.now(), id: id, tag: _tag);
