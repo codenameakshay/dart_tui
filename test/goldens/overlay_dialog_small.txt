@@ -1,0 +1,8 @@
+file 1.txt
+fil╭─────────────────╮
+fil│ Delete          │
+fil│                 │
+fil│ Delete 3 files? │
+fil│                 │
+fil│ [ Yes ]   No    │
+fil╰─────────────────╯
