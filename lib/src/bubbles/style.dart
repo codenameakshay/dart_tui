@@ -817,17 +817,9 @@ final class Style {
     final bClose = bOpen.isEmpty ? '' : '$_sgrReset$outerOpen';
 
     // Build top edge with optional title
-    final String topEdge;
-    if (borderTitle.isNotEmpty) {
-      topEdge = _buildBorderTitleEdge(
-        maxW,
-        bOpen.isNotEmpty && outerOpen.isNotEmpty && borderTitle.contains('\x1b')
-            ? '$outerOpen$bOpen'
-            : '',
-      );
-    } else {
-      topEdge = horizontal;
-    }
+    final topEdge = borderTitle.isNotEmpty
+        ? _buildBorderTitleEdge(maxW, outerOpen, bOpen)
+        : horizontal;
 
     final out = <String>[];
 
@@ -869,22 +861,26 @@ final class Style {
       line.contains(_sgrCode) &&
       !line.trimRight().endsWith(outerOpen);
 
-  /// Build the top border edge string with the title embedded. [reopen] follows
-  /// a title whose own codes can end the style of the edge.
-  String _buildBorderTitleEdge(int innerWidth, String reopen) {
-    final titleLen = _visibleWidth(borderTitle);
-    final availableForDashes = innerWidth - titleLen;
-    if (availableForDashes <= 0) {
-      // Title too long — truncate it
-      return '${_truncateVisible(borderTitle, innerWidth)}$reopen';
-    }
+  /// Build the top border edge string with the title embedded. The styles of
+  /// the edge start again after a title whose own codes can end them.
+  String _buildBorderTitleEdge(int innerWidth, String outerOpen, String bOpen) {
+    // Title too long — truncate it
+    final title = _truncateVisible(borderTitle, innerWidth);
+    // Without a border colour, a title that leaves its style open gives it to
+    // the edge.
+    final isEnded = outerOpen.isNotEmpty &&
+        title.contains(_sgrCode) &&
+        (bOpen.isNotEmpty || balanceAnsiState(title) == title);
+    final reopen = isEnded ? '$outerOpen$bOpen' : '';
+    final availableForDashes = innerWidth - _visibleWidth(borderTitle);
+    if (availableForDashes <= 0) return '$title$reopen';
     final leftDashes = switch (borderTitleAlignment) {
       Align.left => 0,
       Align.center => availableForDashes ~/ 2,
       Align.right => availableForDashes,
     };
     final rightDashes = availableForDashes - leftDashes;
-    return '${border.horizontal * leftDashes}$borderTitle$reopen${border.horizontal * rightDashes}';
+    return '${border.horizontal * leftDashes}$title$reopen${border.horizontal * rightDashes}';
   }
 
   /// Returns ANSI open sequence for border coloring, or empty string.

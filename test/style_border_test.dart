@@ -440,6 +440,27 @@ void main() {
       }
     });
 
+    test('has the same corners on both sides of a title with a reset', () {
+      const style = Style(
+        isBold: true,
+        backgroundRgb: blue,
+        border: Border.normal,
+        profile: ColorProfile.trueColor,
+      );
+      for (final title in ['\x1b[4mT\x1b[0m', '\x1b[4mlong title\x1b[0m']) {
+        for (final box in [style, style.withBorderForeground(green)]) {
+          final top =
+              _looks(box.withBorderTitle(title).render('abcd').split('\n')[0]);
+          expect(top.last, ('+', top.first.$2));
+          expect(top.first.$2, startsWith('bold'));
+        }
+      }
+      // A link in the title ends no style.
+      const link = '\x1b]8;;u\x1b\\T\x1b]8;;\x1b\\';
+      expect(style.withBorderTitle(link).render('ab').split('\n')[0],
+          '\x1b[1m\x1b[48;2;0;0;255m+$link-+\x1b[0m');
+    });
+
     test('adds nothing where the right border was right', () {
       const style = Style(isBold: true, border: Border.normal);
       const link = '\x1b]8;;u\x1b\\ab\x1b]8;;\x1b\\';
