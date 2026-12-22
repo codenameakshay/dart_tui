@@ -502,14 +502,21 @@ final class Theme {
                 ? Border.double
                 : Border.thick)
             : focusedShape;
+    final fg = _fgRgb(
+      style,
+      onBackground: _fixedBgRgb(base),
+      profile: style.profile ?? Style.defaultProfile,
+    );
+    final resolved =
+        fg == null ? _adaptiveOnBase(style.adaptiveBorderForeground) : null;
     return Style(
       border: shape,
-      borderForeground: _fgRgb(
-            style,
-            onBackground: _fixedBgRgb(base),
-            profile: style.profile ?? Style.defaultProfile,
-          ) ??
-          style.borderForeground,
+      borderForeground: fg ?? resolved ?? style.borderForeground,
+      borderForegroundComplete:
+          fg == null ? style.borderForegroundComplete : null,
+      adaptiveBorderForeground: fg == null && resolved == null
+          ? style.adaptiveBorderForeground
+          : null,
       profile: style.profile,
     );
   }
@@ -695,27 +702,31 @@ final class Theme {
 
   Style get _accentBold => accent.isBold == null ? accent.bold() : accent;
 
-  Style get _line =>
-      _foregroundOnly(border, fallbackRgb: border.borderForeground);
+  Style get _line => _foregroundOnly(border, useBorderFallback: true);
 
-  Style _foregroundOnly(Style style, {RgbColor? fallbackRgb}) {
-    final bg = _fixedBgRgb(base);
-    final resolvedAdaptive = bg != null && style.adaptiveForeground != null
-        ? (isDarkRgb(_packed(bg))
-            ? style.adaptiveForeground!.dark
-            : style.adaptiveForeground!.light)
-        : null;
+  Style _foregroundOnly(Style style, {bool useBorderFallback = false}) {
+    final fallback = useBorderFallback && _fgRgb(style) == null;
+    final adaptive =
+        fallback ? style.adaptiveBorderForeground : style.adaptiveForeground;
+    final resolved = _adaptiveOnBase(adaptive);
     return Style(
       foreground256: style.foreground256,
-      foregroundRgb: resolvedAdaptive ?? style.foregroundRgb ?? fallbackRgb,
-      foregroundComplete: style.foregroundComplete,
-      adaptiveForeground:
-          resolvedAdaptive == null ? style.adaptiveForeground : null,
+      foregroundRgb:
+          resolved ?? (fallback ? style.borderForeground : style.foregroundRgb),
+      foregroundComplete:
+          fallback ? style.borderForegroundComplete : style.foregroundComplete,
+      adaptiveForeground: resolved == null ? adaptive : null,
       isBold: style.isBold,
       isDim: style.isDim,
       isItalic: style.isItalic,
       profile: style.profile,
     );
+  }
+
+  RgbColor? _adaptiveOnBase(AdaptiveColor? color) {
+    final bg = _fixedBgRgb(base);
+    if (bg == null || color == null) return null;
+    return isDarkRgb(_packed(bg)) ? color.dark : color.light;
   }
 
   static int _packed(RgbColor c) => c.r << 16 | c.g << 8 | c.b;

@@ -753,6 +753,111 @@ void main() {
       expect(adaptiveOnLight.listStyles.normalTitle.render('hi'),
           contains('38;2;0;0;0'));
     });
+
+    test(
+        'borderForegroundComplete and adaptiveBorderForeground work in pane '
+        'and lines', () {
+      const borderComplete = CompleteColor(
+        trueColor: RgbColor(10, 20, 30),
+        ansi256: 99,
+        ansi: 5,
+      );
+      const focusComplete = CompleteColor(ansi: 6);
+      final completeTheme = _customTheme(
+        border: const Style(
+          border: Border.rounded,
+          borderForegroundComplete: borderComplete,
+        ),
+        focusBorder: const Style(
+          border: Border.thick,
+          borderForeground: RgbColor(40, 50, 60),
+          borderForegroundComplete: focusComplete,
+        ),
+      );
+      expect(completeTheme.pane().render('x'), contains('38;2;10;20;30'));
+      expect(completeTheme.pane(focused: true).render('x'),
+          contains('38;2;40;50;60'));
+      expect(completeTheme.tableStyles.separator.render('─'),
+          contains('38;2;10;20;30'));
+
+      Style.defaultProfile = ColorProfile.ansi256;
+      expect(completeTheme.pane().render('x'), contains('38;5;99'));
+      expect(
+          completeTheme.tableStyles.separator.render('─'), contains('38;5;99'));
+
+      Style.defaultProfile = ColorProfile.ansi;
+      expect(completeTheme.pane().render('x'), contains('\x1b[35m'));
+      expect(
+          completeTheme.pane(focused: true).render('x'), contains('\x1b[36m'));
+      expect(completeTheme.tableStyles.separator.render('─'),
+          contains('\x1b[35m'));
+      expect(completeTheme.chartStyles.axis.render('─'), contains('\x1b[35m'));
+
+      Style.defaultProfile = ColorProfile.trueColor;
+      final adaptiveTheme = _customTheme(
+        border: const Style(
+          border: Border.rounded,
+          adaptiveBorderForeground: AdaptiveColor(
+            light: RgbColor(1, 2, 3),
+            dark: RgbColor(4, 5, 6),
+          ),
+        ),
+        focusBorder: const Style(
+          border: Border.thick,
+          adaptiveBorderForeground: AdaptiveColor(
+            light: RgbColor(7, 8, 9),
+            dark: RgbColor(10, 11, 12),
+          ),
+        ),
+      );
+      Style.hasDarkBackground = true;
+      expect(adaptiveTheme.pane().render('x'), contains('38;2;4;5;6'));
+      expect(adaptiveTheme.pane(focused: true).render('x'),
+          contains('38;2;10;11;12'));
+      expect(adaptiveTheme.tableStyles.separator.render('─'),
+          contains('38;2;4;5;6'));
+
+      Style.hasDarkBackground = false;
+      expect(adaptiveTheme.pane().render('x'), contains('38;2;1;2;3'));
+      expect(adaptiveTheme.pane(focused: true).render('x'),
+          contains('38;2;7;8;9'));
+      expect(adaptiveTheme.tableStyles.separator.render('─'),
+          contains('38;2;1;2;3'));
+
+      // On a fixed light background, adaptiveBorderForeground follows the
+      // theme's background rather than Style.hasDarkBackground.
+      Style.hasDarkBackground = true;
+      final adaptiveOnLight = _customTheme(
+        base: const Style(backgroundRgb: RgbColor(255, 255, 255)),
+        border: const Style(
+          border: Border.rounded,
+          adaptiveBorderForeground: AdaptiveColor(
+            light: RgbColor(1, 2, 3),
+            dark: RgbColor(4, 5, 6),
+          ),
+          borderForegroundComplete: CompleteColor(ansi: 4),
+        ),
+      );
+      expect(adaptiveOnLight.pane().render('x'), contains('38;2;1;2;3'));
+      expect(adaptiveOnLight.tableStyles.separator.render('─'),
+          contains('38;2;1;2;3'));
+      Style.defaultProfile = ColorProfile.ansi;
+      expect(adaptiveOnLight.pane().render('x'), contains('\x1b[34m'));
+      expect(adaptiveOnLight.tableStyles.separator.render('─'),
+          contains('\x1b[34m'));
+
+      // Text foreground still takes precedence over borderForeground* fields.
+      Style.defaultProfile = ColorProfile.ansi;
+      final fgWins = _customTheme(
+        border: const Style(
+          border: Border.rounded,
+          foregroundRgb: RgbColor(0, 128, 0),
+          borderForegroundComplete: CompleteColor(ansi: 5),
+        ),
+      );
+      expect(fgWins.pane().render('x'), contains('\x1b[32m'));
+      expect(fgWins.tableStyles.separator.render('─'), contains('\x1b[32m'));
+    });
   });
 
   test('chart series start with the accent and stay apart from it', () {
