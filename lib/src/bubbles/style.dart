@@ -825,6 +825,11 @@ final class Style {
     final rowEnd =
         margin.right > 0 && !hasMarginReset ? '$bClose$outerOpen' : bClose;
 
+    // That background also ends the style without a left border. Without a
+    // right border, the style of the text ends before the right margin.
+    final textOpen = border.showLeft || hasMarginReset ? outerOpen : '';
+    final noRight = hasMarginReset && outerOpen.isNotEmpty ? bClose : '';
+
     // Build top edge with optional title
     final String topEdge;
     if (borderTitle.isNotEmpty) {
@@ -849,11 +854,10 @@ final class Style {
     for (final line in lines) {
       final vis = _visibleWidth(line);
       final pad = maxW - vis;
-      final left =
-          border.showLeft ? '$bOpen${border.vertical}$bClose$outerOpen' : '';
+      final left = border.showLeft ? '$bOpen${border.vertical}$bClose' : '';
       final right =
-          border.showRight ? '$edgeOpen${border.vertical}$rowEnd' : '';
-      out.add('$left$line${' ' * pad}$right');
+          border.showRight ? '$edgeOpen${border.vertical}$rowEnd' : noRight;
+      out.add('$left$textOpen$line${' ' * pad}$right');
     }
 
     // Bottom border edge

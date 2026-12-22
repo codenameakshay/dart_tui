@@ -298,6 +298,25 @@ void main() {
           runs(line).sublist(1, 4), [('|', side), ('hi', text), ('|', side)]);
     });
 
+    test('keeps the style off a margin background without side borders', () {
+      const margin = RgbColor(9, 9, 9);
+      final style = base
+          .underline()
+          .withMargin(const EdgeInsets.symmetric(horizontal: 1))
+          .withMarginBackground(margin);
+      const side = '38;2;0;255;0';
+      const right = (' ', '48;2;9;9;9');
+      const inner = ('hi', '$text underline');
+      List<(String, String)> row(Style style) =>
+          runs(style.render('hi').split('\n')[1]).sublist(1);
+      expect(row(style.withBorderSides(showRight: false)),
+          [('|', side), inner, right]);
+      expect(row(style.withBorderSides(showLeft: false)),
+          [inner, ('|', side), right]);
+      expect(row(style.withBorderSides(showLeft: false, showRight: false)),
+          [inner, right]);
+    });
+
     test('paints the right margin like the left one', () {
       final lines = base
           .withMargin(const EdgeInsets.symmetric(horizontal: 1))
