@@ -194,6 +194,7 @@ final class Theme {
     name: 'catppuccin-latte',
     base: Style(
       foregroundRgb: RgbColor(76, 79, 105), // #4C4F69 Text
+      foregroundComplete: CompleteColor(ansi: 0),
       backgroundRgb: RgbColor(239, 241, 245), // #EFF1F5 Base
     ),
     muted: Style(foregroundRgb: RgbColor(92, 95, 119)), // #5C5F77 Subtext1
@@ -363,6 +364,11 @@ final class Theme {
       isBold: true,
     ),
     highlight: Style(
+      // A little darker than `base`: at 16 colours it becomes black, not grey.
+      adaptiveForeground: AdaptiveColor(
+        light: RgbColor(60, 62, 64),
+        dark: RgbColor(205, 214, 244),
+      ),
       adaptiveBackground: AdaptiveColor(
         light: RgbColor(204, 208, 218),
         dark: RgbColor(49, 50, 68),
