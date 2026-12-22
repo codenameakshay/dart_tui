@@ -23,7 +23,8 @@ enum SyntaxKind {
 /// Style configuration for [highlightCode].
 ///
 /// Only colours and text attributes of a [Style] are used: its padding,
-/// margin, border, width, height and transform are ignored.
+/// margin, border, width, height, tab width, hyperlink and transform are
+/// ignored.
 final class SyntaxStyles {
   const SyntaxStyles({
     this.comment = const Style(),
@@ -474,6 +475,9 @@ final class _Dart extends _Scanner {
   };
   static const _constants = {'true', 'false', 'null'};
 
+  /// Whether the last token was `extension`, so that `type` may follow it.
+  bool _afterExtension = false;
+
   final _stack = [_DartContext.code()];
 
   @override
@@ -488,6 +492,9 @@ final class _Dart extends _Scanner {
   void _code(_DartContext context) {
     final c = at(pos);
     final next = at(pos + 1);
+    if (!_isBlank(c) && c != _newline && !_isWordStart(c) && c != 0x24) {
+      _afterExtension = false;
+    }
     if (c == 0x2f && next == 0x2f) {
       toLineEnd(at(pos + 2) == 0x2f && at(pos + 3) != 0x2f
           ? SyntaxKind.docComment
@@ -529,17 +536,23 @@ final class _Dart extends _Scanner {
 
   void _word() {
     final start = pos;
+    final afterExtension = _afterExtension;
+    _afterExtension = false;
     while (_isWord(at(pos)) || at(pos) == 0x24) {
       pos++;
     }
     final word = code.substring(start, pos);
-    final member = at(start - 1) == 0x2e && at(start - 2) != 0x2e;
+    // `..set` is a cascade, `...const` a spread: only the first is a member.
+    final member = at(start - 1) == 0x2e &&
+        !(at(start - 2) == 0x2e && at(start - 3) == 0x2e);
     final follow = skipBlanks(pos);
     final next = at(follow);
     if (!member) {
       if (_reserved.contains(word) ||
+          word == 'type' && afterExtension && _isContextual(word, follow) ||
           _contextual.contains(word) && _isContextual(word, follow)) {
         add(SyntaxKind.keyword, start);
+        _afterExtension = word == 'extension';
         return;
       }
       if (_constants.contains(word)) {
@@ -574,11 +587,32 @@ final class _Dart extends _Scanner {
     }
     if (word == 'operator') return next != 0x28 && next != 0x2e;
     if (word == 'library' && next == 0x3b) return true;
-    return _isWordStart(next) ||
-        next == 0x24 ||
+    if (_isWordStart(next)) {
+      // `for (final part in parts)`, `part is A`, `part as A` are names,
+      // except `deferred as`.
+      final end = wordEnd(follow);
+      if (end - follow == 2 && at(end) != 0x24) {
+        final after = code.substring(follow, end);
+        if (after == 'in' ||
+            after == 'is' ||
+            after == 'as' && word != 'deferred') {
+          return false;
+        }
+      }
+      return true;
+    }
+    if (word == 'when' && follow > pos) {
+      if (_isDigit(next)) return true;
+      if (next == 0x21 && at(follow + 1) != 0x3d) return true; // when !b
+      if ((next == 0x2d || next == 0x7e) && !_isBlank(at(follow + 1))) {
+        return true; // when -x, when ~x
+      }
+    }
+    return next == 0x24 ||
         next == 0x27 ||
         next == 0x22 ||
-        next == _newline ||
+        next == _newline &&
+            (word == 'show' || word == 'hide' || word == 'implements') ||
         // `when (a > b)` and `as (int, int)`, but not `when(mock.call())`.
         next == 0x28 && follow > pos;
   }
@@ -596,7 +630,13 @@ final class _Dart extends _Scanner {
           !_isBlank(c) &&
           c != 0x2c &&
           c != 0x3f &&
-          c != 0x2e) {
+          c != 0x2e &&
+          c != 0x24 &&
+          c != 0x28 &&
+          c != 0x29 &&
+          c != 0x7b &&
+          c != 0x7d &&
+          c != 0x3a) {
         return false;
       }
     }
@@ -604,6 +644,7 @@ final class _Dart extends _Scanner {
   }
 
   void _open(int quote, int prefix) {
+    _afterExtension = false;
     final start = pos;
     final first = pos + prefix;
     final triple = at(first + 1) == quote && at(first + 2) == quote;
@@ -772,7 +813,7 @@ final class _Yaml extends _Scanner {
   static final _block = RegExp(r'[|>][-+0-9]{0,2}[ \t\r]*(?=\n|$|[ \t]#)');
   static final _marker = RegExp(r'(?:---|\.\.\.)(?=[ \t\r\n]|$)');
   static final _number = RegExp(
-      r'^[-+]?(?:0x[0-9a-fA-F]+|0o[0-7]+|(?:\d[\d_]*)?\.?\d+(?:[eE][-+]?\d+)?|\.inf)$');
+      r'^(?:[-+]?(?:0x[0-9a-fA-F]+|0o[0-7]+|(?:\d[\d_]*)?\.?\d+(?:[eE][-+]?\d+)?|\.(?:inf|Inf|INF))|\.(?:nan|NaN|NAN))$');
   static const _constants = {
     'true', 'false', 'null', '~', 'True', 'False', 'Null', 'TRUE', 'FALSE', //
     'NULL', 'yes', 'no', 'on', 'off',
@@ -781,6 +822,7 @@ final class _Yaml extends _Scanner {
   int _line = 0; // where the current line starts
   int _indent = -1; // of the last key or dash
   int _flow = 0; // open brackets
+  int _keyStart = -1; // where the anchor or tag before the key starts
   final _open = <int>{}; // quotes that nothing closes
 
   @override
@@ -791,6 +833,7 @@ final class _Yaml extends _Scanner {
       if (c == _newline) {
         pos++;
         _line = pos;
+        _keyStart = -1;
         _startLine();
       } else if (_isBlank(c)) {
         pos++;
@@ -800,17 +843,22 @@ final class _Yaml extends _Scanner {
         _quoted(c);
       } else if ((c == 0x2d || c == 0x3f) && _endsWord(pos + 1)) {
         _indent = pos - _line;
+        _keyStart = -1;
         pos++;
       } else if (c == 0x5b || c == 0x7b) {
         _flow++;
+        _keyStart = -1;
         pos++;
       } else if (c == 0x5d || c == 0x7d) {
         if (_flow > 0) _flow--;
+        _keyStart = -1;
         pos++;
       } else if (c == 0x2c || c == 0x3a && _isColon(pos)) {
+        _keyStart = -1;
         pos++;
       } else if ((c == 0x26 || c == 0x2a || c == 0x21) && !_endsWord(pos + 1)) {
         final start = pos;
+        if (_flow == 0 && _keyStart < 0 && start >= _line) _keyStart = start;
         while (!_endsWord(pos)) {
           pos++;
         }
@@ -856,10 +904,14 @@ final class _Yaml extends _Scanner {
     final colon = skipBlanks(pos);
     if (at(colon) == 0x3a && _isColon(colon)) {
       add(SyntaxKind.property, start);
-      if (start >= _line) _indent = start - _line;
+      // An anchor or tag before the key belongs to the key's line.
+      if (_flow == 0 && start >= _line) {
+        _indent = (_keyStart >= 0 ? _keyStart : start) - _line;
+      }
     } else {
       add(kind, start);
     }
+    _keyStart = -1;
   }
 
   void _quoted(int quote) {
@@ -1476,8 +1528,9 @@ final class _Diff extends _Scanner {
         old = new_ = 0;
         header = false;
         kind = SyntaxKind.hunk;
-      } else if (!inHunk &&
-          (code.startsWith('diff ', pos) || code.startsWith('Index: ', pos))) {
+      } else if (code.startsWith('diff ', pos) ||
+          code.startsWith('Index: ', pos)) {
+        old = new_ = 0;
         header = true;
         kind = SyntaxKind.header;
       } else if (!inHunk && code.startsWith('--- ', pos) && _isPlus(stop + 1)) {
@@ -1487,12 +1540,14 @@ final class _Diff extends _Scanner {
         pos++;
         header = false;
         continue;
-      } else if (header) {
+      } else if (header && c != 0x2b && c != 0x2d) {
         kind = SyntaxKind.header;
       } else if (c == 0x2b) {
+        header = false;
         kind = SyntaxKind.inserted;
         if (new_ > 0) new_--;
       } else if (c == 0x2d) {
+        header = false;
         kind = SyntaxKind.deleted;
         if (old > 0) old--;
       } else if (c == 0x5c) {

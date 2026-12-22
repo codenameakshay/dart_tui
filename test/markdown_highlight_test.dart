@@ -92,6 +92,22 @@ void main() {
       "import 'a.dart' show b;": "{key import} {str 'a.dart'} {key show} b;",
       '_Foo _bar \$Baz': '{typ _Foo} _bar {typ \$Baz}',
       '} a': '} a',
+      'for (final part in parts) {}':
+          '{key for} ({key final} part {key in} parts) {}',
+      'final x = part is A ? base\n    : part as A;':
+          '{key final} x = part {key is} {typ A} ? base\n    : part {key as} {typ A};',
+      "import 'a.dart' deferred as a;":
+          "{key import} {str 'a.dart'} {key deferred} {key as} a;",
+      'a\n  ..set\n  ..get; [...const [1]]':
+          'a\n  ..set\n  ..get; [...{key const} [{num 1}]]',
+      'case A() when !b && -c < 0 => 1;':
+          '{key case} {typ A}() {key when} !b && -c < {num 0} => {num 1};',
+      'case A() when -x > 0 => when!;':
+          '{key case} {typ A}() {key when} -x > {num 0} => when!;',
+      'extension type Id(int id) { final type = 1; }':
+          '{key extension} {key type} {typ Id}({typ int} id) { {key final} type = {num 1}; }',
+      'foo<void Function(int)>(f); bar<(int, String)>();':
+          '{fun foo}<{typ void} {typ Function}({typ int})>(f); {fun bar}<({typ int}, {typ String})>();',
     },
     'json': {
       '{"a": "b\\n\\u0041", "c" : [1, -2.5e3, true, null]}':
@@ -125,6 +141,12 @@ void main() {
           '{ann %YAML 1.2}\n{ann ---}\n{pro a}: {con ~}\n{ann ...}',
       'a: "open\nb: c': '{pro a}: {str "open}\n{pro b}: {str c}',
       'a: x | y > z': '{pro a}: {str x | y > z}',
+      '&x key: |\n  text: # hi\nnext: 1':
+          '{var &x} {pro key}: {key |}{str \n  text: # hi}\n{pro next}: {num 1}',
+      '!t key: |\n  text: # hi\nnext: 1':
+          '{ann !t} {pro key}: {key |}{str \n  text: # hi}\n{pro next}: {num 1}',
+      'a: .nan\nb: .NaN\nc: -.Inf':
+          '{pro a}: {num .nan}\n{pro b}: {num .NaN}\n{pro c}: {num -.Inf}',
     },
     'sh': {
       '#!/bin/sh\nls -la # c\necho a#b':
@@ -186,6 +208,11 @@ void main() {
       '-a\n+b\n c\n--- d': '{del -a}\n{ins +b}\n c\n{del --- d}',
       '+a\n\\ No newline at end of file':
           '{ins +a}\n{com \\ No newline at end of file}',
+      '@@ -1,9 +1,9 @@\n-a\n+b\ndiff --git a/y b/y\nindex 1..2\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-c':
+          '{hun @@ -1,9 +1,9 @@}\n{del -a}\n{ins +b}\n{hea diff --git a/y b/y}\n'
+              '{hea index 1..2}\n{hea --- a/y\n+++ b/y}\n{hun @@ -1 +1 @@}\n{del -c}',
+      'diff --git a/x b/x\n-old\n+new':
+          '{hea diff --git a/x b/x}\n{del -old}\n{ins +new}',
     },
   };
   cases.forEach((language, byCode) {
