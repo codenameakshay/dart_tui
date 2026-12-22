@@ -645,6 +645,22 @@ void main() {
       }
     });
 
+    test('a wide title that is cut leaves no gap in the edge', () {
+      for (final title in ['日本語', red.render('日本語')]) {
+        for (final (align, edge) in [
+          (Align.left, '╭日本─╮'),
+          (Align.center, '╭日本─╮'),
+          (Align.right, '╭─日本╮'),
+        ]) {
+          final box = boxes['no text style']!
+              .withBorderTitle(title, alignment: align)
+              .withWidth(5);
+          expect(stripAnsi(box.render('x')).split('\n'),
+              [edge, '│x    │', '╰─────╯']);
+        }
+      }
+    });
+
     test('without a reset, the bytes stay as they were', () {
       const link = '\x1b]8;;https://e.x\x1b\\ L \x1b]8;;\x1b\\';
       const text = '\x1b[1m\x1b[38;2;0;255;0m';

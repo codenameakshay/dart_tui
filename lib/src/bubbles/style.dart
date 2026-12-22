@@ -97,9 +97,13 @@ final class Style {
   /// A [CompleteColor] lets you specify different color values for each
   /// terminal color profile (trueColor, ansi256, ansi16). When set, takes
   /// precedence over [foregroundRgb] and [foreground256].
+  ///
+  /// With only [CompleteColor.ansi], it belongs to the text colour next to it:
+  /// [copyWith] and the setters drop it when they replace that colour.
   final CompleteColor? foregroundComplete;
 
-  /// A [CompleteColor] for the background.
+  /// A [CompleteColor] for the background. With only [CompleteColor.ansi], it
+  /// goes when the background is replaced, like [foregroundComplete].
   final CompleteColor? backgroundComplete;
 
   final AdaptiveColor? adaptiveForeground;
@@ -444,8 +448,22 @@ final class Style {
       background256: background256 ?? this.background256,
       foregroundRgb: foregroundRgb ?? this.foregroundRgb,
       backgroundRgb: backgroundRgb ?? this.backgroundRgb,
-      foregroundComplete: foregroundComplete ?? this.foregroundComplete,
-      backgroundComplete: backgroundComplete ?? this.backgroundComplete,
+      foregroundComplete: foregroundComplete ??
+          _slotAfter(
+            this.foregroundComplete,
+            old: this.foregroundRgb ??
+                this.foreground256 ??
+                this.adaptiveForeground,
+            next: foregroundRgb ?? foreground256 ?? adaptiveForeground,
+          ),
+      backgroundComplete: backgroundComplete ??
+          _slotAfter(
+            this.backgroundComplete,
+            old: this.backgroundRgb ??
+                this.background256 ??
+                this.adaptiveBackground,
+            next: backgroundRgb ?? background256 ?? adaptiveBackground,
+          ),
       adaptiveForeground: adaptiveForeground ?? this.adaptiveForeground,
       adaptiveBackground: adaptiveBackground ?? this.adaptiveBackground,
       isBold: isBold ?? this.isBold,
@@ -486,6 +504,17 @@ final class Style {
       hyperlinkUrl: hyperlinkUrl ?? this.hyperlinkUrl,
       hyperlinkParams: hyperlinkParams ?? this.hyperlinkParams,
     );
+  }
+
+  /// [complete], or null when it is only the 16-colour slot of the colour [old],
+  /// which [next] replaces.
+  static CompleteColor? _slotAfter(
+    CompleteColor? complete, {
+    required Object? old,
+    required Object? next,
+  }) {
+    final isOnlySlot = complete?.trueColor == null && complete?.ansi256 == null;
+    return isOnlySlot && old != null && next != null ? null : complete;
   }
 
   /// Inherit unset properties from [parent].
@@ -907,7 +936,7 @@ final class Style {
         : title.contains(_sgrCode) &&
             (bOpen.isNotEmpty || balanceAnsiState(title) == title);
     final reopen = isEnded ? '$close$outerOpen$bOpen' : '';
-    final availableForDashes = innerWidth - _visibleWidth(borderTitle);
+    final availableForDashes = innerWidth - _visibleWidth(title);
     if (availableForDashes <= 0) return '$title$reopen';
     final leftDashes = switch (borderTitleAlignment) {
       Align.left => 0,
