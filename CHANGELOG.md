@@ -64,7 +64,8 @@ No public signature changed, but these change what you see:
 
 - `Canvas` keeps hyperlinks, wide characters, combining marks and underline
   styles intact where layers overlap, and each row is exactly as wide as the
-  canvas. A style that is open at a line break goes on in the next row.
+  canvas. A style that is open at a line break goes on in the next row. Tabs are
+  kept, with stops every 8 columns.
 - `Style.render`: the right border keeps the style of the box when the text
   inside ends with a reset, or is cut or wrapped inside a style. With a
   background, this was a gap in the box.
@@ -81,15 +82,15 @@ No public signature changed, but these change what you see:
 - `ViewportModel`: rows with many styles on at once keep them in tmux.
 - `TextAreaModel`: on wrapped lines with wide characters, Up always moves up one
   row and Down no longer skips one.
-- The cell renderer no longer draws parts of escape sequences such as `ESC ( B`,
-  or of broken ones.
+- `stripAnsi`, `getWidth` and the cell renderer no longer take parts of escape
+  sequences such as `ESC ( B`, or of broken ones, for text.
 
 ### Known limits
 
 - The default colours of `ModalModel`, `DialogModel`, `ToastModel`,
   `CommandPaletteModel`, `ScrollbarModel` and `SplitPaneModel` are made for dark
-  terminals: on white, text, titles, unfocused buttons, borders and dragged
-  handles are pale (1.3:1 to 2.3:1). Pass `CommandPaletteStyles.light` (and
+  terminals: on white, titles, unfocused buttons, borders, dragged handles
+  and the text of the palette are pale (1.3:1 to 2.3:1). Pass `CommandPaletteStyles.light` (and
   `StatusBarStyles.light` for a light status bar), or your own styles for the
   others.
 
