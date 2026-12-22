@@ -36,14 +36,17 @@ List<AnsiToken> tokenizeAnsi(String input) {
     }
 
     final end = _escapeSequenceEnd(input, index);
-    if (end != null) {
-      tokens.add(AnsiToken(input.substring(index, end), 0, isControl: true));
+    if (end != null && end > index) {
+      final value = input.substring(index, end);
+      // ESC O alone is the start of a sequence. It takes no cells, but it is
+      // not a control that can be copied: it would swallow what comes next.
+      tokens.add(AnsiToken(value, 0, isControl: value != '\x1bO'));
       index = end;
       continue;
     }
 
-    // An incomplete escape is treated as a zero-width printable token, which
-    // preserves the legacy behavior while letting the following text recover.
+    // An incomplete or broken escape is treated as a zero-width printable
+    // token, which lets the following text recover.
     tokens.add(const AnsiToken(_escape, 0));
     index++;
   }
@@ -69,7 +72,9 @@ String stripAnsiSequences(String input) {
       output.write(_escape);
       index = escape + 1;
     } else {
-      index = end;
+      // A broken escape loses its ESC, which could otherwise form a new
+      // sequence with the text after it.
+      index = end > escape ? end : escape + 1;
     }
   }
   return output.toString();
@@ -150,8 +155,13 @@ final class AnsiStateTracker {
   String get openSequence => '$hyperlinkOpenSequence$sgrOpenSequence';
 }
 
-bool _isSgr(String sequence) =>
-    sequence.startsWith('\x1b[') && sequence.endsWith('m');
+/// Whether [sequence] is SGR. A private marker (`<`, `=`, `>` or `?`) makes it
+/// something else, such as the keyboard mode `ESC[>4;2m`.
+bool _isSgr(String sequence) {
+  if (!sequence.startsWith('\x1b[') || !sequence.endsWith('m')) return false;
+  final first = sequence.codeUnitAt(2);
+  return first < 0x3c || first > 0x3f;
+}
 
 String? _oscPayload(String sequence) {
   if (!sequence.startsWith('\x1b]')) return null;
@@ -164,6 +174,11 @@ String? _oscPayload(String sequence) {
   return null;
 }
 
+/// The end of the escape sequence at [start], null when [input] ends before
+/// the sequence does, or [start] when a character that cannot be part of it
+/// (a control character, another ESC, or non-ASCII text) breaks it off.
+///
+/// ESC O without its last character ends after the O.
 int? _escapeSequenceEnd(String input, int start) {
   if (start + 1 >= input.length) return null;
   final introducer = input.codeUnitAt(start + 1);
@@ -171,6 +186,7 @@ int? _escapeSequenceEnd(String input, int start) {
     for (var index = start + 2; index < input.length; index++) {
       final code = input.codeUnitAt(index);
       if (code >= 0x40 && code <= 0x7e) return index + 1;
+      if (code < 0x20 || code > 0x7e) return start;
     }
     return null;
   }
@@ -185,6 +201,11 @@ int? _escapeSequenceEnd(String input, int start) {
     }
     return null;
   }
-  if (introducer == 0x4f && start + 2 < input.length) return start + 3;
+  if (introducer < 0x20 || introducer > 0x7e) return start;
+  if (introducer == 0x4f) {
+    if (start + 2 >= input.length) return start + 2;
+    final code = input.codeUnitAt(start + 2);
+    return code < 0x20 || code > 0x7e ? start + 2 : start + 3;
+  }
   return start + 2;
 }
