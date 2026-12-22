@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:characters/characters.dart';
 
+import '../ansi_state.dart';
 import '../cmd.dart';
 import '../grapheme_width.dart';
 import '../model.dart';
@@ -32,6 +35,8 @@ final class ViewportGutterContext {
   int get hashCode => Object.hash(index, totalLines, isSoftWrap);
 }
 
+/// A range of graphemes in one line of the content, not counting escape
+/// sequences.
 final class ViewportHighlight {
   const ViewportHighlight({
     required this.line,
@@ -47,6 +52,10 @@ final class ViewportHighlight {
 }
 
 /// Scrollable content pane with soft wrapping, gutters, and search highlights.
+///
+/// The content can be styled text. Escape sequences take no cells, and every
+/// row opens and closes the colours and hyperlinks it shows, so they go on
+/// after a wrap and never run into the gutter or what is next to the pane.
 final class ViewportModel extends Model {
   ViewportModel({
     this.content = '',
@@ -242,6 +251,26 @@ final class ViewportModel extends Model {
   ViewportModel scrollRight(int columns) =>
       _withXOffset(xOffset + columns.clamp(0, _maxXOffset));
 
+  /// The same content, options and highlights in another size.
+  ///
+  /// The text at the top stays at the top, also when lines now wrap in other
+  /// places, as far as the end of the content allows.
+  ViewportModel resize(int width, int height) {
+    if (width == this.width && height == this.height) return this;
+    final next = _copy(width: width, height: height);
+    var top = yOffset.clamp(0, _rows.length - 1);
+    if (!identical(next._rows, _rows)) {
+      final first = _rows[top];
+      top = next._rows.lastIndexWhere((row) =>
+          row.logicalIndex < first.logicalIndex ||
+          (row.logicalIndex == first.logicalIndex && row.start <= first.start));
+    }
+    return next._copy(
+      yOffset: top.clamp(0, next._maxYOffset),
+      xOffset: softWrap ? xOffset : xOffset.clamp(0, next._maxXOffset),
+    );
+  }
+
   ViewportModel _withXOffset(int offset) {
     if (softWrap) return this;
     return _copy(xOffset: offset.clamp(0, _maxXOffset));
@@ -254,7 +283,7 @@ final class ViewportModel extends Model {
     final valid = ranges
         .where((range) =>
             range.line < _logicalLines.length &&
-            range.end <= _logicalLines[range.line].characters.length)
+            range.end <= _graphemes(_logicalLines[range.line]).length)
         .toList(growable: false);
     if (valid.isEmpty) return clearHighlights();
     final selected = selectedIndex.clamp(0, valid.length - 1);
@@ -327,7 +356,7 @@ final class ViewportModel extends Model {
 
     var nextX = xOffset.clamp(0, _maxXOffset);
     if (!softWrap && _visibleContentWidth > 0) {
-      final lineChars = _logicalLines[selected.line].characters.toList();
+      final lineChars = _graphemes(_logicalLines[selected.line]).toList();
       final startCell = textWidth(lineChars.take(selected.start).join());
       final endCell = textWidth(lineChars.take(selected.end).join());
       if (startCell < nextX) {
@@ -394,21 +423,14 @@ final class ViewportModel extends Model {
   }
 
   String _renderRow(_ViewportRow original) {
-    final slice = softWrap
-        ? _ViewportSlice(original.text, original.start, original.end)
+    final row = softWrap
+        ? original
         : _sliceCells(
-            original.text,
+            original,
             xOffset.clamp(0, _maxXOffset),
             _visibleContentWidth,
-            original.start,
           );
-    final lineStyle = lineStyleBuilder?.call(original.logicalIndex);
-    final line = _applyHighlights(
-      slice.text,
-      original.logicalIndex,
-      slice.start,
-      lineStyle,
-    );
+    final line = _renderText(row, lineStyleBuilder?.call(row.logicalIndex));
     final gutter = gutterBuilder?.call(ViewportGutterContext(
           index: original.logicalIndex,
           totalLines: _logicalLines.length,
@@ -428,37 +450,38 @@ final class ViewportModel extends Model {
     return gutter;
   }
 
-  String _applyHighlights(
-    String text,
-    int line,
-    int start,
-    Style? lineStyle,
-  ) {
-    final chars = text.characters.toList();
-    if (chars.isEmpty || highlights.isEmpty) {
+  String _renderText(_ViewportRow row, Style? lineStyle) {
+    final lineHighlights = _highlightIndicesByLine[row.logicalIndex];
+    if (lineHighlights == null || row.text.isEmpty) {
+      final text = '${row.open}${row.text}${row.close}';
       return lineStyle?.render(text) ?? text;
     }
-    final lineHighlightIndices = _highlightIndicesByLine[line];
+    // A highlight ends with a reset, so every run opens the text's own style.
     final output = StringBuffer();
+    final state = AnsiStateTracker();
     Style? currentStyle;
     var run = StringBuffer();
 
     void flush() {
       if (run.isEmpty) return;
       final value = run.toString();
-      final highlighted = currentStyle?.render(value) ?? value;
+      final highlighted = '${state.openSequence}'
+          '${currentStyle?.render(value) ?? value}${state.closeSequence}';
       output.write(lineStyle?.render(highlighted) ?? highlighted);
       run = StringBuffer();
     }
 
-    for (var i = 0; i < chars.length; i++) {
-      final absolute = start + i;
+    var absolute = row.start;
+    for (final token in tokenizeAnsi('${row.open}${row.text}')) {
+      if (token.isControl) {
+        flush();
+        state.accept(token.value);
+        continue;
+      }
       Style? nextStyle;
-      for (final h in lineHighlightIndices ?? const <int>[]) {
+      for (final h in lineHighlights) {
         final range = highlights[h];
-        if (range.line == line &&
-            absolute >= range.start &&
-            absolute < range.end) {
+        if (absolute >= range.start && absolute < range.end) {
           nextStyle = h == selectedHighlightIndex
               ? selectedHighlightStyle
               : highlightStyle;
@@ -469,7 +492,8 @@ final class ViewportModel extends Model {
         flush();
         currentStyle = nextStyle;
       }
-      run.write(chars[i]);
+      run.write(token.value);
+      absolute++;
     }
     flush();
     return output.toString();
@@ -487,40 +511,73 @@ final class ViewportModel extends Model {
     final gutterWidth = _gutterWidth(lines, gutterBuilder);
     final available = (width - gutterWidth).clamp(1, width > 0 ? width : 1);
     final rows = <_ViewportRow>[];
-    for (var lineIndex = 0; lineIndex < lines.length; lineIndex++) {
-      final line = lines[lineIndex];
-      final chars = line.characters.toList();
-      if (!softWrap || textWidth(stripAnsi(line)) <= available) {
-        rows.add(_ViewportRow(line, lineIndex, 0, chars.length, false));
+    // Styling that a line leaves open goes on in the next one.
+    final state = AnsiStateTracker();
+    for (final (lineIndex, line) in lines.indexed) {
+      var open = state.openSequence;
+      if (_isAscii(line)) {
+        final step = softWrap ? available : math.max(1, line.length);
+        var start = 0;
+        do {
+          final end = math.min(start + step, line.length);
+          rows.add(_ViewportRow(
+              line.substring(start, end), lineIndex, start, end,
+              isSoftWrap: start > 0, open: open, close: state.closeSequence));
+          start = end;
+        } while (start < line.length);
         continue;
       }
-
+      var text = StringBuffer();
       var start = 0;
-      while (start < chars.length) {
-        var end = start;
-        var cells = 0;
-        while (end < chars.length) {
-          final next = graphemeWidth(chars[end]);
-          if (end > start && cells + next > available) break;
-          cells += next;
-          end++;
-          if (cells >= available) break;
+      var end = 0;
+      var cells = 0;
+      void endRow() =>
+          rows.add(_ViewportRow(text.toString(), lineIndex, start, end,
+              isSoftWrap: start > 0, open: open, close: state.closeSequence));
+
+      for (final token in tokenizeAnsi(line)) {
+        if (_isCutEscape(token)) continue;
+        if (token.isControl) {
+          state.accept(token.value);
+          text.write(token.value);
+          continue;
         }
-        rows.add(_ViewportRow(
-          chars.sublist(start, end).join(),
-          lineIndex,
-          start,
-          end,
-          start > 0,
-        ));
-        start = end;
+        if (softWrap && cells > 0 && cells + token.width > available) {
+          endRow();
+          open = state.openSequence;
+          text = StringBuffer();
+          start = end;
+          cells = 0;
+        }
+        text.write(token.value);
+        cells += token.width;
+        end++;
       }
-      if (chars.isEmpty) {
-        rows.add(_ViewportRow('', lineIndex, 0, 0, false));
-      }
+      endRow();
     }
     return List<_ViewportRow>.unmodifiable(rows);
   }
+
+  /// Whether every code unit of [text] is one grapheme of one cell, so that
+  /// the many plain lines need no tokens.
+  static bool _isAscii(String text) {
+    for (var i = 0; i < text.length; i++) {
+      final unit = text.codeUnitAt(i);
+      if (unit < 0x20 || unit > 0x7e) return false;
+    }
+    return true;
+  }
+
+  /// An escape sequence without its end, which would swallow what comes next.
+  static bool _isCutEscape(AnsiToken token) =>
+      token.value == '\x1b' || token.value == '\x1bO';
+
+  /// The graphemes that [ViewportHighlight] counts.
+  static Iterable<String> _graphemes(String line) => line.contains('\x1b')
+      ? tokenizeAnsi(line)
+          .where((token) => !token.isControl && !_isCutEscape(token))
+          .map((token) => token.value)
+      : line.characters;
 
   static int _gutterWidth(
     List<String> lines,
@@ -553,7 +610,7 @@ final class ViewportModel extends Model {
     if (queryChars.isEmpty) return const <ViewportHighlight>[];
     final matches = <ViewportHighlight>[];
     for (var line = 0; line < lines.length; line++) {
-      final chars = lines[line].characters.toList();
+      final chars = _graphemes(lines[line]);
       final comparable = chars
           .map((char) => caseSensitive ? char : char.toLowerCase())
           .toList();
@@ -591,36 +648,50 @@ final class ViewportModel extends Model {
     return index;
   }
 
-  static _ViewportSlice _sliceCells(
-    String text,
-    int offset,
-    int width,
-    int logicalStart,
-  ) {
-    if (width <= 0) return _ViewportSlice('', logicalStart, logicalStart);
-    final chars = text.characters.toList();
+  /// The cells of [row] from column [offset] on, at most [width] of them. A
+  /// blank stands for the rest of a wide character that the left edge cuts.
+  static _ViewportRow _sliceCells(_ViewportRow row, int offset, int width) {
+    if (_isAscii(row.text)) {
+      final start = math.min(offset, row.text.length);
+      final end = math.min<int>(start + math.max(0, width), row.text.length);
+      return _ViewportRow(row.text.substring(start, end), row.logicalIndex,
+          row.start + start, row.start + end,
+          open: row.open, close: row.close);
+    }
+    final state = AnsiStateTracker();
+    final out = StringBuffer();
+    String? open; // Set at the first grapheme of the slice.
+    var column = 0;
     var cells = 0;
-    var start = 0;
-    while (
-        start < chars.length && cells + graphemeWidth(chars[start]) <= offset) {
-      cells += graphemeWidth(chars[start]);
-      start++;
-    }
-    var end = start;
-    var visibleCells = 0;
-    while (end < chars.length) {
-      final next = graphemeWidth(chars[end]);
-      if (end > start && visibleCells + next > width) break;
-      if (next > width && end == start) break;
-      visibleCells += next;
+    var start = row.start;
+    var end = row.start;
+    for (final token in tokenizeAnsi('${row.open}${row.text}')) {
+      if (token.isControl) {
+        state.accept(token.value);
+        if (open != null) out.write(token.value);
+        continue;
+      }
+      column += token.width;
+      if (open == null) {
+        if (column <= offset) {
+          start = ++end;
+          continue;
+        }
+        open = state.openSequence;
+        if (column - token.width < offset) {
+          out.write(' ');
+          cells = 1;
+          end++;
+          continue;
+        }
+      }
+      if (cells + token.width > width) break;
+      out.write(token.value);
+      cells += token.width;
       end++;
-      if (visibleCells >= width) break;
     }
-    return _ViewportSlice(
-      chars.sublist(start, end).join(),
-      logicalStart + start,
-      logicalStart + end,
-    );
+    return _ViewportRow(out.toString(), row.logicalIndex, start, end,
+        open: open ?? '', close: open == null ? '' : state.closeSequence);
   }
 }
 
@@ -629,15 +700,24 @@ final class _ViewportRow {
     this.text,
     this.logicalIndex,
     this.start,
-    this.end,
-    this.isSoftWrap,
-  );
+    this.end, {
+    this.isSoftWrap = false,
+    this.open = '',
+    this.close = '',
+  });
 
   final String text;
   final int logicalIndex;
+
+  /// The graphemes of the line that this row has, without escape sequences.
   final int start;
   final int end;
   final bool isSoftWrap;
+
+  /// Opens the styling that started before [text], and closes what is open
+  /// after it.
+  final String open;
+  final String close;
 }
 
 // Shared by cursor/scroll copies whose content layout is unchanged.
@@ -647,12 +727,4 @@ final class _ViewportDerived {
 
   _ViewportDerived withoutHighlightIndex() =>
       _ViewportDerived()..longestLineWidth = longestLineWidth;
-}
-
-final class _ViewportSlice {
-  const _ViewportSlice(this.text, this.start, this.end);
-
-  final String text;
-  final int start;
-  final int end;
 }
