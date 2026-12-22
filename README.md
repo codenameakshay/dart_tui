@@ -523,7 +523,7 @@ TableModel(
 
 ### Charts
 
-`SparklineModel`, `BarChartModel` and `LineChartModel` draw lists of numbers. Each one is exactly `width` x `height` cells.
+`SparklineModel`, `BarChartModel` and `LineChartModel` draw lists of numbers. Each one is `width` x `height` cells (empty when either is 0 or less).
 
 ```dart
 LineChartModel(
@@ -1027,7 +1027,7 @@ For first-visible-frame startup, use `make bench-startup-pty`.
 ### Re-recording GIFs
 
 ```bash
-make gifs          # builds all kernels, then records all 60 GIFs
+make gifs          # builds all kernels, then records every GIF
 make gif EXAMPLE=showcase   # record one
 ```
 

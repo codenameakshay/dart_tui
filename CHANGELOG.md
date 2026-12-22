@@ -28,19 +28,20 @@ are now measured as one cell: read **Changed** before you upgrade.
 - **Rows and columns.** `Layout.row` and `Layout.column` split the screen
   between children with fixed, percent and weighted fill sizes, `min`, `max`
   and gaps. They can be nested. Each child is built with its exact width and
-  height, and the result is always exactly the size you ask for. Long lines are
-  clipped without cutting an escape sequence or a wide character, and a style
-  never runs into the next pane. `Layout.rects` returns where each part is, for
-  mouse clicks. `splitCells` is the arithmetic alone. See
-  `example/layout.dart`.
+  height, and the result is exactly the size you ask for when width and height
+  are above 0. Long lines are clipped without cutting an escape sequence or a
+  wide character, and a style never runs into the next pane. `Layout.rects`
+  returns where each part is, for mouse clicks. `splitCells` is the arithmetic
+  alone. See `example/layout.dart`.
 - **Charts: `SparklineModel`, `BarChartModel` and `LineChartModel`.** Display
-  components for lists of numbers, always exactly `width` x `height` cells. The
-  line chart draws several series with braille dots, a value axis, x labels and
-  a legend. With two or more series, each line has its own marker, so you can
-  tell them apart without colour. Bars are horizontal or vertical, start at
-  zero and can be negative. With more values than columns, peaks stay visible.
-  NaN leaves a gap. `ChartGlyphs.ascii` draws with ASCII characters only, and
-  `plainText()` gives the values for logs and screen readers. The colours come
+  components for lists of numbers, `width` x `height` cells (empty at 0 or
+  less). The line chart draws several series with braille dots, a value axis, x
+  labels and a legend. With two or more series, each line has its own marker,
+  so you can tell them apart without colour. Bars are horizontal or vertical,
+  start at zero and can be negative. In sparklines and line charts, peaks stay
+  visible when there are more values than columns, and NaN leaves a gap.
+  `ChartGlyphs.ascii` uses ASCII characters for the chart, and `plainText()`
+  gives the values for logs and screen readers. The colours come
   from `ChartStyles` and suit light and dark backgrounds. See
   `example/dashboard.dart`.
 - **`ViewportModel.resize`** changes the size and keeps the content, the

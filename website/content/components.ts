@@ -366,7 +366,7 @@ final choice = list.items[list.cursor];`,
     isNew: true,
     tagline: "Sparklines, bars and multi-series line charts.",
     description:
-      "Display components for lists of numbers. `LineChartModel` draws several series with braille dots, axes and a legend. `BarChartModel` compares values, horizontally or vertically. `SparklineModel` shows a trend in one row. Each is exactly `width` x `height` cells and keeps peaks visible when there are more values than columns.",
+      "Display components for lists of numbers. `LineChartModel` draws several series with braille dots, axes and a legend. `BarChartModel` compares values, horizontally or vertically. `SparklineModel` shows a trend in one row. Each is `width` x `height` cells (or empty at 0 or less). Line charts and sparklines keep peaks visible when there are more values than columns.",
     gif: "dashboard.gif",
     snippets: [
       {
