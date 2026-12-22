@@ -8,6 +8,7 @@ export 'bubbles/cursor.dart';
 export 'bubbles/multi_select.dart';
 export 'bubbles/file_picker.dart';
 export 'bubbles/help.dart';
+export 'bubbles/image.dart';
 export 'bubbles/key_map.dart';
 export 'bubbles/line_chart.dart';
 export 'bubbles/list.dart';
