@@ -180,6 +180,42 @@ dart run example/list_mutation.dart
 
 ---
 
+### list\_filter
+
+A `ListModel` with fuzzy filtering. Press `/` and type to narrow the list, Esc to clear the filter. Press `q` to quit.
+
+![list_filter](https://dart-tui.vercel.app/gifs/list_filter.gif)
+
+```bash
+dart run example/list_filter.dart
+```
+
+---
+
+### multi\_select
+
+A checkbox list. Space toggles an item, `a` selects all or none, Enter confirms.
+
+![multi_select](https://dart-tui.vercel.app/gifs/multi_select.gif)
+
+```bash
+dart run example/multi_select.dart
+```
+
+---
+
+### tree
+
+An expandable tree of languages and frameworks. Move with Up/Down, toggle with Enter. Press `q` to quit.
+
+![tree](https://dart-tui.vercel.app/gifs/tree.gif)
+
+```bash
+dart run example/tree.dart
+```
+
+---
+
 ### result
 
 Selects an item from a list and returns the chosen value to the calling code. Shows how to use `Program.run` return value. Navigate and press Enter to confirm.
@@ -214,6 +250,18 @@ A scrollable data table with column headers and highlighted rows. Navigate rows 
 
 ```bash
 dart run example/table.dart
+```
+
+---
+
+### dashboard
+
+A live dashboard with sparklines, a line chart and bar charts. It follows the window size. Space pauses, `a` switches to ASCII, `q` quits. In a pipe it prints the numbers as text.
+
+![dashboard](https://dart-tui.vercel.app/gifs/dashboard.gif)
+
+```bash
+dart run example/dashboard.dart
 ```
 
 ---
@@ -294,6 +342,42 @@ dart run example/spring.dart
 
 ## Composition & Views
 
+### layout
+
+Rows and columns that share the window, with fixed, percent and fill sizes. The arrow keys squeeze the layout so you can watch it reflow. Tab or a click moves the focus. Press `q` to quit.
+
+![layout](https://dart-tui.vercel.app/gifs/layout.gif)
+
+```bash
+dart run example/layout.dart
+```
+
+---
+
+### gmail
+
+A two-pane mail reader laid out with `Layout`. It needs the `gws` CLI, installed and signed in. The mail in the picture is made up.
+
+![gmail](https://dart-tui.vercel.app/gifs/gmail.gif)
+
+```bash
+dart run example/gmail/main.dart
+```
+
+---
+
+### canvas
+
+Styled blocks painted at any position, with z-index layers. Press `q` to quit.
+
+![canvas](https://dart-tui.vercel.app/gifs/canvas.gif)
+
+```bash
+dart run example/canvas.dart
+```
+
+---
+
 ### composable\_views
 
 Composes a `TimerModel` and a `SpinnerModel` inside a single parent model, demonstrating how to delegate `update` calls to sub-models.
@@ -343,6 +427,18 @@ dart run example/pager.dart
 ---
 
 ## Keyboard & Mouse
+
+### cursor\_model
+
+`CursorModel` draws a block, underline or bar cursor inside your text, blinking or not.
+
+![cursor_model](https://dart-tui.vercel.app/gifs/cursor_model.gif)
+
+```bash
+dart run example/cursor_model.dart
+```
+
+---
 
 ### print\_key
 
@@ -614,6 +710,77 @@ dart run example/form.dart
 
 ---
 
+### hot\_reload
+
+A counter for hot reload. Press `+` a few times, change `accent` or `boxed` in the file and save: the view redraws and the count stays.
+
+![hot_reload](https://dart-tui.vercel.app/gifs/dev.gif)
+
+```bash
+dart_tui dev example/hot_reload.dart
+```
+
+---
+
+### devtools
+
+A login form to watch in the inspector. Type a password: the inspector shows that keys arrive, but not which ones.
+
+![devtools](https://dart-tui.vercel.app/gifs/devtools.gif)
+
+```bash
+dart_tui dev example/devtools.dart
+dart_tui devtools   # in a second terminal
+```
+
+---
+
+### sync\_prompts
+
+Prompts that return a value and not a `Future`, for code that is already synchronous.
+
+```bash
+dart run example/sync_prompts.dart
+```
+
+---
+
+### cli\_logger
+
+A "create project" flow with the mason\_logger-shaped `Logger`: prompts, a choice, checkboxes and progress lines.
+
+![cli_logger](https://dart-tui.vercel.app/gifs/cli_logger.gif)
+
+```bash
+dart run example/cli_logger.dart
+```
+
+---
+
+### cli\_tasks
+
+`Logger.tasks`: a live task list with nested steps. Add `--fail` to see a failure, or `| cat` for plain lines.
+
+![cli_tasks](https://dart-tui.vercel.app/gifs/cli_tasks.gif)
+
+```bash
+dart run example/cli_tasks.dart
+```
+
+---
+
+### cli\_app
+
+`notes`, a small CLI on `CliRunner`: commands, styled help, prompts and shell completions, with tests in `example/test/`.
+
+![cli_app](https://dart-tui.vercel.app/gifs/cli_app.gif)
+
+```bash
+dart run example/cli_app/notes.dart --help
+```
+
+---
+
 ### all\_features
 
 A guided tour of every dart\_tui widget and API in a single file. Pages through spinners, progress bars, text inputs, lists, tables, and more.
@@ -638,6 +805,62 @@ dart run example/showcase.dart
 
 ---
 
+## Styling
+
+### border\_style
+
+Every `Border`, with titles, colours and single sides.
+
+![border_style](https://dart-tui.vercel.app/gifs/border_style.gif)
+
+```bash
+dart run example/border_style.dart
+```
+
+---
+
+### gradient
+
+Text and backgrounds with a colour gradient.
+
+![gradient](https://dart-tui.vercel.app/gifs/gradient.gif)
+
+```bash
+dart run example/gradient.dart
+```
+
+---
+
+### sgr\_attrs
+
+Bold, dim, italic, underline and the other text attributes, and `Style.inherit()`.
+
+![sgr_attrs](https://dart-tui.vercel.app/gifs/sgr_attrs.gif)
+
+```bash
+dart run example/sgr_attrs.dart
+```
+
+---
+
+### word\_wrap
+
+`Style.wordWrap` at several widths.
+
+![word_wrap](https://dart-tui.vercel.app/gifs/word_wrap.gif)
+
+```bash
+dart run example/word_wrap.dart
+```
+
+---
+
+## A complete app
+
+[pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade) upgrades the dependencies of a Dart or Flutter project, with a preview, tests and rollback. It is the largest app in the repository.
+
+---
+
 ## Recording GIFs
 
 Install [VHS](https://github.com/charmbracelet/vhs) and run any tape file from the project root:
@@ -650,4 +873,4 @@ vhs example/tapes/spinner.tape
 for tape in example/tapes/*.tape; do vhs "$tape"; done
 ```
 
-GIF output goes to `example/tapes/output/`. The `output/` directory is git-ignored (only the `.gitkeep` placeholder is tracked).
+GIF output goes to `example/tapes/output/`. Copy a new recording to `website/public/gifs/`, where this page reads it from.

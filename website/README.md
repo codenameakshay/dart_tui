@@ -31,7 +31,7 @@ All documentation is data-driven from a typed registry — no MDX build step:
 
 | File | Contents |
 |------|----------|
-| `content/components.ts` | The 18 components (spinner, table, tree, forms fields, …) |
+| `content/components.ts` | The component pages (spinner, table, tree, forms fields, …) |
 | `content/blocks.ts` | Higher-level blocks (forms, prompts, gum helpers, canvas, …) |
 | `content/guides.ts` | Guides (install, MVU, styling, commands, architecture, …) |
 | `content/registry.ts` | Shared `DocEntry` / `ContentBlock` types |
