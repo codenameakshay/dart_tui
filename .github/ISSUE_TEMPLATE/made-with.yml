@@ -1,0 +1,28 @@
+name: Made with dart_tui
+description: Add, change or remove a project on https://dart-tui.vercel.app/made-with
+title: "Made with: "
+body:
+  - type: dropdown
+    id: action
+    attributes:
+      label: What do you want to do?
+      options:
+        - Add a project
+        - Change an entry
+        - Remove an entry
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link to the project
+      description: The source, or its page on pub.dev. It must be public.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What does it do?
+      description: One sentence. To change or remove an entry, say what is wrong with it.
+    validations:
+      required: true

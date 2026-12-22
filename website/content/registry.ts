@@ -44,7 +44,6 @@ export interface DocEntry {
   /** Extra long-form body rendered after the preview. Guides use this heavily. */
   blocks?: ContentBlock[];
   related?: string[];
-  isNew?: boolean;
   featured?: boolean;
   /** Sort order within its category. */
   order?: number;
@@ -58,24 +57,24 @@ export const CATEGORY_META: Record<
     title: "Components",
     label: "Components",
     blurb:
-      "Drop-in, stateful widgets — spinners, tables, trees, inputs and more. Each is a Model you embed in your own update/view loop.",
+      "Spinners, tables, trees, inputs and more. Each one is a Model that you put into your own.",
   },
   blocks: {
     title: "Blocks",
     label: "Blocks",
     blurb:
-      "Higher-level building blocks — full forms, one-shot prompts, gum-style helpers, canvas compositing and styling primitives.",
+      "Larger parts: forms, prompts, dialogs, a command palette, split panes, markdown and images.",
   },
   guides: {
     title: "Guides",
     label: "Guides",
     blurb:
-      "Learn the Model–Update–View architecture, commands, program options, styling and the runtime internals.",
+      "Start here, find a task, or read how dart_tui works.",
   },
   examples: {
     title: "Examples",
     label: "Examples",
     blurb:
-      "Small, runnable recipes — real programs showing a single runtime feature end to end, with full source you can copy.",
+      "Small programs with their full source. Each one shows one feature.",
   },
 };

@@ -31,7 +31,7 @@ export async function DocPage({ entry }: { entry: DocEntry }) {
           <TerminalFrame title={`${entry.name.toLowerCase()} · dart_tui`}>
             <Image
               src={`/gifs/${entry.gif}`}
-              alt={`${entry.name} demo`}
+              alt={`Recording of a terminal: ${entry.tagline}`}
               width={900}
               height={520}
               unoptimized
@@ -69,16 +69,9 @@ export async function DocPage({ entry }: { entry: DocEntry }) {
           <span className="text-muted-foreground/50">/</span>
           <span className="text-foreground">{entry.name}</span>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
-            {entry.name}
-          </h1>
-          {entry.isNew && (
-            <span className="rounded-full bg-green/15 px-2.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-wide text-green">
-              New
-            </span>
-          )}
-        </div>
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+          {entry.name}
+        </h1>
         <p className="mt-3 text-lg leading-relaxed text-muted-foreground">
           <InlineMarkdown text={entry.description} />
         </p>
@@ -90,10 +83,14 @@ export async function DocPage({ entry }: { entry: DocEntry }) {
           <div>
             <p className="text-sm font-medium">Install the package</p>
             <p className="text-xs text-muted-foreground">
-              Every component ships in the single <code className="font-mono text-mauve">dart_tui</code> package.
+              New here?{" "}
+              <Link href="/guides/get-started" className="text-mauve underline underline-offset-2">
+                Get started in one minute
+              </Link>
+              .
             </p>
           </div>
-          <div className="flex items-center gap-2 rounded-md border border-border bg-background px-3 py-2 font-mono text-sm">
+          <div className="flex shrink-0 items-center gap-2 rounded-md border border-border bg-background px-3 py-2 font-mono text-sm">
             <span className="text-muted-foreground">$</span>
             <span>dart pub add dart_tui</span>
             <CopyButton value="dart pub add dart_tui" className="ml-1" />
@@ -127,7 +124,7 @@ export async function DocPage({ entry }: { entry: DocEntry }) {
           <h2 className="mb-4 text-xl font-semibold tracking-tight">
             {entry.api.title ?? "API"}
           </h2>
-          <div className="overflow-x-auto rounded-lg border border-border">
+          <div tabIndex={0} role="region" aria-label="API table" className="overflow-x-auto rounded-lg border border-border">
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="border-b border-border bg-muted/40 text-left">

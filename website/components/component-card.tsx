@@ -23,11 +23,6 @@ export function ComponentCard({ entry }: { entry: DocEntry }) {
             ❯ {entry.slug}
           </div>
         )}
-        {entry.isNew && (
-          <span className="absolute right-3 top-3 rounded-full bg-green/90 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#11111b]">
-            new
-          </span>
-        )}
       </div>
       <div className="flex flex-1 flex-col p-4">
         <h3 className="font-semibold tracking-tight text-foreground">

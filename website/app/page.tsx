@@ -1,74 +1,49 @@
 import Image from "next/image";
 import Link from "next/link";
-import {
-  ArrowRight,
-  Boxes,
-  Github,
-  Gauge,
-  Layers,
-  Palette,
-  Sparkles,
-  SquareTerminal,
-  Waypoints,
-  Wind,
-  Zap,
-} from "lucide-react";
+import { ArrowRight, Github } from "lucide-react";
 import { TerminalFrame } from "@/components/terminal-frame";
-import { InstallPill } from "@/components/install-pill";
 import { ComponentCard } from "@/components/component-card";
 import { CodeBlock } from "@/components/code-block";
 import { getEntries } from "@/content";
+import { pageMetadata } from "@/lib/metadata";
 import { siteConfig } from "@/lib/utils";
 
-const features = [
-  {
-    icon: Waypoints,
-    title: "Model–Update–View",
-    desc: "The same pure, testable architecture as Elm and Bubble Tea — state in, view out.",
-  },
-  {
-    icon: Boxes,
-    title: "28 components",
-    desc: "Spinners, tables, trees, lists, inputs, charts, modals, split panes and more, plus forms.",
-  },
-  {
-    icon: Palette,
-    title: "Lipgloss styling",
-    desc: "True-color RGB, borders with titles, padding, gradients and SGR attributes.",
-  },
-  {
-    icon: Wind,
-    title: "Spring animation",
-    desc: "Harmonica-style damped-spring easing for smooth progress, scroll and motion.",
-  },
-  {
-    icon: Zap,
-    title: "Async commands",
-    desc: "Cmd handles timers, HTTP, subprocesses and any async work, delivered as messages.",
-  },
-  {
-    icon: Layers,
-    title: "Canvas compositing",
-    desc: "Paint styled blocks at any (x, y) with z-index layering for dashboards and HUDs.",
-  },
-  {
-    icon: Gauge,
-    title: "Zero-flicker renderer",
-    desc: "Cell-level diffing writes only changed cells, with synchronized-update support.",
-  },
-  {
-    icon: SquareTerminal,
-    title: "One-shot helpers",
-    desc: "promptSelect, promptConfirm, promptInput plus gum-style filter, spin and pager.",
-  },
-  {
-    icon: Sparkles,
-    title: "Fast startup",
-    desc: "Kernel snapshots cut warm-JIT to ~500 ms; AOT compiles to a native binary.",
-  },
+export const metadata = {
+  ...pageMetadata(
+    "/",
+    `${siteConfig.name}: ${siteConfig.tagline}`,
+    siteConfig.description,
+  ),
+  title: { absolute: `${siteConfig.name}: ${siteConfig.tagline}` },
+};
+
+const start = `dart pub global activate dart_tui
+dart_tui create
+cd my_app
+dart_tui dev`;
+
+const steps = [
+  "Install dart_tui and press Enter at each question of dart_tui create. You need Dart 3.5 or later.",
+  "A checklist runs in your terminal. Tick an item or two.",
+  "Change the title in lib/my_app.dart and save. The app changes, and the ticks stay.",
 ];
 
-const quickStart = `import 'package:dart_tui/dart_tui.dart';
+const tasks = [
+  ["Ask a few questions in a script", "/blocks/prompts"],
+  ["Build a tool with commands and tab completion", "/guides/cli-commands"],
+  ["Ask for a date, and check the answers", "/guides/ask-for-a-date"],
+  ["Show markdown in a pane", "/guides/show-markdown"],
+  ["Ask before you delete", "/guides/ask-before-you-delete"],
+  ["Let people search your commands", "/guides/add-a-command-palette"],
+  ["Split the screen into two panes", "/guides/split-the-screen"],
+  ["Show a picture", "/guides/show-a-picture"],
+  ["Test your app without a terminal", "/guides/testing"],
+  ["Run it in a pipe, in CI or on Windows", "/guides/pipes-ci-and-windows"],
+  ["Move from mason_logger, interact or prompts", "/guides/migrating-from-mason-logger"],
+  ["See everything", "/guides"],
+];
+
+const counter = `import 'package:dart_tui/dart_tui.dart';
 
 void main() async {
   await Program(
@@ -81,57 +56,60 @@ final class CounterModel extends Model {
   final int count;
 
   @override
-  (Model, Cmd?) update(Msg msg) {
-    if (msg is KeyMsg && msg.key == 'up') {
-      return (CounterModel(count: count + 1), null);
-    }
-    if (msg is KeyMsg && msg.key == 'q') return (this, () => quit());
-    return (this, null);
-  }
+  (Model, Cmd?) update(Msg msg) => switch (msg) {
+        KeyPressMsg(key: 'up') => (CounterModel(count: count + 1), null),
+        KeyPressMsg(key: 'down') => (CounterModel(count: count - 1), null),
+        KeyPressMsg(key: 'q' || 'ctrl+c') => (this, () => quit()),
+        _ => (this, null),
+      };
 
   @override
-  View view() => newView('Count: $count\\n\\n↑ to add · q to quit');
+  View view() => newView('Count: $count\\n\\n↑/↓ change it, q quits.');
 }`;
 
+const link =
+  "font-medium text-mauve underline decoration-mauve/30 underline-offset-2 transition-colors hover:decoration-mauve";
+const h2 = "text-balance text-2xl font-bold tracking-tight sm:text-3xl";
+const lead = "mt-3 max-w-2xl text-lg leading-relaxed text-muted-foreground";
+
 export default function HomePage() {
-  const featured = getEntries("components").filter((e) => e.featured).slice(0, 6);
+  const featured = getEntries("components")
+    .filter((e) => e.featured)
+    .slice(0, 6);
 
   return (
     <>
-      {/* Hero */}
+      {/* The first minute */}
       <section className="relative overflow-hidden">
         <div className="pointer-events-none absolute inset-0 bg-grid bg-grid-fade opacity-70" />
-        <div className="container relative py-20 sm:py-28">
-          <div className="mx-auto max-w-3xl text-center">
-            <Link
-              href={siteConfig.pub}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-mauve/40 hover:text-foreground animate-fade-in"
-            >
-              <span className="inline-block h-1.5 w-1.5 rounded-full bg-green" />
-              v{siteConfig.version} is on pub.dev
-              <ArrowRight className="h-3 w-3" />
-            </Link>
+        <div className="container relative py-12 sm:py-16">
+          <h1 className="max-w-3xl text-balance text-4xl font-bold tracking-tight sm:text-5xl">
+            Build terminal programs in Dart
+          </h1>
+          <p className={lead}>
+            A script that asks a few questions, a tool with commands, or an app
+            that fills the screen.
+          </p>
 
-            <h1 className="mt-6 text-balance text-4xl font-bold tracking-tight sm:text-6xl animate-fade-in">
-              Terminal UIs in Dart,{" "}
-              <span className="text-gradient">done right</span>.
-            </h1>
-
-            <p className="mx-auto mt-5 max-w-2xl text-balance text-lg leading-relaxed text-muted-foreground animate-fade-in">
-              {siteConfig.name} is an Elm-style TUI framework — a clean
-              Model–Update–View core, a full component library, and
-              Lipgloss-inspired styling, all in pure Dart.
-            </p>
-
-            <div className="mt-8 flex flex-col items-center justify-center gap-4 sm:flex-row animate-fade-in">
-              <div className="flex gap-3">
+          <div className="mt-8 grid items-start gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+            <div className="min-w-0">
+              <CodeBlock code={start} lang="bash" />
+              <ol className="mt-5 list-decimal space-y-2 pl-5 leading-relaxed text-muted-foreground">
+                {steps.map((s) => (
+                  <li key={s}>{s}</li>
+                ))}
+              </ol>
+              <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
+                If your shell cannot find <code className="font-mono">dart_tui</code>,
+                add the folder that the first command prints to your{" "}
+                <code className="font-mono">PATH</code>.
+              </p>
+              <div className="mt-6 flex flex-wrap gap-3">
                 <Link
-                  href="/components"
-                  className="inline-flex h-11 items-center gap-2 rounded-lg bg-mauve px-5 font-medium text-[#11111b] transition-transform hover:-translate-y-0.5"
+                  href="/guides/get-started"
+                  className="inline-flex h-11 items-center gap-2 rounded-lg bg-mauve px-5 font-medium text-white dark:text-[#11111b]"
                 >
-                  Browse components
+                  Get started
                   <ArrowRight className="h-4 w-4" />
                 </Link>
                 <a
@@ -145,20 +123,12 @@ export default function HomePage() {
                 </a>
               </div>
             </div>
-
-            <div className="mt-6 flex justify-center animate-fade-in">
-              <InstallPill />
-            </div>
-          </div>
-
-          {/* Showcase */}
-          <div className="mx-auto mt-16 max-w-4xl animate-fade-in">
-            <TerminalFrame title="dart run example/showcase.dart" glow>
+            <TerminalFrame title="the first minute">
               <Image
-                src="/gifs/showcase.gif"
-                alt="dart_tui showcase"
-                width={1200}
-                height={700}
+                src="/gifs/start.gif"
+                alt="Recording: dart_tui create makes a project, dart_tui dev runs it, and a change to its title shows at once while the ticked items stay ticked"
+                width={1100}
+                height={620}
                 unoptimized
                 priority
                 className="h-auto w-full rounded-md"
@@ -168,99 +138,96 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Features */}
+      {/* A real app */}
       <section className="border-t border-border/70">
-        <div className="container py-20">
-          <div className="mx-auto max-w-2xl text-center">
-            <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-              Everything you need to build in the terminal
-            </h2>
-            <p className="mt-3 text-lg text-muted-foreground">
-              A complete toolkit — architecture, components, styling and
-              animation — with none of the boilerplate.
+        <div className="container grid items-center gap-8 py-14 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
+          <TerminalFrame title="pubgrade" className="lg:order-first">
+            <Image
+              src="/gifs/pubgrade.gif"
+              alt="Recording of pubgrade: a changelog, an upgrade that breaks a test, a rollback, and then the safe upgrades"
+              width={960}
+              height={540}
+              unoptimized
+              className="h-auto w-full rounded-md"
+            />
+          </TerminalFrame>
+          <div className="order-first min-w-0 lg:order-last">
+            <h2 className={h2}>A real app: pubgrade</h2>
+            <p className={lead}>
+              It upgrades the packages of a Dart or Flutter project. You read
+              what changed, apply it and run your tests. If they fail, one key
+              puts your files back.
+            </p>
+            <p className="mt-4 leading-relaxed text-muted-foreground">
+              pubgrade is built with dart_tui and is part of its repository. It
+              is not on pub.dev, and its name may still change.{" "}
+              <a
+                href={`${siteConfig.github}/tree/main/apps/pubgrade`}
+                className={link}
+              >
+                Try it or read the source
+              </a>
+              , or see{" "}
+              <Link href="/made-with" className={link}>
+                other projects
+              </Link>
+              .
             </p>
           </div>
-          <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {features.map((f) => (
-              <div
-                key={f.title}
-                className="rounded-xl border border-border bg-card p-5 transition-colors hover:border-mauve/30"
-              >
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-mauve/10 text-mauve">
-                  <f.icon className="h-5 w-5" />
-                </div>
-                <h3 className="mt-4 font-semibold tracking-tight">{f.title}</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                  {f.desc}
-                </p>
-              </div>
+        </div>
+      </section>
+
+      {/* Tasks */}
+      <section className="border-t border-border/70">
+        <div className="container py-14">
+          <h2 className={h2}>What do you want to do?</h2>
+          <ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {tasks.map(([label, href]) => (
+              <li key={href}>
+                <Link
+                  href={href}
+                  className="flex h-full items-center justify-between gap-3 rounded-lg border border-border bg-card p-4 font-medium transition-colors hover:border-mauve/40"
+                >
+                  {label}
+                  <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                </Link>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       </section>
 
-      {/* Quick start code */}
+      {/* The code */}
       <section className="border-t border-border/70">
-        <div className="container py-20">
-          <div className="grid items-center gap-10 lg:grid-cols-2">
-            <div>
-              <p className="font-mono text-xs font-semibold uppercase tracking-wider text-mauve">
-                Quick start
-              </p>
-              <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
-                A whole app in one file
-              </h2>
-              <p className="mt-4 text-lg leading-relaxed text-muted-foreground">
-                Extend <code className="font-mono text-mauve">Model</code>,
-                implement <code className="font-mono text-mauve">update</code>{" "}
-                and <code className="font-mono text-mauve">view</code>, and
-                hand it to a <code className="font-mono text-mauve">Program</code>.
-                State is immutable, updates are pure, and the renderer does the
-                rest.
-              </p>
-              <div className="mt-6 flex flex-wrap gap-3">
-                <Link
-                  href="/guides/get-started"
-                  className="inline-flex h-11 items-center gap-2 rounded-lg border border-border bg-card px-5 font-medium transition-colors hover:border-mauve/40"
-                >
-                  Read the guide
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-                <Link
-                  href="/guides/mvu-architecture"
-                  className="inline-flex h-11 items-center gap-2 rounded-lg px-5 font-medium text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  How MVU works
-                </Link>
-              </div>
-            </div>
-            <CodeBlock code={quickStart} lang="dart" />
+        <div className="container grid items-center gap-8 py-14 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]">
+          <div className="min-w-0">
+            <h2 className={h2}>A whole app in one file</h2>
+            <p className={lead}>
+              A model holds the state. <code className="font-mono">update</code>{" "}
+              takes a message, such as a key press, and returns the next model.{" "}
+              <code className="font-mono">view</code> returns the text to show.
+            </p>
+            <p className="mt-4 leading-relaxed text-muted-foreground">
+              This is the Elm architecture, as in Bubble Tea for Go.{" "}
+              <Link href="/guides/mvu-architecture" className={link}>
+                How it works
+              </Link>
+            </p>
           </div>
+          <CodeBlock code={counter} lang="dart" className="min-w-0" />
         </div>
       </section>
 
-      {/* Component gallery */}
+      {/* Components */}
       <section className="border-t border-border/70">
-        <div className="container py-20">
+        <div className="container py-14">
           <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-                Ready-made components
-              </h2>
-              <p className="mt-3 max-w-xl text-lg text-muted-foreground">
-                Drop-in, stateful widgets — each a recorded, real terminal
-                program.
-              </p>
-            </div>
-            <Link
-              href="/components"
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-mauve transition-colors hover:text-mauve/80"
-            >
-              View the component pages
-              <ArrowRight className="h-4 w-4" />
+            <h2 className={h2}>Ready-made components</h2>
+            <Link href="/components" className={link}>
+              All components
             </Link>
           </div>
-          <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {featured.map((entry) => (
               <ComponentCard key={entry.slug} entry={entry} />
             ))}
@@ -268,31 +235,45 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* CTA */}
+      {/* Fit */}
       <section className="border-t border-border/70">
-        <div className="container py-24">
-          <div className="relative overflow-hidden rounded-2xl border border-border bg-card px-8 py-16 text-center">
-            <div className="pointer-events-none absolute inset-0 bg-grid opacity-40" />
-            <div className="relative mx-auto max-w-2xl">
-              <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-                Start building your TUI today
-              </h2>
-              <p className="mt-3 text-lg text-muted-foreground">
-                Add the package, copy an example, and ship a beautiful
-                command-line app.
-              </p>
-              <div className="mt-8 flex flex-col items-center gap-4 sm:flex-row sm:justify-center">
-                <InstallPill />
-                <Link
-                  href="/guides/examples"
-                  className="inline-flex h-11 items-center gap-2 rounded-lg bg-mauve px-5 font-medium text-[#11111b] transition-transform hover:-translate-y-0.5"
-                >
-                  See 60+ examples
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-              </div>
-            </div>
+        <div className="container py-14">
+          <h2 className={h2}>Is it the right package for you?</h2>
+          <div className="mt-6 grid gap-8 leading-relaxed text-muted-foreground lg:grid-cols-2">
+            <ul className="list-disc space-y-2 pl-5">
+              <li>
+                You think in Flutter widgets, or need the app in a browser:
+                nocterm fits better.
+              </li>
+              <li>
+                You need only a few prompts and a spinner: mason_logger is
+                smaller and far more used.
+              </li>
+              <li>
+                You want prompts, commands and full-screen apps from one
+                package, or you like Bubble Tea: dart_tui is made for that.
+              </li>
+            </ul>
+            <ul className="list-disc space-y-2 pl-5">
+              <li>
+                It is young: the first release was in March 2026. One person
+                maintains it.
+              </li>
+              <li>
+                CI tests it on Linux, macOS and Windows. Windows 10 is not
+                tested.
+              </li>
+              <li>Real pictures were tested in Ghostty only.</li>
+            </ul>
           </div>
+          <p className="mt-6">
+            <Link
+              href="/guides/choosing-a-dart-terminal-package"
+              className={link}
+            >
+              Compare seven Dart terminal packages
+            </Link>
+          </p>
         </div>
       </section>
     </>

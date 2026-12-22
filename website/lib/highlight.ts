@@ -1,7 +1,7 @@
 import type { Highlighter } from "shiki";
 import { createHighlighter } from "shiki";
 
-const THEMES = ["catppuccin-latte", "catppuccin-mocha"] as const;
+const THEMES = ["github-light-high-contrast", "catppuccin-mocha"] as const;
 const LANGS = ["dart", "bash", "yaml", "typescript", "tsx", "text"] as const;
 
 let highlighterPromise: Promise<Highlighter> | null = null;
@@ -40,7 +40,9 @@ export async function highlight(code: string, lang = "dart"): Promise<string> {
   const resolved = langAlias[lang] ?? "text";
   return highlighter.codeToHtml(code.trimEnd(), {
     lang: resolved,
-    themes: { light: "catppuccin-latte", dark: "catppuccin-mocha" },
+    themes: { light: "github-light-high-contrast", dark: "catppuccin-mocha" },
     defaultColor: false,
+    // Comments: the theme's own grey is too faint on our background.
+    colorReplacements: { "catppuccin-mocha": { "#6c7086": "#9399b2" } },
   });
 }

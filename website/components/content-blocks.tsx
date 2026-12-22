@@ -76,7 +76,7 @@ async function renderBlock(block: ContentBlock, key: number) {
           <TerminalFrame>
             <Image
               src={`/gifs/${block.src}`}
-              alt={block.caption ?? "dart_tui demo"}
+              alt={block.caption ?? "Recording of a terminal"}
               width={900}
               height={520}
               unoptimized
@@ -109,6 +109,9 @@ async function renderBlock(block: ContentBlock, key: number) {
       return (
         <div
           key={key}
+          tabIndex={0}
+          role="region"
+          aria-label={`Table: ${block.headers.join(", ")}`}
           className="overflow-x-auto rounded-lg border border-border"
         >
           <table className="w-full border-collapse text-sm">

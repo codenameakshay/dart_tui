@@ -15,7 +15,7 @@ const langLabel: Record<string, string> = {
 };
 
 /**
- * Server component: highlights `code` with shiki (dual Catppuccin themes) and
+ * Server component: highlights `code` with shiki (a light and a dark theme) and
  * renders it in a framed block with a copy button.
  */
 export async function CodeBlock({
@@ -49,10 +49,13 @@ export async function CodeBlock({
       {!showChrome && (
         <CopyButton
           value={code}
-          className="absolute right-3 top-3 opacity-0 transition-opacity group-hover:opacity-100"
+          className="absolute right-3 top-3 opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
         />
       )}
       <div
+        tabIndex={0}
+        role="region"
+        aria-label="Code"
         className="overflow-x-auto p-4 font-mono text-[0.82rem] leading-relaxed [&_pre]:!bg-transparent [&_pre]:!m-0"
         dangerouslySetInnerHTML={{ __html: html }}
       />

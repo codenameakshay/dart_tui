@@ -19,14 +19,15 @@ export function PreviewTabs({ tabs }: { tabs: PreviewTab[] }) {
 
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-card">
-      <div className="flex items-center gap-1 border-b border-border bg-muted/40 px-2">
+      <div role="group" aria-label="Show the recording or the code" className="flex items-center gap-1 overflow-x-auto border-b border-border bg-muted/40 px-2">
         {tabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
+            aria-pressed={active === tab.id}
             onClick={() => setActive(tab.id)}
             className={cn(
-              "relative px-3 py-2.5 text-sm font-medium transition-colors",
+              "relative shrink-0 px-3 py-2.5 text-sm font-medium transition-colors",
               active === tab.id
                 ? "text-foreground"
                 : "text-muted-foreground hover:text-foreground",

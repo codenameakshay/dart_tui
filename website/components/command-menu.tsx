@@ -56,7 +56,7 @@ export function CommandMenu() {
     [router],
   );
 
-  const groups: Category[] = ["components", "blocks", "examples", "guides"];
+  const groups: Category[] = ["guides", "components", "blocks", "examples"];
 
   return (
     <Command.Dialog
@@ -74,7 +74,7 @@ export function CommandMenu() {
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
           <Command.Input
             autoFocus
-            placeholder="Search components, blocks and guides…"
+            placeholder="Search guides and components…"
             className="h-12 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
           <kbd className="hidden rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline">

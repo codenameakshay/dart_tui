@@ -19,15 +19,15 @@
     --popover: 0 0% 100%;
     --popover-foreground: 234 16% 35%;
     --muted: 223 16% 90%;
-    --muted-foreground: 233 10% 47%;
+    --muted-foreground: 233 13% 38%;
     --border: 223 16% 83%;
     --input: 223 16% 83%;
     --ring: 266 85% 58%;
 
-    --mauve: 266 85% 58%;
-    --green: 109 58% 40%;
-    --sky: 197 97% 46%;
-    --peach: 22 99% 52%;
+    --mauve: 266 75% 48%;
+    --green: 109 58% 25%;
+    --sky: 197 97% 32%;
+    --peach: 22 99% 35%;
 
     /* Terminal chrome always renders dark — matches the recorded GIFs. */
     --term-bg: 240 21% 15%;
@@ -69,6 +69,11 @@
     font-feature-settings: "rlig" 1, "calt" 1;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+  }
+
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
   }
 
   ::selection {
@@ -125,6 +130,15 @@
     background-color: hsl(var(--background) / 0.72);
     backdrop-filter: saturate(180%) blur(12px);
     -webkit-backdrop-filter: saturate(180%) blur(12px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }
 

@@ -12,7 +12,7 @@ export default function NotFound() {
       </p>
       <Link
         href="/"
-        className="mt-8 inline-flex h-11 items-center gap-2 rounded-lg bg-mauve px-5 font-medium text-[#11111b] transition-transform hover:-translate-y-0.5"
+        className="mt-8 inline-flex h-11 items-center gap-2 rounded-lg bg-mauve px-5 font-medium text-white dark:text-[#11111b] transition-transform hover:-translate-y-0.5"
       >
         <ArrowLeft className="h-4 w-4" />
         Back home

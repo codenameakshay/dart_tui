@@ -3,12 +3,12 @@ import { Rss } from "lucide-react";
 import { getChangelog } from "@/lib/changelog-source";
 import { MarkdownBlocks } from "@/components/markdown-blocks";
 import { siteConfig } from "@/lib/utils";
+import { pageMetadata } from "@/lib/metadata";
 
 const description = `Every ${siteConfig.name} release, newest first: breaking changes, fixes and new features.`;
 
 export const metadata: Metadata = {
-  title: "Changelog",
-  description,
+  ...pageMetadata("/changelog", "Changelog", description),
   alternates: {
     canonical: "/changelog",
     types: {
@@ -46,7 +46,7 @@ export default function ChangelogPage() {
               >
                 <span className="font-mono">{v.version}</span>
                 {v.date && (
-                  <span className="font-mono text-xs text-muted-foreground/70">
+                  <span className="font-mono text-xs text-muted-foreground">
                     {v.date}
                   </span>
                 )}

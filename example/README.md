@@ -1,8 +1,15 @@
 # dart\_tui examples
 
-A complete port of the [Bubble Tea](https://github.com/charmbracelet/bubbletea) example gallery, implemented with `dart_tui`.
+Small programs, each for one component or feature. Many follow the examples of [Bubble Tea](https://github.com/charmbracelet/bubbletea). To make a project of your own, start with [`dart_tui create`](https://dart-tui.vercel.app/guides/get-started).
 
-GIFs are recorded with [VHS](https://github.com/charmbracelet/vhs). Run `vhs example/tapes/<name>.tape` from the project root to regenerate any recording.
+To run them, clone the repository:
+
+```bash
+git clone https://github.com/codenameakshay/dart_tui
+cd dart_tui
+dart pub get
+dart run example/simple.dart
+```
 
 ---
 
@@ -294,7 +301,7 @@ dart run example/spinner.dart
 
 ### spinners
 
-Shows all 12 `Spinner` presets at once. Each spinner has an `id` and runs its own tick chain at its preset's speed, with no `withTickInterval`. Press `q` to quit.
+Shows all `Spinner` presets at once. Each spinner has an `id` and runs its own tick chain at its preset's speed, with no `withTickInterval`. Press `q` to quit.
 
 ![spinners](https://dart-tui.vercel.app/gifs/spinners.gif)
 
@@ -956,20 +963,27 @@ dart run example/word_wrap.dart
 
 ## A complete app
 
-[pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade) upgrades the dependencies of a Dart or Flutter project, with a preview, tests and rollback. It is the largest app in the repository.
+[pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade) upgrades the dependencies of a Dart or Flutter project, with changelogs, tests and rollback. It is the largest app in the repository.
 
 ---
 
-## Recording GIFs
+## Working on the examples
 
-Install [VHS](https://github.com/charmbracelet/vhs) and run any tape file from the project root:
+These commands run in the root of the repository. `make help` lists all of them.
 
 ```bash
-# Record a single example
-vhs example/tapes/spinner.tape
-
-# Record all examples
-for tape in example/tapes/*.tape; do vhs "$tape"; done
+make new-example NAME=my_feature   # writes example/my_feature.dart: a model, keys and a view
+make run EXAMPLE=my_feature        # runs it
+make run-fast EXAMPLE=my_feature   # compiles it first, so that it starts faster
+make bench EXAMPLE=my_feature      # measures how fast it starts
 ```
 
-GIF output goes to `example/tapes/output/`. Copy a new recording to `website/public/gifs/`, where this page reads it from.
+The recordings need [VHS](https://github.com/charmbracelet/vhs) and [ffmpeg](https://ffmpeg.org):
+
+```bash
+make tape NAME=my_feature          # writes example/tapes/my_feature.tape
+make gif EXAMPLE=my_feature        # records it
+make gifs                          # records all of them
+```
+
+A GIF goes to `example/tapes/output/`. Copy a new one to `website/public/gifs/`, where this page and the website read it from. Look at it first: a recording can show your user name or a folder of yours.
