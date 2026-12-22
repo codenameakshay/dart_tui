@@ -275,10 +275,10 @@ return toasts.over(modal.over(newView(body)));`,
     api: {
       title: "Overlays",
       rows: [
-        { name: "ModalModel.open(child, {id, title})", type: "(ModalModel, Cmd?)", description: "Show any model in a box. Run the command." },
+        { name: "ModalModel.open(child, {id, title, closeOnEsc})", type: "(ModalModel, Cmd?)", description: "Show any model in a box. Run the command." },
         { name: "ModalModel.captures(msg)", type: "bool", description: "True when the app must not act on the message." },
         { name: "ModalModel.over(view)", type: "View", description: "Draw the modal over the app's view." },
-        { name: "ModalClosedMsg(id, value)", type: "Msg", description: "The modal closed. Without an answer, the value is null." },
+        { name: "ModalClosedMsg({id, value})", type: "Msg", description: "The modal closed. Without an answer, the value is null." },
         { name: "DialogModel.confirm(text)", type: "DialogModel<bool>", description: "A yes/no dialog." },
         { name: "DialogModel.run()", type: "Future<T?>", description: "Ask outside a full-screen app. In plain mode it is a numbered question." },
         { name: "ToastModel.show(text, {level})", type: "(ToastModel, Cmd?)", description: "Add a message that expires on its own. Run the command." },
@@ -290,11 +290,11 @@ return toasts.over(modal.over(newView(body)));`,
         type: "table",
         headers: ["Topic", "How it works"],
         rows: [
-          ["Esc", "Closes the modal. `closeOnEsc: false` turns that off."],
+          ["Esc", "Closes the modal. `open(..., closeOnEsc: false)` turns that off."],
           ["Ctrl+C", "Still goes to the app, so the app can always be stopped. `passKeys: const {}` changes that."],
           ["The view behind", "Is faint by default. `dim: false` turns that off."],
-          ["Size", "The result is exactly the terminal. When space is short, the modal's border goes first. A dialog then gives up blank rows, the end of its text and its title. The focused button always shows."],
-          ["Inline programs", "`fillScreen: false` keeps the height of the program."],
+          ["Size", "When open and sized (with `fillScreen: true`), the result is the terminal size; before the first `WindowSizeMsg`, it matches the view behind. When space is short, a dialog gives up blank rows, the end of its text, its title and unfocused buttons; the modal's border goes when it would leave less than 4 columns or 1 row. Once sized, the focused button still shows."],
+          ["Inline programs", "`fillScreen: false` keeps the height of the program unless the box needs more rows (up to the terminal height); mouse events are dropped."],
           ["Plain mode", "A custom `Program` writes only its last frame, so an open modal shows only there. Use `DialogModel.run()`."],
         ],
       },
@@ -341,7 +341,7 @@ case ModalClosedMsg(
       { keys: "pgup / pgdown", action: "Move by a page" },
       { keys: "ctrl+home / ctrl+end", action: "First / last command" },
       { keys: "enter, or a click", action: "Choose the command" },
-      { keys: "esc", action: "Close without a choice" },
+      { keys: "esc", action: "Close without a choice (via ModalModel)" },
     ],
     blocks: [
       {
@@ -364,7 +364,7 @@ case ModalClosedMsg(
     isNew: true,
     tagline: "Split panes, a scrollbar, a status bar and clickable zones.",
     description:
-      "Build the frame of a full-screen app from four parts. `SplitPaneModel.layout` puts two panes into a `Layout` with a divider to drag. `ScrollbarModel.follow` keeps a scrollbar in step with a viewport. `StatusBarModel` fills the last row and decides what gives way in a small window. `markZone` makes any text clickable, and `MouseZones` tells you which one was clicked.",
+      "Build the frame of a full-screen app from four parts. `SplitPaneModel.layout` puts two panes into a `Layout` with a divider to drag. `ScrollbarModel.follow` keeps a scrollbar in step with a viewport. `StatusBarModel` renders one full-width row and decides what gives way in a small window. `markZone` makes any text clickable, and `MouseZones` tells you which one was clicked.",
     gif: "app_chrome.gif",
     snippets: [
       {
@@ -400,7 +400,7 @@ View view() => screen.view();`,
       {
         label: "Mouse and keys",
         lang: "dart",
-        code: `// In update. Dragging needs withMouseCellMotion().
+        code: `// In update. Mouse clicks and drags need withMouseCellMotion() (or withMouseAllMotion()) and withAltScreen().
 if (msg case MouseClickMsg(:final mouse)
     when screen.at(mouse.x, mouse.y) == 'menu') {
   return openMenu();
@@ -420,7 +420,7 @@ return (
         type: "table",
         headers: ["Part", "Good to know"],
         rows: [
-          ["`SplitPaneModel`", "Shift+arrows or the mouse move the divider. `minFirst` and `minSecond` keep a pane usable, and `stacked` puts one above the other. Splits can be nested: give each its own `id`."],
+          ["`SplitPaneModel`", "Shift+←/→ (Shift+↑/↓ when `stacked`) or the mouse move the divider. `minFirst` and `minSecond` keep a pane usable, and `stacked` puts one above the other. Splits can be nested: give each its own `id` (same-axis splits share default keys unless routed or rebound)."],
           ["`ScrollbarModel`", "Needs only `total`, `visible` and `offset`, so it works for any list. `horizontal` is for sideways scrolling."],
           ["`StatusBarModel`", "When space is short, key hints go first, the last one first. Then the centre, the right and the left part are cut."],
           ["`markZone`, `MouseZones`", "Draw the frame with `MouseZones.view()`, which takes the marks out. A mark that stays in shows no text, but the terminal takes it for a link."],

@@ -602,7 +602,7 @@ final banner = gradientBackground('  Welcome!  ', [
       {
         type: "callout",
         variant: "note",
-        md: "`CompleteColor` lets you specify one color per profile (true-color / 256 / ANSI) so output degrades gracefully on limited terminals. Without it, an RGB color becomes the nearest one the terminal has. With 16 colors, some strong colors become grey: set `ansi` where the hue matters. `Style.foregroundComplete` and `Style.borderForegroundComplete` take one.",
+        md: "`CompleteColor` lets you specify one color per profile (true-color / 256 / ANSI) so output degrades gracefully on limited terminals. Without it, an RGB color becomes the nearest one the terminal has. With 16 colors, some strong colors become grey: set `ansi` where the hue matters. `Style.foregroundComplete`, `Style.backgroundComplete` and `Style.borderForegroundComplete` take one.",
       },
     ],
     related: ["styling", "text-and-layout", "colour-and-terminals"],
