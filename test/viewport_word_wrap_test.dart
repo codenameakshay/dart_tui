@@ -1,10 +1,14 @@
 import 'dart:math';
 
+import 'package:characters/characters.dart';
 import 'package:dart_tui/dart_tui.dart';
 import 'package:test/test.dart';
 
 const _red = '\x1b[31m';
 const _off = '\x1b[0m';
+const _open = '\x1b]8;;https://dart.dev\x1b\\';
+const _open2 = '\x1b]8;;https://pub.dev\x1b\\';
+const _close = '\x1b]8;;\x1b\\';
 const _mark = Style(isReverse: true, profile: ColorProfile.noColor);
 
 List<String> _rows(ViewportModel v) => v.view().content.split('\n');
@@ -24,6 +28,15 @@ ViewportModel _view(String content, int width,
       highlightStyle: _mark,
       selectedHighlightStyle: _mark,
     );
+
+bool _balanced(String row) {
+  final sgr = RegExp('\x1b\\[([0-9;]*)m').allMatches(row).lastOrNull?[1];
+  final link = RegExp('\x1b\\]8;;([^\x1b]*)').allMatches(row).lastOrNull?[1];
+  return (sgr ?? '0') == '0' && (link ?? '').isEmpty;
+}
+
+List<(int, int, int)> _ranges(ViewportModel v) =>
+    [for (final h in v.highlights) (h.line, h.start, h.end)];
 
 void main() {
   test('is off by default, and needs softWrap', () {
@@ -49,15 +62,14 @@ void main() {
       ('a b c', 1, ['a', 'b', 'c']),
     ]) {
       expect(_rows(_view(text, width)), rows, reason: '"$text" at $width');
-      // The same through the path for styled text.
-      expect(_rows(_view('$text\x1b[0m', width)).map(stripAnsi).toList(), rows,
+      expect(_rows(_view('$text$_off', width)).map(stripAnsi).toList(), rows,
           reason: 'styled "$text" at $width');
     }
   });
 
   test('spaces at a break stay at the end, and are never wider than the row',
       () {
-    for (final suffix in ['', '\x1b[0m']) {
+    for (final suffix in ['', _off]) {
       List<String> at(String text, int width) =>
           _rows(_view('$text$suffix', width)).map(stripAnsi).toList();
       expect(at('ab    cd', 4), ['ab  ', 'cd']);
@@ -77,20 +89,89 @@ void main() {
         _rows(_view('ok 👩‍👩‍👧 e\u0301t', 5)), ['ok 👩‍👩‍👧', 'e\u0301t']);
   });
 
+  test('only U+0020 spaces act as word-wrap breaks', () {
+    expect(_rows(_view('ab\tcd', 4)), ['ab\tcd']);
+    expect(_rows(_view('ab\u00a0cd', 4)), ['ab\u00a0c', 'd']);
+    expect(_rows(_view('ab\u3000cd', 5)), ['ab\u3000c', 'd']);
+  });
+
+  test('zero-width characters and tabs after dropped spaces start a new row',
+      () {
+    expect(_rows(_view('abcd \t', 4)), ['abcd', '\t']);
+    expect(_rows(_view('abcd \t', 4).withSearch('\t')),
+        ['abcd', _mark.render('\t')]);
+    expect(_rows(_view('abcd \t', 4).withSearch(' ')), ['abcd', '\t']);
+
+    expect(_rows(_view('abcd \r\nefgh', 4)), ['abcd', '\r', 'efgh']);
+    expect(_rows(_view('abcd \r\nefgh', 4).withSearch('\r')),
+        ['abcd', _mark.render('\r'), 'efgh']);
+    expect(_rows(_view('abcd \r\nefgh', 4).withSearch(' ')),
+        ['abcd', '\r', 'efgh']);
+
+    expect(_rows(_view('ab  \t  cd', 3)), ['ab ', '\t  ', 'cd']);
+
+    final vs16Rows = _rows(_view('abcd $_off\ufe0f', 4));
+    expect(vs16Rows, ['abcd', '\ufe0f']);
+    for (final row in vs16Rows) {
+      expect(getWidth(row), lessThanOrEqualTo(4));
+    }
+
+    expect(
+        _rows(_view('abcd $_red\u0301$_off', 4)), ['abcd', '$_red\u0301$_off']);
+    expect(_rows(_view('abcd $_red\u0301$_off', 4).withSearch('\u0301')),
+        ['abcd', '$_red${_mark.render('\u0301')}$_off']);
+    expect(_rows(_view('abcd $_red\u0301$_off', 4).withSearch(' ')),
+        ['abcd', '$_red\u0301$_off']);
+
+    expect(_rows(_view('abcd$_red \t$_off efgh', 4)),
+        ['abcd', '$_red\t$_off ', 'efgh']);
+  });
+
   test('keeps colours and links over a break', () {
-    const open = '\x1b]8;;https://dart.dev\x1b\\';
-    const close = '\x1b]8;;\x1b\\';
     expect(_rows(_view('go ${_red}far away$_off now', 6)),
         ['go ${_red}far$_off', '${_red}away$_off ', 'now']);
-    expect(_rows(_view('see ${open}the docs$close!', 8)),
-        ['see ${open}the $close', '${open}docs$close!']);
-    // The break is in a word with two styles: the whole word moves.
+    expect(_rows(_view('see ${_open}the docs$_close!', 8)),
+        ['see ${_open}the $_close', '${_open}docs$_close!']);
     expect(
         _rows(_view('ab c${_red}d${_off}e', 5)), ['ab ', 'c${_red}d${_off}e']);
   });
 
   test('a style that starts at a space that is not drawn does not leak', () {
     expect(_rows(_view('abcd$_red ef$_off', 4)), ['abcd', '${_red}ef$_off']);
+  });
+
+  test('handles OSC 8 links and SGR styles around dropped spaces', () {
+    expect(_rows(_view('${_open}abcd$_close ef', 4)),
+        ['${_open}abcd$_close', 'ef']);
+    expect(_rows(_view('${_open}abcd $_close ef', 4)),
+        ['${_open}abcd$_close', 'ef']);
+    expect(_rows(_view('${_red}abcd$_off ef', 4)), ['${_red}abcd$_off', 'ef']);
+
+    expect(
+        _rows(_view('abcd$_open ef$_close', 4)), ['abcd', '${_open}ef$_close']);
+    expect(_rows(_view('abcd $_open ef$_close', 4)),
+        ['abcd', '${_open}ef$_close']);
+
+    expect(_rows(_view('abcd $_open $_close ef', 4)), ['abcd', 'ef']);
+    expect(_rows(_view('abcd $_red $_off ef', 4)), ['abcd', 'ef']);
+
+    expect(_rows(_view('${_open}abcd $_open2 ef$_close', 4)),
+        ['${_open}abcd$_close', '${_open2}ef$_close']);
+
+    expect(_rows(_view('abcd $_open \nnext$_close', 4)),
+        ['abcd', '${_open}next$_close']);
+    expect(_rows(_view('abcd $_red \nnext$_off', 4)),
+        ['abcd', '${_red}next$_off']);
+
+    final linked = _view('${_open}abcd efgh$_close', 4).withSearch('cd ef');
+    final linkedRows = _rows(linked);
+    expect(linkedRows, [
+      '${_open}ab$_close$_open${_mark.render('cd')}$_close',
+      '$_open${_mark.render('ef')}$_close${_open}gh$_close',
+    ]);
+    for (final row in linkedRows) {
+      expect(_balanced(row), isTrue);
+    }
   });
 
   test('search and highlights go over a break and a space that is not drawn',
@@ -110,10 +191,55 @@ void main() {
         '\x1b[7m'.allMatches(styled.view().content), hasLength(greaterThan(2)));
   });
 
+  test(
+      'scrolls to the drawn row when a selected highlight starts on a dropped space',
+      () {
+    final single = _view('abcd efgh', 4, height: 1).withSearch(' ef');
+    expect(single.yOffset, 1);
+    expect(_rows(single), ['${_mark.render('ef')}gh']);
+
+    final multi =
+        _view('0000\n1111\nabcd efgh', 4, height: 2).withSearch(' ef');
+    expect(multi.yOffset, 2);
+    expect(_rows(multi), ['abcd', '${_mark.render('ef')}gh']);
+
+    expect(_view('abcd   efgh', 4, height: 1).withSearch('  ef').yOffset, 1);
+    expect(
+        _view('abcd efgh', 4, height: 1).scrollTo(1).withSearch(' ef').yOffset,
+        1);
+
+    final nav =
+        _view('0000\nabcd efgh\nabcd efgh', 4, height: 1).withSearch(' ef');
+    expect(nav.yOffset, 2);
+    expect(nav.highlightNext().yOffset, 4);
+    expect(nav.highlightNext().highlightPrevious().yOffset, 2);
+    expect(nav.highlightPrevious().yOffset, 4);
+
+    expect(_view('abcd   efgh', 4, height: 1).withSearch(' ').yOffset, 0);
+    expect(_view('abcd   efgh', 4, height: 1).withSearch('  ').yOffset, 0);
+
+    expect(_view('ab   cd', 4, height: 1).withSearch('  cd').yOffset, 0);
+    expect(_view('ab   cd', 4, height: 1).withSearch(' cd').yOffset, 1);
+  });
+
   test('works with a gutter', () {
     final v = _view('one two three\nfour', 7,
         gutter: (c) => c.isSoftWrap ? '| ' : '${c.index} ');
     expect(_rows(v), ['0 one ', '| two ', '| three', '1 four']);
+  });
+
+  test('handles non-positive widths and width 1 with wide characters', () {
+    for (final width in [0, -1, -5]) {
+      final v = _view('hello big world', width, height: 5);
+      expect(v.view().content, '', reason: 'width $width');
+      final wide = v.resize(6, 5);
+      expect(wide.wordWrap, isTrue, reason: 'width $width');
+      expect(_rows(wide), ['hello ', 'big ', 'world'], reason: 'width $width');
+    }
+
+    expect(_rows(_view('a 日本 b', 1)), ['a', '日', '本', 'b']);
+    expect(_rows(_view('日 ', 1)), ['日']);
+    expect(_rows(_view('  日  ', 1)), [' ', '日']);
   });
 
   test('resize keeps the option and the text at the top', () {
@@ -125,6 +251,93 @@ void main() {
     expect(_rows(narrow.scrollBy(1)).first, 'word word ');
     expect(_rows(narrow.resize(60, 5)).first, startsWith('line 12'));
     expect(narrow.setContent('a b').wordWrap, isTrue);
+  });
+
+  test('every copy path preserves wordWrap with and without a gutter', () {
+    final gutters = <ViewportGutterBuilder?>[
+      null,
+      (c) => c.isSoftWrap ? '| ' : '${c.index} ',
+    ];
+    for (final gutter in gutters) {
+      final label = gutter == null ? 'without gutter' : 'with gutter';
+      final base =
+          _view('one two three\none two three', 8, height: 1, gutter: gutter);
+      final horiz = _view('one two three four', 8,
+          height: 1, softWrap: false, gutter: gutter);
+
+      final replaced = base.setContent('ab cdefgh');
+      expect(replaced.wordWrap, isTrue, reason: 'setContent ($label)');
+      expect(_rows(replaced), [gutter == null ? 'ab ' : '0 ab '],
+          reason: 'setContent wrap ($label)');
+
+      final to = base.scrollTo(2);
+      expect((to.wordWrap, to.yOffset), (true, 2), reason: 'scrollTo ($label)');
+
+      final by = base.scrollBy(1);
+      expect((by.wordWrap, by.yOffset), (true, 1), reason: 'scrollBy ($label)');
+
+      final right = horiz.scrollRight(4);
+      expect((right.wordWrap, right.xOffset), (true, 4),
+          reason: 'scrollRight ($label)');
+
+      final left = right.scrollLeft(2);
+      expect((left.wordWrap, left.xOffset), (true, 2),
+          reason: 'scrollLeft ($label)');
+
+      final resized = base.resize(12, 2);
+      expect(resized.wordWrap, isTrue, reason: 'resize ($label)');
+
+      final highlighted = base.withHighlights(
+        const [ViewportHighlight(line: 0, start: 0, end: 3)],
+      );
+      expect(highlighted.wordWrap, isTrue, reason: 'withHighlights ($label)');
+
+      final searched = base.withSearch('two');
+      expect((searched.wordWrap, searched.highlights.length), (true, 2),
+          reason: 'withSearch ($label)');
+
+      final cleared = searched.clearHighlights();
+      expect((cleared.wordWrap, cleared.highlights.isEmpty), (true, true),
+          reason: 'clearHighlights ($label)');
+
+      final next = searched.highlightNext();
+      expect((next.wordWrap, next.selectedHighlightIndex), (true, 1),
+          reason: 'highlightNext ($label)');
+
+      final prev = searched.highlightPrevious();
+      expect((prev.wordWrap, prev.selectedHighlightIndex), (true, 1),
+          reason: 'highlightPrevious ($label)');
+
+      final keyed = base
+          .update(KeyPressMsg(const TeaKey(code: KeyCode.rune, text: 'j')))
+          .$1 as ViewportModel;
+      expect((keyed.wordWrap, keyed.yOffset), (true, 1),
+          reason: 'update KeyMsg ($label)');
+
+      final wheeled = base
+          .update(MouseWheelMsg(
+            const Mouse(x: 0, y: 0, button: MouseButton.wheelDown),
+          ))
+          .$1 as ViewportModel;
+      expect((wheeled.wordWrap, wheeled.yOffset), (true, 3),
+          reason: 'update MouseWheelMsg ($label)');
+    }
+  });
+
+  test('wraps a long space-less ASCII line in linear time', () {
+    ViewportModel(content: 'a' * 200, width: 80, height: 5, wordWrap: true);
+
+    final sw = Stopwatch()..start();
+    final v = ViewportModel(
+      content: 'a' * 300000,
+      width: 80,
+      height: 5,
+      wordWrap: true,
+    );
+    sw.stop();
+
+    expect(v.totalLines, 3750);
+    expect(sw.elapsedMilliseconds, lessThan(500));
   });
 
   test('random text: loses nothing, fits, and breaks only where it should', () {
@@ -140,7 +353,15 @@ void main() {
       'e\u0301',
       '-'
     ];
-    const codes = [_red, '\x1b[1m', _off, '\x1b[39m', '\x1b[38;5;0m'];
+    const codes = [
+      _red,
+      '\x1b[1m',
+      _off,
+      '\x1b[39m',
+      '\x1b[38;5;0m',
+      _open,
+      _close,
+    ];
     for (var round = 0; round < 1500; round++) {
       final ascii = random.nextBool();
       final plain = StringBuffer();
@@ -158,24 +379,23 @@ void main() {
         styled.write(part);
       }
       final text = '$plain';
-      final width = 2 + random.nextInt(14);
+      final width = 1 + random.nextInt(14);
       final reason = 'round $round, width $width: ${[text]}';
       final view = _view(text, width);
       final rows = _rows(view);
 
-      // Styling changes nothing about the rows.
       final other = _view('$styled', width);
       expect(_rows(other).map(stripAnsi), rows, reason: reason);
       expect(other.totalLines, view.totalLines, reason: reason);
       for (final row in _rows(other)) {
-        final last = RegExp('\x1b\\[([0-9;]*)m').allMatches(row).lastOrNull;
-        expect(last?[1] ?? '0', '0', reason: '$reason: open in ${[row]}');
+        expect(_balanced(row), isTrue, reason: '$reason: open in ${[row]}');
       }
 
-      // Walk the text: every row is the next part of it.
       var at = 0;
       for (final (i, row) in rows.indexed) {
-        expect(getWidth(row), lessThanOrEqualTo(width), reason: reason);
+        final maxRowWidth =
+            width == 1 && row.characters.length == 1 ? 2 : width;
+        expect(getWidth(row), lessThanOrEqualTo(maxRowWidth), reason: reason);
         expect(text.startsWith(row, at), isTrue, reason: '$reason, row $i');
         at += row.length;
         if (at == text.length) {
@@ -186,19 +406,23 @@ void main() {
           at++;
           continue;
         }
-        // A soft wrap. Only spaces that do not fit may be skipped.
+        // A soft wrap: only trailing spaces that do not fit may be skipped.
         final hidden = RegExp(' *').matchAsPrefix(text, at)!.end;
         if (hidden > at) {
-          expect(getWidth(row), width, reason: '$reason, row $i');
+          expect(getWidth(row), greaterThanOrEqualTo(width),
+              reason: '$reason, row $i');
           at = hidden;
           if (at < text.length && text[at] == '\n') at++;
         } else if (!row.endsWith(' ')) {
-          // Cut in a word: it has no space before it in the row, and fills it.
+          // Mid-word cut: no space in the row, and the next grapheme would not fit.
           expect(row, isNot(contains(' ')), reason: '$reason, row $i');
-          expect(getWidth(row), greaterThanOrEqualTo(width - 1),
+          final next = text.substring(at).characters.first;
+          expect(getWidth(row), greaterThanOrEqualTo(1),
+              reason: '$reason, row $i');
+          expect(getWidth(row) + getWidth(next), greaterThan(width),
               reason: '$reason, row $i');
         } else {
-          // A break at a space: the next word would not have fit.
+          // Break at a space: the next word would not have fit.
           final word = RegExp(r'[^ \n]*').matchAsPrefix(text, at)![0]!;
           expect(getWidth(row) + getWidth(word), greaterThan(width),
               reason: '$reason, row $i');
@@ -206,22 +430,24 @@ void main() {
       }
       expect(at, text.length, reason: reason);
 
-      // A search finds and draws the same text as without word wrap.
       final query = words[random.nextInt(words.length)];
+      final expectedRanges =
+          _ranges(_view(text, width, wordWrap: false).withSearch(query));
       final found = view.withSearch(query);
-      expect(
-          found.highlights.length,
-          _view(text, width, wordWrap: false)
-              .withSearch(query)
-              .highlights
-              .length,
-          reason: reason);
+      expect(_ranges(found), expectedRanges, reason: reason);
       expect(_rows(found).map(stripAnsi), rows, reason: reason);
       final marked = RegExp('\x1b\\[7m(.*?)\x1b\\[0m')
           .allMatches(found.view().content)
           .map((m) => m[1]!)
           .join();
       expect(marked, query * found.highlights.length, reason: reason);
+
+      final styledFound = other.withSearch(query);
+      expect(_ranges(styledFound), expectedRanges, reason: reason);
+      expect(_rows(styledFound).map(stripAnsi), rows, reason: reason);
+      for (final row in _rows(styledFound)) {
+        expect(_balanced(row), isTrue, reason: '$reason: ${[row]}');
+      }
     }
   });
 }

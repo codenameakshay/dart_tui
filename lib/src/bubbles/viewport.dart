@@ -117,15 +117,15 @@ final class ViewportModel extends Model {
   final int xOffset;
   final bool softWrap;
 
-  /// Whether [softWrap] breaks lines at spaces instead of at any character.
-  /// Default false. Does nothing without [softWrap].
+  /// Whether [softWrap] breaks lines at ASCII spaces (`' '`) instead of at
+  /// any character. Default false. Does nothing without [softWrap].
   ///
-  /// A word is cut only when it is longer than the row. So is a long text
+  /// A word is cut only when it is longer than the row. So is long text
   /// without spaces, such as Japanese.
   ///
-  /// The spaces at a break stay at the end of the row, so the next one starts
-  /// with a word. Spaces that do not fit there are not drawn, but still count
-  /// for [ViewportHighlight] and search.
+  /// Spaces at a break stay at the end of the row, so the next row starts with
+  /// a word. Spaces that do not fit there are not drawn, but still count for
+  /// [ViewportHighlight] and search.
   final bool wordWrap;
   final bool fillHeight;
   final ViewportGutterBuilder? gutterBuilder;
@@ -362,11 +362,17 @@ final class ViewportModel extends Model {
       return this;
     }
     final selected = highlights[selectedHighlightIndex];
-    final rowIndex = _rows.indexWhere((row) =>
+    var rowIndex = _rows.indexWhere((row) =>
         row.logicalIndex == selected.line &&
         selected.start >= row.start &&
         selected.start < row.end);
     if (rowIndex < 0) return this;
+    if (selected.start >= _rows[rowIndex].drawnEnd &&
+        selected.end > _rows[rowIndex].end &&
+        rowIndex + 1 < _rows.length &&
+        _rows[rowIndex + 1].logicalIndex == selected.line) {
+      rowIndex++;
+    }
 
     var nextY = yOffset.clamp(0, _maxYOffset);
     if (height <= 0) {
@@ -555,10 +561,14 @@ final class ViewportModel extends Model {
         var start = 0;
         do {
           final edge = math.min(start + step, line.length);
-          final end = wordWrap ? _wordEnd(line, start, edge) : edge;
+          final end = softWrap && wordWrap ? _wordEnd(line, start, edge) : edge;
+          final drawnEnd = math.min(edge, end);
           rows.add(_ViewportRow(
-              line.substring(start, math.min(edge, end)), lineIndex, start, end,
-              isSoftWrap: start > 0, open: open, close: close));
+              line.substring(start, drawnEnd), lineIndex, start, end,
+              drawnEnd: drawnEnd,
+              isSoftWrap: start > 0,
+              open: open,
+              close: close));
           start = end;
         } while (start < line.length);
         continue;
@@ -573,9 +583,11 @@ final class ViewportModel extends Model {
       final pending = StringBuffer();
       var start = 0;
       var end = 0;
+      var drawnEnd = 0;
       var cells = 0;
       void endRow() {
         rows.add(_ViewportRow(text.toString(), lineIndex, start, end,
+            drawnEnd: drawnEnd,
             isSoftWrap: start > 0,
             open: end > start ? open : '',
             close: end > start ? close : ''));
@@ -598,10 +610,11 @@ final class ViewportModel extends Model {
           text = StringBuffer();
           pending.clear();
           start = end;
+          drawnEnd = end;
           cells = 0;
         }
         if (breaks != null && token.isSpace && cells >= available) {
-          end++; // A space at a break that does not fit.
+          end++;
           continue;
         }
         if (end == start) {
@@ -612,6 +625,7 @@ final class ViewportModel extends Model {
           pending.clear();
         }
         end++;
+        drawnEnd = end;
         text.write(token.value);
         cells += token.width;
         close = state.closeSequence;
@@ -621,8 +635,8 @@ final class ViewportModel extends Model {
     return List<_ViewportRow>.unmodifiable(rows);
   }
 
-  /// Where the row from [start] ends in a printable ASCII [line] that has room
-  /// up to [edge]: after the last space, and the spaces after [edge].
+  /// Where the row from [start] ends in a printable ASCII [line] with room up
+  /// to [edge]: past any spaces at [edge], or after the last space before it.
   static int _wordEnd(String line, int start, int edge) {
     if (edge == line.length) return edge;
     var end = edge;
@@ -630,27 +644,29 @@ final class ViewportModel extends Model {
       end++;
     }
     if (end > edge) return end;
-    final space = line.lastIndexOf(' ', edge - 1);
-    return space >= start ? space + 1 : edge;
+    for (var i = edge - 1; i >= start; i--) {
+      if (line.codeUnitAt(i) == 0x20) return i + 1;
+    }
+    return edge;
   }
 
   /// [_wordEnd] for all rows of [tokens]: the graphemes that start a new row.
   static Set<int> _wordBreaks(List<AnsiToken> tokens, int available) {
     final breaks = <int>{};
     var cells = 0;
-    int? word; // The first grapheme after a space in this row.
+    int? wordStart;
     var wordCells = 0;
     var index = 0;
     for (final token in tokens) {
       if (token.isControl || _isCutEscape(token)) continue;
       if (token.isSpace) {
-        word = index + 1;
+        wordStart = index + 1;
         wordCells = 0;
-      } else if (token.width > 0) {
-        if (cells + token.width > available && word != null) {
-          breaks.add(word);
+      } else {
+        if (cells + token.width > available && wordStart != null) {
+          breaks.add(wordStart);
           cells = wordCells;
-          word = null;
+          wordStart = null;
         }
         if (cells + token.width > available && cells > 0) {
           breaks.add(index);
@@ -893,17 +909,20 @@ final class _ViewportRow {
     this.logicalIndex,
     this.start,
     this.end, {
+    int? drawnEnd,
     this.isSoftWrap = false,
     this.open = '',
     this.close = '',
-  });
+  }) : drawnEnd = drawnEnd ?? end;
 
   final String text;
   final int logicalIndex;
 
-  /// The graphemes of the line that this row has, without escape sequences.
+  /// The graphemes of the line that this row covers, without escape sequences.
+  /// [drawnEnd] stops before trailing spaces omitted by [ViewportModel.wordWrap].
   final int start;
   final int end;
+  final int drawnEnd;
   final bool isSoftWrap;
 
   /// Opens the styling that started before [text], and closes what is open
