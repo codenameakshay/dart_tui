@@ -520,8 +520,10 @@ final class Style {
       final closed = _closeLinesInFrame(constrained);
       final withBorder = _applyBorder(closed);
       final withMargin = _applyMargin(withBorder);
-      final content = balanceAnsiState(withMargin.join('\n'));
-      result = _wrapAnsi(content);
+      final joined = withMargin.join('\n');
+      // Lines closed for the frame stay closed, unless the title opens a style.
+      final isClosed = !identical(closed, constrained) && borderTitle.isEmpty;
+      result = _wrapAnsi(isClosed ? joined : balanceAnsiState(joined));
     }
     return transform != null ? transform!(result) : result;
   }
