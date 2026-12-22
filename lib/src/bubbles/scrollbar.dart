@@ -44,7 +44,7 @@ final class ScrollbarStyles {
 /// case MouseMsg():
 ///   final (bar, _) = scrollbar
 ///       .follow(text)
-///       .copyWith(rect: screen.rects(width, height)['bar'])
+///       .copyWith(rect: layout.rects(width, height)['bar'])
 ///       .update(msg);
 ///   return (copyWith(scrollbar: bar, text: text.scrollTo(bar.offset)), null);
 /// ```

@@ -237,7 +237,7 @@ final class CellRect {
 ///
 /// ```dart
 /// Layout get screen => Layout.column([
-///       Layout((w, h) => header(w), size: const LayoutSize.fixed(1)),
+///       Layout(header, size: const LayoutSize.fixed(1)),
 ///       Layout.row(gap: 1, [
 ///         Layout(id: 'list', size: const LayoutSize.percent(30, min: 20), list),
 ///         Layout(id: 'detail', detail),

@@ -100,7 +100,7 @@ final class MultiSelectStyles {
 ///
 /// Typical usage:
 /// ```dart
-/// final multi = MultiSelectModel(items: [
+/// var multi = MultiSelectModel(items: [
 ///   MultiSelectItem(label: 'Dart'),
 ///   MultiSelectItem(label: 'Flutter'),
 ///   MultiSelectItem(label: 'Go'),

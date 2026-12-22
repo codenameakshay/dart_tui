@@ -33,6 +33,9 @@ jobs:
       # Linux/macOS: run the suite with coverage and enforce the lib/ floor.
       - if: runner.os != 'Windows'
         run: bash tool/coverage.sh 90
+      # The Dart code in the READMEs, the website and the doc comments.
+      - if: runner.os == 'Linux'
+        run: dart run tool/check_snippets.dart
       # The example tests show package:dart_tui/testing.dart in use.
       - run: dart test example/test
       # Builds each `dart_tui create` starter: pub get, analyze, test.
