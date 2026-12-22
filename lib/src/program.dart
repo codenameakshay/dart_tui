@@ -25,6 +25,8 @@ part 'dev_extensions.dart';
 part 'plain.dart';
 part 'sync_prompt.dart';
 
+/// A setting of a [Program], made by one of the `with...` functions. When two
+/// set the same thing, the later one in the list wins.
 typedef ProgramOption = void Function(Program program);
 
 final _SharedStdin _sharedStdin = _SharedStdin();
@@ -412,17 +414,33 @@ abstract interface class ProgramTestHook {
   void detach(Program program);
 }
 
+/// Ends the program when the future of [cancellation] completes, as `interrupt`
+/// does.
+///
+/// [cancellation] is called once for each run, after the first frame. The
+/// future must not fail: its error is not caught.
+///
+/// ```dart
+/// Program(options: [
+///   withContext(() => Future.delayed(const Duration(minutes: 1))),
+/// ]).run(MyModel());
+/// ```
 ProgramOption withContext(Future<void> Function() cancellation) {
   return (p) {
     p._externalCancellation = cancellation;
   };
 }
 
-/// Reads input from [input] instead of the terminal, or no input when null.
+/// Reads the keys from [input] instead of the terminal, or reads nothing when
+/// it is null.
 ///
-/// Without this option a [Program] reads the process stdin, which only the
-/// main isolate may do; programs in other isolates must pass an input stream
-/// or null.
+/// [input] gives the bytes that a terminal sends. In tests, `TuiTester` is
+/// easier.
+///
+/// Without this option a [Program] reads the process stdin, which only the main
+/// isolate may do: a program in another isolate must pass a stream or null, or
+/// [Program.run] throws a [StateError]. The program keeps drawing with a custom
+/// input, even when stdout is not a terminal.
 ProgramOption withInput(Stream<List<int>>? input) {
   return (p) {
     p._input = input;
@@ -430,12 +448,23 @@ ProgramOption withInput(Stream<List<int>>? input) {
   };
 }
 
+/// Writes to [output] instead of stdout.
+///
+/// The program then does not look at the terminal: it writes escape codes and
+/// true colour, whatever [output] is. Add [withColorProfile] or [withPlainMode]
+/// to change that. The size still comes from the terminal; set it with
+/// [withWindowSize].
 ProgramOption withOutput(IOSink output) {
   return (p) {
     p._output = output;
   };
 }
 
+/// Uses the variables in [env] instead of those of the process, to detect the
+/// colours and plain mode and for [EnvMsg].
+///
+/// It replaces all of them, so an empty map means that no variable is set.
+/// Processes that `execProcess` starts do not get it.
 ProgramOption withEnvironment(Map<String, String> env) {
   return (p) {
     p._environment = Map<String, String>.unmodifiable(env);
@@ -456,15 +485,58 @@ ProgramOption withEnvironment(Map<String, String> env) {
 /// its final frame as plain text once on exit.
 ProgramOption withPlainMode([bool on = true]) => (p) => p._plain = on;
 
+/// Does not listen to signals.
+///
+/// Without this option SIGINT ends the program as `interrupt` does, SIGTERM
+/// ends it as `quit` does, and a change of the terminal size gives a
+/// [WindowSizeMsg] (on Windows it is checked on a timer). With it a resize goes
+/// unnoticed, and SIGINT or SIGTERM end the process at once, without restoring
+/// the terminal.
 ProgramOption withoutSignalHandler() => (p) => p._disableSignalHandler = true;
+
+/// Does not write the errors of commands, mouse handlers and the input to
+/// stderr.
+///
+/// Such an error still ends the program, as `interrupt` does. The option only
+/// keeps it out of the output.
 ProgramOption withoutCatchPanics() => (p) => p._disableCatchPanics = true;
+
+/// Draws nothing and leaves the terminal in its normal input mode, for a
+/// program without a screen.
+///
+/// `view()` is still called. Commands that write to the terminal, such as
+/// `setClipboard`, still do.
 ProgramOption withoutRenderer() => (p) => p._disableRenderer = true;
+
+/// Draws only the cells that changed, instead of the lines that changed.
+///
+/// It writes less when small parts of wide lines change, and flickers less in
+/// terminals without synchronized output. The result on the screen is the same.
 ProgramOption withCellRenderer() => (p) => p._useCellRenderer = true;
+
+/// Lets [filter] see each message before the program does, and change or drop
+/// it.
+///
+/// It gets the current model and the message, also those that `update` never
+/// gets, such as [QuitMsg]. Return the message to let it through, another one
+/// to replace it, or null to drop it.
+///
+/// ```dart
+/// Program(options: [
+///   withFilter((model, msg) => msg is SuspendMsg ? null : msg),
+/// ]).run(MyModel());
+/// ```
 ProgramOption withFilter(Msg? Function(Model model, Msg msg) filter) =>
     (p) => p._filter = filter;
+
+/// Draws at most [fps] frames in a second. Default 60; [fps] is clamped to 1 to
+/// 120.
+///
+/// The program draws only after messages, so a higher number does not make it
+/// draw more often on its own.
 ProgramOption withFps(int fps) => (p) => p._fps = fps.clamp(1, 120);
 
-/// Pins the [ColorProfile] for the run instead of detecting it.
+/// Uses the colours of [profile] instead of detecting them.
 ///
 /// Every [Style] without its own profile uses it while the program runs (see
 /// [Style.defaultProfile]). Without this option, a program that writes to the
@@ -472,6 +544,12 @@ ProgramOption withFps(int fps) => (p) => p._fps = fps.clamp(1, 120);
 /// uses [ColorProfile.trueColor].
 ProgramOption withColorProfile(ColorProfile profile) =>
     (p) => p._profile = profile;
+
+/// Reports a size of [width] columns and [height] rows in [WindowSizeMsg],
+/// whatever the terminal has.
+///
+/// A resize of the terminal then reports the same size again. It does not cut
+/// the view.
 ProgramOption withWindowSize(int width, int height) {
   return (p) {
     p._width = width;
@@ -479,48 +557,84 @@ ProgramOption withWindowSize(int width, int height) {
   };
 }
 
-/// Enter the alternate screen buffer at startup.
+/// Uses the alternate screen: an empty screen of its own that leaves the shell
+/// history alone and disappears at the end.
 ///
-/// Without it, the program renders inline: the view starts on the cursor's
-/// row, below the shell history, and every redraw moves relative to the
-/// view's top row. A view taller than the terminal shows its last rows, and
-/// lines are cut to the terminal width. On exit the last frame stays, with the
-/// cursor on the line below it. Known limit: when the terminal is made
-/// narrower, terminals that reflow wrapped lines can leave stale rows above
-/// the redrawn view.
+/// Without it, the program draws inline: the view starts on the cursor's row,
+/// below the shell history, and every redraw moves relative to the view's top
+/// row. A view taller than the terminal shows its last rows, and lines are cut
+/// to the terminal width. On exit the last frame stays, with the cursor on the
+/// line below it. Known limit: when the terminal is made narrower, terminals
+/// that reflow wrapped lines can leave stale rows above the redrawn view.
 ProgramOption withAltScreen() => (p) => p._altScreen = true;
 
-/// Hide the terminal cursor at startup (default behaviour).
-/// Pass `false` to keep the cursor visible.
+/// Whether to hide the terminal's cursor while a view has no [View.cursor].
+///
+/// Hiding it is the default, so only `withHideCursor(false)` changes something.
+/// The cursor comes back when the program ends.
 ProgramOption withHideCursor([bool hide = true]) => (p) => p._hideCursor = hide;
 
-/// Emit tick messages on a fixed [interval].
+/// Sends a [TickMsg] without an id every [interval], from before the first
+/// frame until the end.
+///
+/// Components without an id, such as a `SpinnerModel`, move with it. The
+/// program draws after each tick, so keep it as slow as the animation allows.
+/// The first tick comes after one [interval]. Use an interval of more than
+/// zero: it is not checked.
 ProgramOption withTickInterval(Duration interval) =>
     (p) => p._tickInterval = interval;
 
-/// Append renderer output to [file] while the program is running.
+/// Adds each frame to the end of [file]: a line with `--- frame`, then the
+/// content of the view with its ANSI codes.
+///
+/// Frames that change nothing are left out. In plain mode and with
+/// [withoutRenderer] nothing is written. For lines of your own, use a
+/// [FileLog].
 ProgramOption withLogFile(File file) => (p) => p._logFile = file;
 
-/// Enable cell-motion mouse tracking at startup (button events + drag).
+/// Turns on mouse clicks, the wheel, and motion while a button is held
+/// ([MouseMode.cellMotion]).
+///
+/// The events are [MouseMsg]s in `update`. A view can ask for more with
+/// [View.mouseMode], not for less.
 ProgramOption withMouseCellMotion() =>
     (p) => p._defaultMouseMode = MouseMode.cellMotion;
 
-/// Enable all-motion mouse tracking at startup (includes hover).
+/// Turns on all mouse events, also motion without a button, for hover effects
+/// ([MouseMode.allMotion]).
+///
+/// It sends many messages: one for every cell that the pointer crosses.
 ProgramOption withMouseAllMotion() =>
     (p) => p._defaultMouseMode = MouseMode.allMotion;
 
-/// Enable terminal focus/blur reporting at startup.
+/// Sends a [FocusMsg] and a [BlurMsg] when the terminal window gets and loses
+/// the focus, in terminals that report it.
 ProgramOption withReportFocus() => (p) => p._defaultReportFocus = true;
 
-/// Runs a [Model]: reads input, sends messages to `update`, and renders
-/// `view` to the terminal.
+/// Runs a [Model]: reads input, sends messages to `update`, and draws `view` in
+/// the terminal.
 ///
-/// When the program uses the real stdin and stdout and stdout is not a
-/// terminal (a pipe, a file, CI), or when [withPlainMode] forces it, it
-/// writes no cursor, erase or query codes while it runs. On exit it writes
-/// its final frame once, as plain text; lines from [println] go out at once.
-/// Input is read as usual.
+/// ```dart
+/// Future<void> main() async {
+///   final model = await Program(options: [withAltScreen()]).run(CounterModel());
+///   print((model as CounterModel).count);
+/// }
+/// ```
+///
+/// The program ends with the `quit` command, not with a key of its own: handle
+/// `ctrl+c` in `update`, or the user cannot leave. The terminal is restored in
+/// every case, also when the model throws.
+///
+/// When the program uses the real stdin and stdout and stdout is not a terminal
+/// (a pipe, a file, CI), or when [withPlainMode] forces it, it writes no
+/// cursor, erase or query codes while it runs. On exit it writes its final
+/// frame once, as plain text; lines from [println] go out at once. Input is
+/// read as usual.
 final class Program {
+  /// Makes a program with [options]. It does nothing until [run].
+  ///
+  /// The same program can run again after it has ended, but not twice at the
+  /// same time.
   Program({List<ProgramOption> options = const []}) {
     for (final opt in options) {
       opt(this);
@@ -617,6 +731,17 @@ final class Program {
     }
   }
 
+  /// Runs [initial] until it ends, and returns the last model.
+  ///
+  /// The messages at the start are always a [WindowSizeMsg], a
+  /// [ColorProfileMsg] and an [EnvMsg], and the first frame is drawn before
+  /// them. The model comes back in every case: after `quit`, `interrupt`, a
+  /// signal, [kill] or a command that threw. To know why it ended, keep that in
+  /// the model.
+  ///
+  /// Throws what `init`, `update` or `view` throws, after the terminal is
+  /// restored. Throws a [StateError] when the program is already running, or
+  /// when it would read stdin outside the main isolate (see [withInput]).
   Future<Model> run(Model initial) async {
     final hook = _testHook;
     final runZone = Zone.current.fork(
@@ -632,6 +757,11 @@ final class Program {
     }
   }
 
+  /// Runs [initial] and returns its [OutcomeModel.outcome], or null when the
+  /// program ended without one, for example because the user cancelled.
+  ///
+  /// Throws as [run] does. Also returns null when `update` ends with a model
+  /// that is not an [OutcomeModel] of [T].
   Future<T?> runForResult<T>(OutcomeModel<T> initial) async {
     final model = await run(initial);
     if (model is OutcomeModel<T>) {
@@ -640,19 +770,37 @@ final class Program {
     return null;
   }
 
+  /// Gives [msg] to the running program, for events from outside such as a
+  /// socket or a server.
+  ///
+  /// Does nothing before [run] and after the end. Inside a model, return a
+  /// [Cmd] instead.
   void send(Msg msg) {
     if (!_running) return;
     if (_msgs.isClosed) return;
     _msgs.add(msg);
   }
 
+  /// Ends the program from outside, as the `quit` command does. What was given
+  /// to [send] before it is handled first.
   void quit() => send(QuitMsg());
 
+  /// Ends the program at once: waiting messages are dropped and no last frame
+  /// is drawn.
+  ///
+  /// The terminal is restored, and [run] returns the last model.
   void kill() {
     _killed = true;
     _shutdown();
   }
 
+  /// Gives the terminal back for a while: normal input mode, cursor and screen.
+  /// Nothing is drawn until [restoreTerminal].
+  ///
+  /// With [resetRenderer] the view is erased; without it an inline view stays.
+  /// The program still gets messages. Does nothing when the program is not
+  /// running, or with [withoutRenderer]. To run another program, use
+  /// `execProcess`, which also stops reading the keys.
   Future<void> releaseTerminal({bool resetRenderer = false}) async {
     if (!_running) return;
     if (_disableRenderer) return;
@@ -666,6 +814,8 @@ final class Program {
     _renderer?.release(reset: resetRenderer);
   }
 
+  /// Takes the terminal back after [releaseTerminal] and draws the view. Does
+  /// nothing when the program is not running, or with [withoutRenderer].
   Future<void> restoreTerminal() async {
     if (!_running) return;
     if (_disableRenderer) return;
@@ -679,10 +829,19 @@ final class Program {
     _terminalReleased = false;
   }
 
+  /// Prints [value] on a line above the view, from outside the model. Does
+  /// nothing when the program is not running. See the `println` command.
   void println([Object? value]) => send(PrintLineMsg('${value ?? ''}'));
+
+  /// Like [println], with each `%s` in [template] replaced by the next of
+  /// [args].
   void printf(String template, [List<Object?> args = const []]) =>
       send(PrintLineMsg(formatPrintf(template, args)));
 
+  /// Completes when the current run has ended and the terminal is restored; at
+  /// once when the program has not run yet.
+  ///
+  /// It never throws: errors come from the future of [run].
   Future<void> wait() => _finished?.future ?? Future<void>.value();
 
   bool get _usesSharedStdin =>

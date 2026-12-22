@@ -43,6 +43,12 @@ final class AppKeys implements KeyMap {
   List<KeyBinding> get bindings => [save];
 }
 
+/// The answer of a command of the reader's own.
+final class LoadedMsg extends Msg {
+  LoadedMsg(this.text);
+  final String text;
+}
+
 // Models of the reader's own.
 final class MyModel extends Model {
   MyModel({this.darkTheme = true});
@@ -83,7 +89,7 @@ late ViewportModel text;
 late CursorModel cursor;
 late ImageModel image;
 late ListModel listModel;
-late Layout layout;
+late CellLayout layout;
 late MouseZones screen;
 late Theme theme;
 const keys = AppKeys();

@@ -36,6 +36,11 @@ jobs:
       # The Dart code in the READMEs, the website and the doc comments.
       - if: runner.os == 'Linux'
         run: dart run tool/check_snippets.dart
+      # dart doc exits with 0 for warnings, such as a [name] that does not exist.
+      - if: runner.os == 'Linux'
+        run: |
+          dart doc --validate-links --output "$RUNNER_TEMP/api" | tee "$RUNNER_TEMP/api.log"
+          grep -q 'Found 0 warnings and 0 errors' "$RUNNER_TEMP/api.log"
       # The example tests show package:dart_tui/testing.dart in use.
       - run: dart test example/test
       # Builds each `dart_tui create` starter: pub get, analyze, test.
