@@ -122,7 +122,8 @@ No existing call breaks, but these change what you see:
   default styles and in Catppuccin has another colour than normal text, and the
   selected row of the default command palette is blue, not light grey on grey.
 - A border title with a style of its own no longer ends the colour of the border
-  after it.
+  after it, and a wide title that is cut, such as `日本語`, no longer moves the
+  corner one cell to the left.
 - A toast that is cut to one line keeps an adaptive or per-profile border colour.
 - `truncateLeft` never returns more cells than you ask for:
   `truncateLeft('你好世界', 3)` returned four.
