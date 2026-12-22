@@ -387,6 +387,6 @@ final class CanvasView {
   CanvasView(this.canvas);
   final Canvas canvas;
 
-  /// Returns the rendered canvas content as a rendered string.
+  /// The canvas as one string; see [Canvas.render].
   String render() => canvas.render();
 }
