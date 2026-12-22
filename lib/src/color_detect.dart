@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 
@@ -6,7 +7,9 @@ import 'msg.dart';
 /// Detects the [ColorProfile] of the terminal from environment variables.
 ///
 /// [environment] defaults to [Platform.environment] and [isTerminal] to
-/// [stdoutIsTerminal]. Pass both to get a pure, repeatable result.
+/// [stdoutIsTerminal]. Passing both avoids reading the process environment and
+/// stdout; the result then depends only on them and, by rule 7, on whether
+/// this is Windows and its build number.
 ///
 /// The rules, first match wins:
 ///
@@ -24,7 +27,12 @@ import 'msg.dart';
 ///    Terminal), give [ColorProfile.trueColor].
 /// 6. A `TERM` ending in `256color`, tmux, GNU screen and Apple Terminal give
 ///    [ColorProfile.ansi256].
-/// 7. Anything else gives [ColorProfile.ansi].
+/// 7. On Windows, when output is a terminal and neither `TERM` nor `COLORTERM`
+///    is set (the Windows console), Windows 10 build 14931 on gives
+///    [ColorProfile.trueColor] and build 10586 on gives
+///    [ColorProfile.ansi256]. Git Bash and interactive SSH set `TERM`, so
+///    there this rule does not apply.
+/// 8. Anything else gives [ColorProfile.ansi].
 ///
 /// Mirrors the env rules of charmbracelet/colorprofile `env.go`
 /// (https://github.com/charmbracelet/colorprofile/blob/main/env.go), with
@@ -34,17 +42,86 @@ import 'msg.dart';
 ColorProfile detectColorProfile({
   Map<String, String>? environment,
   bool? isTerminal,
+}) =>
+    detectColorProfileLazy(
+      environment: environment,
+      isTerminal: isTerminal == null ? stdoutIsTerminal : () => isTerminal,
+    );
+
+/// Internal: [detectColorProfile] asking [isTerminal] only when the
+/// environment does not already decide.
+ColorProfile detectColorProfileLazy({
+  Map<String, String>? environment,
+  required bool Function() isTerminal,
 }) {
-  final env = environment ?? Platform.environment;
-  final forced = _forcedProfile(env['FORCE_COLOR']);
-  if (forced != null) return _max(forced, _terminalProfile(env));
-  if (_isSet(env['NO_COLOR'])) return ColorProfile.noColor;
-  final cliForced = _forcedProfile(env['CLICOLOR_FORCE']);
-  if (cliForced != null) return _max(cliForced, _terminalProfile(env));
-  if (isPlainOutput(env, isTerminal ?? stdoutIsTerminal())) {
-    return ColorProfile.noColor;
+  final (system, version) = switch (Zone.current[colorSystemKey]) {
+    final (String, String) system => system,
+    _ => (Platform.operatingSystem, Platform.operatingSystemVersion),
+  };
+  return _detectColorProfile(
+    system,
+    version,
+    environment ?? Platform.environment,
+    isTerminal,
+  );
+}
+
+/// Internal zone key: the `(system, version)` that [detectColorProfile] takes
+/// instead of this machine's, for tests.
+final Object colorSystemKey = Object();
+
+/// Internal: [detectColorProfile] on [system], a [Platform.operatingSystem],
+/// with [version], its [Platform.operatingSystemVersion].
+ColorProfile colorProfileOn(
+  String system,
+  String version, {
+  required Map<String, String> environment,
+  required bool isTerminal,
+}) =>
+    _detectColorProfile(system, version, environment, () => isTerminal);
+
+ColorProfile _detectColorProfile(
+  String system,
+  String version,
+  Map<String, String> env,
+  bool Function() isTerminal,
+) {
+  ColorProfile? console() {
+    if (system != 'windows') return null;
+    final profile = _windowsConsoleProfile(version);
+    return profile != null && isTerminal() ? profile : null;
   }
-  return _terminalProfile(env);
+
+  ColorProfile atLeast(ColorProfile forced) => forced == ColorProfile.trueColor
+      ? forced
+      : _max(forced, _terminalProfile(env, console));
+
+  if (_forcedProfile(env['FORCE_COLOR']) case final forced?) {
+    return atLeast(forced);
+  }
+  if (_isSet(env['NO_COLOR'])) return ColorProfile.noColor;
+  if (_forcedProfile(env['CLICOLOR_FORCE']) case final forced?) {
+    return atLeast(forced);
+  }
+  if (isPlainOutput(env, isTerminal())) return ColorProfile.noColor;
+  return _terminalProfile(env, console);
+}
+
+final _windowsBuild = RegExp(r'\(Build (\d+)\)');
+
+/// What the console of Windows [version] can show, or null when the text, such
+/// as `"Windows 10 Pro" 10.0 (Build 19045)`, names no build.
+///
+/// The numbers are those of termenv
+/// (https://github.com/muesli/termenv/blob/master/termenv_windows.go).
+ColorProfile? _windowsConsoleProfile(String version) {
+  final build = _windowsBuild.firstMatch(version)?[1];
+  return switch (int.tryParse(build ?? '')) {
+    null => null,
+    >= 14931 => ColorProfile.trueColor,
+    >= 10586 => ColorProfile.ansi256,
+    _ => null,
+  };
 }
 
 /// Whether stdout is a terminal.
@@ -111,7 +188,11 @@ const _trueColorTerms = [
 const _trueColorPrograms = {'iTerm.app', 'WezTerm', 'ghostty', 'vscode'};
 
 /// The profile the terminal type supports, ignoring NO_COLOR and isatty.
-ColorProfile _terminalProfile(Map<String, String> env) {
+/// [console] is what the Windows console supports, if that can be it.
+ColorProfile _terminalProfile(
+  Map<String, String> env,
+  ColorProfile? Function() console,
+) {
   final term = (env['TERM'] ?? '').toLowerCase();
   final program = env['TERM_PROGRAM'] ?? '';
   final colorTerm = (env['COLORTERM'] ?? '').toLowerCase();
@@ -128,6 +209,9 @@ ColorProfile _terminalProfile(Map<String, String> env) {
       term.startsWith('screen') ||
       program == 'Apple_Terminal') {
     return ColorProfile.ansi256;
+  }
+  if (term.isEmpty && colorTerm.isEmpty) {
+    if (console() case final profile?) return profile;
   }
   return ColorProfile.ansi;
 }

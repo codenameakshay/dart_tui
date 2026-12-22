@@ -211,11 +211,149 @@ void main() {
     for (final (name, env, isTerminal, expected) in cases) {
       test(name, () {
         expect(
-          detectColorProfile(environment: env, isTerminal: isTerminal),
+          colorProfileOn('linux', '6.8.0',
+              environment: env, isTerminal: isTerminal),
           expected,
         );
       });
     }
+  });
+
+  group('colorProfileOn Windows', () {
+    // What Platform.operatingSystemVersion says there, by build.
+    String version(int build) => '"Windows 10 Pro" 10.0 (Build $build)';
+    final now = version(26300);
+
+    final cases = <(String, String, Map<String, String>, bool, ColorProfile)>[
+      ('old console', now, {}, true, _trueColor),
+      ('empty TERM is unset', now, {'TERM': ''}, true, _trueColor),
+      ('empty COLORTERM is unset', now, {'COLORTERM': ''}, true, _trueColor),
+      (
+        'Windows 11',
+        '"Windows 11 Home Single Language" 10.0 (Build 26300)',
+        {},
+        true,
+        _trueColor
+      ),
+      (
+        'Windows Server 2025',
+        '"Windows Server 2025 Datacenter" 10.0 (Build 26100)',
+        {},
+        true,
+        _trueColor
+      ),
+      ('first build with 24-bit colour', version(14931), {}, true, _trueColor),
+      ('last build without', version(14930), {}, true, _ansi256),
+      ('Windows Server 2016', version(14393), {}, true, _ansi256),
+      ('first build with 256 colours', version(10586), {}, true, _ansi256),
+      ('last build without', version(10585), {}, true, _ansi),
+      ('Windows 8.1', '"Windows 8.1 Pro" 6.3 (Build 9600)', {}, true, _ansi),
+      // Version text that names no build.
+      for (final text in [
+        '',
+        'garbage',
+        'Windows 10',
+        '10.0.26300',
+        '(Build )',
+        '(Build x26300)',
+        '(Build -26300)',
+        '(Build 99999999999999999999999)',
+      ])
+        ('version "$text"', text, {}, true, _ansi),
+      // The earlier rules win.
+      ('Windows Terminal', version(1), {'WT_SESSION': 'x'}, true, _trueColor),
+      (
+        'Apple Terminal',
+        now,
+        {'TERM_PROGRAM': 'Apple_Terminal'},
+        true,
+        _ansi256
+      ),
+      ('Git Bash', now, {'TERM': 'xterm-256color'}, true, _ansi256),
+      ('a plain TERM', now, {'TERM': 'xterm'}, true, _ansi),
+      ('TERM=dumb', now, {'TERM': 'dumb'}, true, _noColor),
+      ('COLORTERM', now, {'COLORTERM': 'yes'}, true, _ansi),
+      ('NO_COLOR', now, {'NO_COLOR': '1'}, true, _noColor),
+      (
+        'NO_COLOR beats CLICOLOR_FORCE',
+        now,
+        {'NO_COLOR': '1', 'CLICOLOR_FORCE': '1'},
+        true,
+        _noColor
+      ),
+      ('a pipe', now, {}, false, _noColor),
+      ('FORCE_COLOR=1 to a pipe', now, {'FORCE_COLOR': '1'}, false, _ansi),
+      (
+        'CLICOLOR_FORCE=1 to a pipe',
+        now,
+        {'CLICOLOR_FORCE': '1'},
+        false,
+        _ansi
+      ),
+      // They ask for "at least", so they do not take colours away.
+      ('FORCE_COLOR=1', now, {'FORCE_COLOR': '1'}, true, _trueColor),
+      (
+        'FORCE_COLOR=1 beats NO_COLOR',
+        now,
+        {'NO_COLOR': '1', 'FORCE_COLOR': '1'},
+        true,
+        _trueColor
+      ),
+      (
+        'FORCE_COLOR=1 with TERM=dumb',
+        now,
+        {'FORCE_COLOR': '1', 'TERM': 'dumb'},
+        true,
+        _ansi
+      ),
+      (
+        'FORCE_COLOR=1 on 256-colour build',
+        version(14393),
+        {'FORCE_COLOR': '1'},
+        true,
+        _ansi256
+      ),
+      (
+        'FORCE_COLOR=3 on 256-colour build',
+        version(14393),
+        {'FORCE_COLOR': '3'},
+        true,
+        _trueColor
+      ),
+      (
+        'FORCE_COLOR=1 on Windows 8.1',
+        '"Windows 8.1 Pro" 6.3 (Build 9600)',
+        {'FORCE_COLOR': '1'},
+        true,
+        _ansi
+      ),
+      ('CLICOLOR_FORCE=1', now, {'CLICOLOR_FORCE': '1'}, true, _trueColor),
+    ];
+    for (final (name, version, env, isTerminal, expected) in cases) {
+      test('$name ($version)', () {
+        expect(
+          colorProfileOn('windows', version,
+              environment: env, isTerminal: isTerminal),
+          expected,
+        );
+      });
+    }
+
+    test('only there', () {
+      for (final system in ['linux', 'macos', 'android']) {
+        expect(
+          colorProfileOn(system, now, environment: {}, isTerminal: true),
+          _ansi,
+        );
+      }
+    });
+
+    test('detectColorProfile uses this system', () {
+      expect(
+        detectColorProfile(environment: {}, isTerminal: true),
+        Platform.isWindows ? _trueColor : _ansi,
+      );
+    });
   });
 
   group('environment defaults', () {
@@ -237,6 +375,39 @@ void main() {
           _noColor,
         );
       }, stdout: () => fake);
+    });
+
+    test('detectColorProfile does not probe stdout when env already decides',
+        () {
+      final throwing = _ThrowingTerminalStdout();
+      IOOverrides.runZoned(() {
+        for (final (env, expected) in [
+          ({'NO_COLOR': '1'}, _noColor),
+          ({'FORCE_COLOR': '3'}, _trueColor),
+          ({'CLICOLOR_FORCE': '3'}, _trueColor),
+          ({'FORCE_COLOR': '1', 'TERM': 'xterm'}, _ansi),
+          ({'CLICOLOR_FORCE': '1', 'TERM': 'xterm'}, _ansi),
+          ({'FORCE_COLOR': '1', 'WT_SESSION': 'x'}, _trueColor),
+        ]) {
+          expect(detectColorProfile(environment: env), expected,
+              reason: '$env');
+        }
+      }, stdout: () => throwing);
+    });
+
+    test('detectColorProfile checks stdout for FORCE_COLOR=1 without TERM', () {
+      IOOverrides.runZoned(() {
+        expect(
+          detectColorProfile(environment: {'FORCE_COLOR': '1'}),
+          Platform.isWindows ? _trueColor : _ansi,
+        );
+      }, stdout: () => _FakeStdout(terminal: true));
+      IOOverrides.runZoned(() {
+        expect(
+          detectColorProfile(environment: {'FORCE_COLOR': '1'}),
+          _ansi,
+        );
+      }, stdout: () => _FakeStdout(terminal: false));
     });
 
     test('profile is true colour unless NO_COLOR asks for none', () {
@@ -944,6 +1115,14 @@ final class _FakeStdout implements Stdout {
   Future<void> close() async {}
   @override
   Future<void> get done async {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _ThrowingTerminalStdout implements Stdout {
+  @override
+  bool get hasTerminal => throw StateError('should not probe stdout');
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
