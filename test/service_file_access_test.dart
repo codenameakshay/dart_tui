@@ -95,16 +95,18 @@ void main() {
       // PowerShell cannot load the module it is in.
       "[IO.File]::GetAccessControl('${serviceFilePath(root.path)}')"
           '.GetOwner([Security.Principal.SecurityIdentifier]).Value; '
-          '([Security.Principal.WindowsPrincipal]'
-          '[Security.Principal.WindowsIdentity]::GetCurrent())'
+          r'$me = [Security.Principal.WindowsIdentity]::GetCurrent(); '
+          r'$me.Owner.Value; '
+          r'([Security.Principal.WindowsPrincipal]$me)'
           '.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
     ]);
     final lines = '${result.stdout}'.trim().split(RegExp(r'\r?\n'));
-    // Only an elevated process proves more than the default owner, so the log
-    // says whether this one is.
-    print('service.json: owner ${lines.first}, user $sid, '
-        'elevated: ${lines.last}');
-    expect(lines, [sid, anyOf('True', 'False')], reason: '${result.stderr}');
+    // This proves something only where new files belong to someone else by
+    // default, as they can in an elevated process. So the log says who.
+    print('service.json: owner ${lines.first}, user $sid; '
+        'default owner, elevated: ${lines.skip(1).join(', ')}');
+    expect(lines, [sid, startsWith('S-1-'), anyOf('True', 'False')],
+        reason: '${result.stderr}');
     await writer.close();
   });
 
