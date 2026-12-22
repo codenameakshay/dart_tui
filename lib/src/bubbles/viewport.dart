@@ -64,6 +64,7 @@ final class ViewportModel extends Model {
     this.yOffset = 0,
     this.xOffset = 0,
     this.softWrap = true,
+    this.wordWrap = false,
     this.fillHeight = false,
     this.gutterBuilder,
     this.lineStyleBuilder,
@@ -78,7 +79,7 @@ final class ViewportModel extends Model {
     this.searchCaseSensitive = false,
   })  : highlights = List<ViewportHighlight>.unmodifiable(highlights),
         _logicalLines = _splitLines(content),
-        _rows = _computeRows(content, width, softWrap, gutterBuilder),
+        _rows = _computeRows(content, width, softWrap, wordWrap, gutterBuilder),
         _derived = _ViewportDerived();
 
   ViewportModel._reuseRows({
@@ -88,6 +89,7 @@ final class ViewportModel extends Model {
     required this.yOffset,
     required this.xOffset,
     required this.softWrap,
+    required this.wordWrap,
     required this.fillHeight,
     required this.gutterBuilder,
     required this.lineStyleBuilder,
@@ -114,6 +116,17 @@ final class ViewportModel extends Model {
   final int yOffset;
   final int xOffset;
   final bool softWrap;
+
+  /// Whether [softWrap] breaks lines at ASCII spaces (`' '`) instead of at
+  /// any character. Default false. Does nothing without [softWrap].
+  ///
+  /// A word is cut only when it is longer than the row. So is long text
+  /// without spaces, such as Japanese.
+  ///
+  /// Spaces at a break stay at the end of the row, so the next row starts with
+  /// a word. Spaces that do not fit there are not drawn, but still count for
+  /// [ViewportHighlight] and search.
+  final bool wordWrap;
   final bool fillHeight;
   final ViewportGutterBuilder? gutterBuilder;
   final ViewportLineStyleBuilder? lineStyleBuilder;
@@ -197,6 +210,7 @@ final class ViewportModel extends Model {
         yOffset: yOffset ?? this.yOffset,
         xOffset: xOffset ?? this.xOffset,
         softWrap: this.softWrap,
+        wordWrap: wordWrap,
         fillHeight: fillHeight ?? this.fillHeight,
         gutterBuilder: gutterBuilder,
         lineStyleBuilder: lineStyleBuilder,
@@ -224,6 +238,7 @@ final class ViewportModel extends Model {
       yOffset: yOffset ?? this.yOffset,
       xOffset: xOffset ?? this.xOffset,
       softWrap: nextSoftWrap,
+      wordWrap: wordWrap,
       fillHeight: fillHeight ?? this.fillHeight,
       gutterBuilder: gutterBuilder,
       lineStyleBuilder: lineStyleBuilder,
@@ -347,11 +362,17 @@ final class ViewportModel extends Model {
       return this;
     }
     final selected = highlights[selectedHighlightIndex];
-    final rowIndex = _rows.indexWhere((row) =>
+    var rowIndex = _rows.indexWhere((row) =>
         row.logicalIndex == selected.line &&
         selected.start >= row.start &&
         selected.start < row.end);
     if (rowIndex < 0) return this;
+    if (selected.start >= _rows[rowIndex].drawnEnd &&
+        selected.end > _rows[rowIndex].end &&
+        rowIndex + 1 < _rows.length &&
+        _rows[rowIndex + 1].logicalIndex == selected.line) {
+      rowIndex++;
+    }
 
     var nextY = yOffset.clamp(0, _maxYOffset);
     if (height <= 0) {
@@ -521,6 +542,7 @@ final class ViewportModel extends Model {
     String content,
     int width,
     bool softWrap,
+    bool wordWrap,
     ViewportGutterBuilder? gutterBuilder,
   ) {
     final lines = _splitLines(content);
@@ -538,10 +560,15 @@ final class ViewportModel extends Model {
         final step = softWrap ? available : math.max(1, line.length);
         var start = 0;
         do {
-          final end = math.min(start + step, line.length);
+          final edge = math.min(start + step, line.length);
+          final end = softWrap && wordWrap ? _wordEnd(line, start, edge) : edge;
+          final drawnEnd = math.min(edge, end);
           rows.add(_ViewportRow(
-              line.substring(start, end), lineIndex, start, end,
-              isSoftWrap: start > 0, open: open, close: close));
+              line.substring(start, drawnEnd), lineIndex, start, end,
+              drawnEnd: drawnEnd,
+              isSoftWrap: start > 0,
+              open: open,
+              close: close));
           start = end;
         } while (start < line.length);
         continue;
@@ -556,28 +583,39 @@ final class ViewportModel extends Model {
       final pending = StringBuffer();
       var start = 0;
       var end = 0;
+      var drawnEnd = 0;
       var cells = 0;
       void endRow() {
         rows.add(_ViewportRow(text.toString(), lineIndex, start, end,
+            drawnEnd: drawnEnd,
             isSoftWrap: start > 0,
             open: end > start ? open : '',
             close: end > start ? close : ''));
         _dropEndedStyles(state);
       }
 
-      for (final token in tokenizeAnsi(line)) {
+      final tokens = tokenizeAnsi(line);
+      final breaks =
+          softWrap && wordWrap ? _wordBreaks(tokens, available) : null;
+      for (final token in tokens) {
         if (_isCutEscape(token)) continue;
         if (token.isControl) {
           state.accept(token.value);
           pending.write(token.value);
           continue;
         }
-        if (softWrap && cells > 0 && cells + token.width > available) {
+        if (breaks?.contains(end) ??
+            softWrap && cells > 0 && cells + token.width > available) {
           endRow();
           text = StringBuffer();
           pending.clear();
           start = end;
+          drawnEnd = end;
           cells = 0;
+        }
+        if (breaks != null && token.isSpace && cells >= available) {
+          end++;
+          continue;
         }
         if (end == start) {
           open = state.openSequence;
@@ -586,14 +624,60 @@ final class ViewportModel extends Model {
           text.write(pending);
           pending.clear();
         }
+        end++;
+        drawnEnd = end;
         text.write(token.value);
         cells += token.width;
-        end++;
         close = state.closeSequence;
       }
       endRow();
     }
     return List<_ViewportRow>.unmodifiable(rows);
+  }
+
+  /// Where the row from [start] ends in a printable ASCII [line] with room up
+  /// to [edge]: past any spaces at [edge], or after the last space before it.
+  static int _wordEnd(String line, int start, int edge) {
+    if (edge == line.length) return edge;
+    var end = edge;
+    while (end < line.length && line.codeUnitAt(end) == 0x20) {
+      end++;
+    }
+    if (end > edge) return end;
+    for (var i = edge - 1; i >= start; i--) {
+      if (line.codeUnitAt(i) == 0x20) return i + 1;
+    }
+    return edge;
+  }
+
+  /// [_wordEnd] for all rows of [tokens]: the graphemes that start a new row.
+  static Set<int> _wordBreaks(List<AnsiToken> tokens, int available) {
+    final breaks = <int>{};
+    var cells = 0;
+    int? wordStart;
+    var wordCells = 0;
+    var index = 0;
+    for (final token in tokens) {
+      if (token.isControl || _isCutEscape(token)) continue;
+      if (token.isSpace) {
+        wordStart = index + 1;
+        wordCells = 0;
+      } else {
+        if (cells + token.width > available && wordStart != null) {
+          breaks.add(wordStart);
+          cells = wordCells;
+          wordStart = null;
+        }
+        if (cells + token.width > available && cells > 0) {
+          breaks.add(index);
+          cells = 0;
+        }
+        wordCells += token.width;
+      }
+      cells += token.width;
+      index++;
+    }
+    return breaks;
   }
 
   static final _sgrRe = RegExp('\x1b\\[([0-9;:]*)m');
@@ -825,17 +909,20 @@ final class _ViewportRow {
     this.logicalIndex,
     this.start,
     this.end, {
+    int? drawnEnd,
     this.isSoftWrap = false,
     this.open = '',
     this.close = '',
-  });
+  }) : drawnEnd = drawnEnd ?? end;
 
   final String text;
   final int logicalIndex;
 
-  /// The graphemes of the line that this row has, without escape sequences.
+  /// The graphemes of the line that this row covers, without escape sequences.
+  /// [drawnEnd] stops before trailing spaces omitted by [ViewportModel.wordWrap].
   final int start;
   final int end;
+  final int drawnEnd;
   final bool isSoftWrap;
 
   /// Opens the styling that started before [text], and closes what is open
