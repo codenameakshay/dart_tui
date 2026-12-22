@@ -3,8 +3,10 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dart_tui/src/dev/service_file.dart';
+import 'package:dart_tui/src/dev/windows_private_file.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -13,113 +15,203 @@ void main() {
   final uri = Uri.parse('http://127.0.0.1:8181/token=/');
   final system32 = p.join(Platform.environment['SystemRoot']!, 'System32');
   final icacls = p.join(system32, 'icacls.exe');
-  const everyone = '*S-1-1-0:(OI)(CI)F';
   late Directory root;
 
-  Future<ProcessResult> tool(String name, List<String> arguments) =>
-      Process.run(name, arguments,
-          stdoutEncoding: latin1, stderrEncoding: latin1);
+  void setRules(String path, List<String> arguments) =>
+      expect(Process.runSync(icacls, [path, ...arguments]).exitCode, 0);
 
-  /// The access rules of [path] in Windows' text form (SDDL).
+  final sid = RegExp(r'"(S-1-[0-9-]+)"\s*$').firstMatch('${Process.runSync(
+    p.join(system32, 'whoami.exe'),
+    ['/user', '/fo', 'csv', '/nh'],
+    stdoutEncoding: latin1,
+  ).stdout}')![1]!;
+  // Windows writes the built-in Administrator as LA.
+  final user = sid.startsWith('S-1-5-21-') && sid.endsWith('-500') ? 'LA' : sid;
+
+  /// The access rules of [path] in Windows' text form (SDDL), read by a tool
+  /// that shares no code with the writer.
   String rules(String path) {
-    final saved = p.join(root.path, 'saved');
-    final result = Process.runSync(icacls, [path, '/save', saved]);
-    expect(result.exitCode, 0);
+    final saved = File(p.join(root.path, 'saved'));
+    // icacls takes a leading slash for an option.
+    setRules(p.normalize(p.absolute(path)), ['/save', saved.path]);
     // UTF-16: the file name on one line, its rules on the next.
-    return String.fromCharCodes(
-            File(saved).readAsBytesSync().where((byte) => byte != 0))
-        .trim()
-        .split('\n')
-        .last;
+    final units = Uint16List.sublistView(saved.readAsBytesSync());
+    saved.deleteSync();
+    return String.fromCharCodes(units).trim().split('\n').last;
   }
 
-  // Protected from inheritance, and one entry: full access for one user.
-  final private = matches(RegExp(r'^D:P[A-Z]*\(A;;FA;;;[^;()]+\)$'));
+  // Protected from inheritance (P), and one entry: full access for the user.
+  // An integrity label (S:) can follow; it gives nobody access.
+  final private = matches(
+      RegExp(r'^D:P(AR|AI)*\(A;;FA;;;' + RegExp.escape(user) + r'\)(S:.*)?$'));
 
-  /// Every file below [root] that is not one of the test's own.
-  List<String> leftovers() => [
+  /// The names in the service file's directory.
+  List<String> names([String? project]) => [
         for (final entry
-            in Directory(p.dirname(serviceFilePath(root.path))).listSync())
+            in Directory(p.dirname(serviceFilePath(project ?? root.path)))
+                .listSync())
           p.basename(entry.path),
       ];
 
   setUp(() {
     root = Directory.systemTemp.createTempSync('dart_tui_access');
     // A project folder that every user may read and change.
-    expect(
-        Process.runSync(icacls, [root.path, '/grant', everyone]).exitCode, 0);
+    setRules(root.path, ['/grant', '*S-1-1-0:(OI)(CI)F']);
   });
   tearDown(() => root.deleteSync(recursive: true));
 
   test('only the user can open the file, in a folder open to all', () async {
+    final path = serviceFilePath(root.path);
     final writer = ServiceFileWriter(root.path);
     await writer.write(null);
-    expect(rules(serviceFilePath(root.path)), private);
+    expect(rules(path), private);
     await writer.write(uri);
-    final path = serviceFilePath(root.path);
     expect(rules(path), private);
     expect(readServiceFile(root.path)?.uri, uri);
-    expect(leftovers(), ['service.json']);
+    expect(names(), ['service.json']);
 
-    // The folder's rules do reach another file, and a later change of them
-    // does not reach this one.
+    // The folder's rules reach another file, and a change of them too. They do
+    // not reach this one.
     final other = File(p.join(p.dirname(path), 'other'))..createSync();
     expect(rules(other.path), contains(';WD)'));
-    expect(
-        Process.runSync(
-            icacls, [root.path, '/grant', '*S-1-5-32-545:(OI)(CI)F']).exitCode,
-        0);
-    expect(rules(other.path), contains(';BU)'));
+    expect(rules(other.path), isNot(contains(';BG)')));
+    setRules(root.path, ['/grant', '*S-1-5-32-546:(OI)(CI)F']);
+    expect(rules(other.path), contains(';BG)'));
     expect(rules(path), private);
     other.deleteSync();
 
     await writer.close();
-    expect(leftovers(), isEmpty);
+    expect(names(), isEmpty);
   });
 
-  test('the token is written after the file is private', () async {
-    final tools = <String>[];
-    final writer = ServiceFileWriter(root.path, run: (name, arguments) async {
-      tools.add(name);
-      for (final entry in root.listSync(recursive: true)) {
-        if (entry is File && p.basename(entry.path) != 'access') {
-          expect(entry.readAsStringSync(), isEmpty);
-        }
-      }
-      return tool(name, arguments);
-    });
+  test('the user owns the file, also in an elevated process', () async {
+    final writer = ServiceFileWriter(root.path);
     await writer.write(uri);
-    expect(readServiceFile(root.path)?.uri, uri);
-    // Never through PATH.
-    expect(tools.map((name) => name.toLowerCase()).toSet(),
-        {icacls.toLowerCase(), p.join(system32, 'whoami.exe').toLowerCase()});
+    final result = Process.runSync(
+        p.join(system32, 'WindowsPowerShell', 'v1.0', 'powershell.exe'), [
+      '-NoProfile',
+      '-Command',
+      "(Get-Acl -LiteralPath '${serviceFilePath(root.path)}')"
+          '.GetOwner([Security.Principal.SecurityIdentifier]).Value',
+    ]);
+    expect('${result.stdout}'.trim(), sid, reason: '${result.stderr}');
     await writer.close();
   });
 
-  group('writes no file when it cannot be private:', () {
-    final cases = <String, RunTool>{
-      'icacls fails': (name, arguments) async => name == icacls
-          ? ProcessResult(0, 5, '', 'Access is denied.')
-          : tool(name, arguments),
-      // As on a disk without access rules, such as FAT.
-      'icacls changes nothing and reports success': (name, arguments) async =>
-          name == icacls && !arguments.contains('/save')
-              ? ProcessResult(0, 0, '', '')
-              : tool(name, arguments),
-      'there is no icacls': (name, arguments) =>
-          tool(name == icacls ? '$icacls.missing' : name, arguments),
-      'whoami does not name the user': (name, arguments) async => name == icacls
-          ? tool(name, arguments)
-          : ProcessResult(0, 1, '', 'ERROR'),
-    };
-    cases.forEach((name, run) {
-      test(name, () async {
-        final writer = ServiceFileWriter(root.path, run: run);
-        await writer.write(null);
-        await writer.write(uri);
-        expect(leftovers(), isEmpty);
-        await writer.close();
-      });
+  test('replaces a file that was open to all', () async {
+    final path = serviceFilePath(root.path);
+    File(path)
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('{"session":"old","uri":null}');
+    expect(rules(path), contains(';WD)'));
+    final writer = ServiceFileWriter(root.path);
+    await writer.write(uri);
+    expect(rules(path), private);
+    expect(readServiceFile(root.path)?.uri, uri);
+    await writer.close();
+  });
+
+  test('the file is private before it has its final name', () async {
+    var seen = 0;
+    final writer = ServiceFileWriter(root.path, writePrivate: (path, bytes) {
+      expect(names(), everyElement('service.json'));
+      expect(writePrivateWindowsFile(path, bytes), isTrue);
+      expect(rules(path), private);
+      expect(File(path).readAsBytesSync(), bytes);
+      seen++;
+      return true;
     });
+    await writer.write(null);
+    await writer.write(uri);
+    expect(seen, 2);
+    await writer.close();
+  });
+
+  test('accepts a folder with an integrity label', () async {
+    setRules(root.path, ['/setintegritylevel', '(OI)(CI)Low']);
+    final writer = ServiceFileWriter(root.path);
+    await writer.write(uri);
+    expect(readServiceFile(root.path)?.uri, uri);
+    expect(rules(serviceFilePath(root.path)), private);
+    await writer.close();
+  });
+
+  test('works with unusual and long paths', () async {
+    var near = root.path;
+    while (near.length < 200) {
+      near = p.join(near, 'a' * 10);
+    }
+    // service.json stays below 260 characters; the new file does not.
+    near = p.join(near, 'b' * (218 - near.length));
+    for (final project in [
+      p.join(root.path, 'with spaces & more'),
+      p.join(root.path, 'caf\u00e9_\u65e5\u672c\u8a9e'),
+      p.join(root.path, 'slash').substring(2).replaceAll(r'\', '/'),
+      near,
+    ]) {
+      Directory(project).createSync(recursive: true);
+      final writer = ServiceFileWriter(project);
+      await writer.write(uri);
+      expect(readServiceFile(project)?.uri, uri, reason: project);
+      expect(rules(serviceFilePath(project)), private, reason: project);
+      expect(names(project), ['service.json'], reason: project);
+      await writer.close();
+    }
+  });
+
+  group('writes no token', () {
+    final bytes = utf8.encode('token');
+
+    test('where the access rules are ignored', () {
+      // As a FAT disk does, this device takes the rules and does not keep them.
+      expect(writePrivateWindowsFile(r'\\.\NUL', bytes), isFalse);
+    });
+
+    test('to a file or a link that is already there', () {
+      final planted = File(p.join(root.path, 'planted'))
+        ..writeAsStringSync('planted');
+      expect(writePrivateWindowsFile(planted.path, bytes), isFalse);
+      expect(planted.readAsStringSync(), 'planted');
+      final junction = p.join(root.path, 'junction');
+      expect(
+          Process.runSync(p.join(system32, 'cmd.exe'),
+              ['/c', 'mklink', '/J', junction, root.path]).exitCode,
+          0);
+      expect(writePrivateWindowsFile(junction, bytes), isFalse);
+      Directory(junction).deleteSync();
+    });
+
+    test('in a folder that is not there', () {
+      expect(writePrivateWindowsFile(p.join(root.path, 'no', 'file'), bytes),
+          isFalse);
+    });
+
+    test('and leaves no file when the file cannot be private', () async {
+      final writer = ServiceFileWriter(root.path, writePrivate: (path, bytes) {
+        File(path).createSync(); // as on a disk without access rules
+        return false;
+      });
+      await writer.write(null);
+      await writer.write(uri);
+      expect(names(), isEmpty);
+      await writer.close();
+    });
+  });
+
+  test('frees what it takes', () {
+    // 2000 writes leak at least 2000 handles if one is not closed.
+    int handles() => int.parse('${Process.runSync(
+          p.join(system32, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+          ['-NoProfile', '-Command', '(Get-Process -Id $pid).HandleCount'],
+        ).stdout}'
+            .trim());
+    final before = handles();
+    for (var i = 0; i < 2000; i++) {
+      final path = p.join(root.path, 'f');
+      expect(writePrivateWindowsFile(path, Uint8List(10)), isTrue);
+      expect(writePrivateWindowsFile(path, Uint8List(10)), isFalse);
+      File(path).deleteSync();
+    }
+    expect(handles() - before, lessThan(200));
   });
 }
