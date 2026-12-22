@@ -490,7 +490,7 @@ dart run example/highlight.dart pubspec.yaml
 
 ### image
 
-A picture in a program. This recording shows half blocks, for terminals without a picture protocol; Ghostty and kitty show the real picture. `--print` prints it from a script.
+A picture in a program. This recording shows half blocks, for terminals without a picture protocol; Ghostty (tested) and kitty show the real picture. `--print` prints it from a script, and also sends real pictures to iTerm2 and WezTerm.
 
 ![image](https://dart-tui.vercel.app/gifs/image.gif)
 

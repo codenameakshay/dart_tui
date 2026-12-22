@@ -5,7 +5,7 @@
 Style a whole app with one theme, on light terminals too. Show markdown,
 highlighted code and pictures. Forms ask for dates and times, check answers with
 a server, and put fields side by side. Text in Hindi, Tamil, Thai and many other
-scripts is measured as wide as terminals draw it: read **Changed** before you
+scripts is measured as wide as most terminals draw it: read **Changed** before you
 upgrade.
 
 ### Features
@@ -14,18 +14,20 @@ upgrade.
   `Theme.catppuccinLatte`, `githubLight`, `highContrastDark` and
   `highContrastLight` join the three dark themes. `Theme.auto` follows the
   terminal's background and restyles a running app when the terminal reports it.
-  The new themes have a contrast of at least 4.5:1 for text, or 7:1 in the
-  high-contrast ones. `Theme.builtIn` lists all eight. See `example/themes.dart`.
-- **One theme for every component.** A theme makes the styles of the components:
-  `theme.listStyles`, `tableStyles`, `inputStyles`, `chartStyles`, `formStyles`
-  and so on, and also `modalStyles`, `dialogStyles`, `toastStyles`,
+  In true colour, the new themes have a contrast of at least 4.5:1 for text, or
+  7:1 in the high-contrast ones. `Theme.builtIn` lists all eight. See
+  `example/themes.dart`.
+- **One theme for the styled components.** A theme makes the styles of
+  components: `theme.listStyles`, `tableStyles`, `inputStyles`, `chartStyles`,
+  `formStyles` and so on, and also `modalStyles`, `dialogStyles`, `toastStyles`,
   `commandPaletteStyles`, `statusBarStyles`, `scrollbarStyles` and
   `splitPaneStyles`. This makes the parts from 3.5.0 readable on light terminals.
   Their defaults did not change. `theme.paint(view)` sets the terminal's own
   colours while a full-screen app runs, and `theme.pane()` is a bordered box.
 - **`withStyles`** changes the styles of a component while it runs and keeps the
   rest: cursor, filter, scroll position, open nodes, a spinner's ticks, toasts
-  with their timers, a drag, and an open modal. A form keeps its page, focus,
+  with their timers, a drag, and an open modal. An open modal keeps its
+  content's styles until you open it again. A form keeps its page, focus,
   answers and errors. `TextInputModel`, `TextAreaModel` and `TableModel` have
   `copyWith(styles: ...)`. Dialogs, palettes and status bars get their styles
   when you make them.
@@ -62,7 +64,7 @@ upgrade.
 
 ### Changed
 
-No public signature changed, but these change what you see:
+No existing call breaks, but these change what you see:
 
 - **Text in scripts with spacing marks or joined consonants is wider,** such as
   Hindi, Bengali, Tamil and Thai. `कि` and `กำ` are two cells and were one, as most
@@ -78,9 +80,10 @@ No public signature changed, but these change what you see:
 - **Tree labels all have the terminal's own text colour.** Labels without children
   were a light grey that is hard to read on white. Set `TreeStyles.label` for the
   old colour.
-- **The line below the tabs and the lines between table columns are grey,** the
-  colour of `TabsStyles.divider` and `TableStyles.separator`. They had the
-  terminal's text colour. So does the end of a help panel's top border.
+- **The line below the tabs, the lines between table columns, and the end of a
+  help panel's top border are grey,** the colour of `TabsStyles.divider`,
+  `TableStyles.separator` and `HelpStyles.separator`. They had the terminal's
+  text colour. Set those styles for the old colour.
 - **Forms** draw the `description` of every field, not only of input fields and
   notes. They fit the terminal: long text wraps, and a tall page scrolls to the
   active field. The view has the text cursor of the active field: if you draw a

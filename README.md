@@ -40,9 +40,9 @@ For versions, platforms and releases, see [MAINTENANCE.md](MAINTENANCE.md).
 - **28 ready-made components** — spinners, progress bars, text inputs, tables, trees, multi-select, list with fuzzy filter, tabbed views, charts, in-line cursor, and more — plus huh-style forms
 - **Overlays** — modals that hold any model, dialogs with buttons, stacked toasts, and a command palette, drawn over your app
 - **App chrome** — split panes, a scrollbar, a status bar and clickable zones
-- **Themes** — one theme styles every component; light, dark, high-contrast, or following the terminal
+- **Themes** — one theme styles the components; light, dark, high-contrast, or following the terminal
 - **Markdown and code** — `renderMarkdown()` for READMEs and changelogs, `highlightCode()` for Dart, JSON, YAML, shell and diffs
-- **Images** — PNGs as real pictures in Ghostty and kitty, as half blocks in other 256-colour terminals, and as alt text elsewhere
+- **Images** — PNGs as real pictures in Ghostty (tested) and kitty, as half blocks in other 256-colour terminals, and as alt text elsewhere
 - **Rows and columns** — `Layout` splits the screen into fixed, percent and fill sizes, and tells you which part was clicked
 - **Hot reload and an inspector** — `dart_tui dev` keeps the app's state when you save; `dart_tui devtools` shows its messages, commands and frames
 - **One-shot helpers** — `promptSelect` / `promptConfirm` / `promptInput`, plus gum-style `filter`, `spin`, `pager` and `format`
@@ -117,7 +117,7 @@ final class CounterModel extends Model {
 }
 ```
 
-`update` gets every key as a message and returns the next model. The second value is a command, such as `quit()`, a timer or a request: see [Commands](#commands).
+`update` gets every key as a message and returns the next model. The second value is a command, such as `() => quit()`, a timer or a request: see [Commands](#commands).
 
 ---
 
@@ -373,7 +373,7 @@ case BackgroundColorMsg(:final rgb):
 
 ### Themes
 
-Pick a theme once and style every component from it. `Theme.auto` follows a light or dark terminal.
+Pick a theme once and style your components from it. `Theme.auto` follows a light or dark terminal.
 
 ```dart
 const theme = Theme.auto; // or Theme.githubLight, Theme.nord, ...
@@ -734,7 +734,7 @@ Render it again when the width changes. See the [guide](https://dart-tui.vercel.
 
 ### Images
 
-`ImageModel` shows a PNG in a program, and `printImage()` prints one from a script. Ghostty and kitty show the real picture, other terminals with 256 colours half blocks, and the rest the alt text. Real pictures were tested in Ghostty only.
+`ImageModel` shows a PNG in a program, and `printImage()` prints one from a script. Ghostty and kitty show the real picture (`printImage()` also sends it to iTerm2 and WezTerm), other terminals with 256 colours show half blocks, and the rest the alt text. Real pictures were tested in Ghostty only.
 
 ```dart
 // In a program: run its init, pass it every message, put its view in yours.
@@ -1048,7 +1048,7 @@ dart pub global activate --source git https://github.com/codenameakshay/dart_tui
 pubgrade    # in the folder with your pubspec.yaml
 ```
 
-There are also 75 single-file examples and two small apps. (`example/` has one more file, `bench_quick_exit.dart`, which only measures the startup time.)
+There are also 75 single-file examples and two small apps. (`example/` has one more file, `bench_quick_exit.dart`, which only prints one line and exits for startup benchmarks.)
 
 | Example | What it shows |
 |---------|---------------|

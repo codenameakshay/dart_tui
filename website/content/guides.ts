@@ -569,7 +569,7 @@ final mid = place(termWidth, termHeight, Align.center, AlignVertical.middle, con
     featured: true,
     tagline: "One theme for a whole app, on light and dark terminals.",
     description:
-      "Pick a theme once and style every component from it. There are light, dark and high-contrast themes, and `Theme.auto` follows the terminal.",
+      "Pick a theme once and style your components from it. There are light, dark and high-contrast themes, and `Theme.auto` follows the terminal.",
     gif: "themes.gif",
     blocks: [
       {
@@ -590,18 +590,18 @@ View view() => theme.paint(
           ["`Theme.auto`", "A light or dark terminal: it follows the background."],
           ["`catppuccin`, `nord`, `dracula`", "Dark"],
           ["`catppuccinLatte`, `githubLight`", "Light"],
-          ["`highContrastDark`, `highContrastLight`", "Text with a contrast of at least 7:1"],
+          ["`highContrastDark`, `highContrastLight`", "Text with a contrast of at least 7:1 in true colour"],
         ],
       },
       { type: "heading", text: "What a theme gives you" },
       {
         type: "prose",
-        md: "- `theme.listStyles`, `tableStyles`, `inputStyles`, `chartStyles`, `formStyles`, `modalStyles` and so on: the styles of each component.\n- `theme.pane(focused: true)`: a bordered box. The focused one also has another border shape, so it shows without colour. Call it in `view`.\n- `theme.paint(view)`: the theme's background and text colour for the whole terminal while the app runs. Use it in full-screen apps only.\n- `Theme.builtIn`: all eight, for a switcher.",
+        md: "- `theme.listStyles`, `tableStyles`, `inputStyles`, `chartStyles`, `formStyles`, `modalStyles` and so on: the styles of each styled component.\n- `theme.pane(focused: true)`: a bordered box. The focused one also has another border shape, so it shows without colour. Call it in `view`.\n- `theme.paint(view)`: the theme's background and text colour for the whole terminal while the app runs. Use it with `withAltScreen()` only; it does nothing for `Theme.auto`.\n- `Theme.builtIn`: all eight, for a switcher.",
       },
       { type: "heading", text: "Switch while the app runs" },
       {
         type: "prose",
-        md: "Give each component its new styles: `list.withStyles(next.listStyles)`. It keeps the cursor and the rest of the component's state. `TextInputModel`, `TextAreaModel` and `TableModel` have `copyWith(styles: ...)`. Dialogs, palettes and status bars get their styles when you make them.",
+        md: "Give each component its new styles: `list.withStyles(next.listStyles)`. It keeps the cursor and the rest of the component's state. An open modal keeps its content's styles until you open it again. `TextInputModel`, `TextAreaModel` and `TableModel` have `copyWith(styles: ...)`. Dialogs, palettes and status bars get their styles when you make them.",
       },
       { type: "heading", text: "Limits" },
       {
@@ -2088,7 +2088,7 @@ truncateLeft('hello world', 5)  // → 'world'   (drop left)`,
       },
       {
         type: "prose",
-        md: "Widths follow Unicode 16. In scripts with spacing marks or joined consonants, such as Hindi or Thai, each of those takes a cell of its own, as most terminals draw it. Symbols that terminals draw as text, such as ✓ ✗ ★ ⚠, are one cell. With U+FE0F after them they are two. Before 3.4.0 they counted as two: if you added spaces to make up for that, remove them.",
+        md: "Widths follow Unicode 16. In scripts such as Hindi or Thai, spacing marks and joined consonants that most terminals draw in a cell take a cell of its own. Symbols that terminals draw as text, such as ✓ ✗ ★ ⚠, are one cell. With U+FE0F after them they are two. Before 3.4.0 they counted as two: if you added spaces to make up for that, remove them.",
       },
       { type: "heading", text: "Tab width & margin background" },
       {
