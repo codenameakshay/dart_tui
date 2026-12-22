@@ -1,4 +1,4 @@
-import 'dart:io' show File;
+import 'dart:io' show Directory, File;
 import 'dart:math' as math;
 
 import 'package:characters/characters.dart';
@@ -146,6 +146,10 @@ abstract final class Field {
   }
 
   /// A file picker. The value is the path of the chosen file, or null.
+  ///
+  /// Enter opens the directory under the cursor, or chooses the file there and
+  /// goes to the next field. Right does the same but stays in the field. Tab
+  /// leaves the field without a (new) choice.
   ///
   /// [validate] gets that path; [validateAsync] runs only when there is one.
   static FormField file({
@@ -757,6 +761,31 @@ FieldDrawing drawField(
   );
 }
 
+/// What enter does in a field. Internal: the barrel hides it.
+enum EnterKey {
+  /// Goes to the next field, or submits.
+  submit('enter submit'),
+  newLine('enter new line'),
+  open('enter open'),
+
+  /// Takes the choice, then does what [submit] does.
+  choose('enter choose');
+
+  const EnterKey(this.help);
+  final String help;
+}
+
+/// What enter does in [field] now. Internal: the barrel hides it.
+EnterKey enterKeyOf(FormField field) => switch (field) {
+      _FileField(:final picker) => picker.loading ||
+              picker.entries.isEmpty ||
+              picker.entries[picker.cursor.clamp(0, picker.entries.length - 1)]
+                  is Directory
+          ? EnterKey.open
+          : EnterKey.choose,
+      _ => field.isMultiline ? EnterKey.newLine : EnterKey.submit,
+    };
+
 /// Gives [msg] to [field], drawn in [width] cells (0: unknown), and returns
 /// the field and the command it needs. Internal: the barrel hides it.
 (FormField, Cmd?) editField(FormField field, Msg msg, int width) =>
@@ -1024,7 +1053,11 @@ final class _FileField extends FormField with _FieldCommon {
 
   @override
   _Body _body(bool active, FormStyles styles, int room) => _Body(
-        picker.view().content.split('\n'),
+        [
+          ...picker.view().content.split('\n'),
+          if (picker.selected case final path?)
+            _inline(styles.selectedOption).render('(•) ${p.basename(path)}'),
+        ],
         // Under the directory and the line below it.
         focusRow: 2 + picker.cursor - picker.scrollOffset,
       );

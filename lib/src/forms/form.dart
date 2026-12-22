@@ -121,7 +121,53 @@ const _columnGap = 2;
 /// The [View] has the text cursor of the active field, relative to the form's
 /// top left corner: move it when you draw the form somewhere else.
 final class Form extends Model implements OutcomeModel<FormValues> {
-  factory Form(List<Group> groups, {FormStyles styles = FormStyles.defaults}) {
+  /// A form with the pages [groups].
+  ///
+  /// [validate] is for rules between fields. It gets the [values] and returns
+  /// error messages by field key, where null means no error:
+  ///
+  /// ```dart
+  /// Form(
+  ///   [
+  ///     Group([
+  ///       Field.date(key: 'departure', title: 'Departure'),
+  ///       Field.date(key: 'return', title: 'Return', optional: true),
+  ///     ]),
+  ///   ],
+  ///   validate: (v) {
+  ///     final departure = v.get<CalendarDate>('departure')!;
+  ///     final back = v.get<CalendarDate>('return');
+  ///     return {
+  ///       'return': back != null && back.compareTo(departure) < 0
+  ///           ? 'Must be on or after the departure.'
+  ///           : null,
+  ///     };
+  ///   },
+  /// )
+  /// ```
+  ///
+  /// It runs when the user leaves a page, for the fields of that page, and on
+  /// submit, for all fields. By then each of those fields has passed its own
+  /// `validate`; the form waits for an [AsyncCheck] only when these rules hold
+  /// too. Fields on later pages still have their first value, and hidden
+  /// fields have none. It can run often, so it must be quick.
+  ///
+  /// The form shows every error it returns for those fields and goes to the
+  /// first one, in plain mode by asking that field again. Any changed value
+  /// clears these errors until the rules run again, because the form cannot
+  /// know which fields a rule reads. An error for a hidden field is ignored,
+  /// and one for a field on another page waits until submit.
+  ///
+  /// A key that no field has throws an [ArgumentError], so that a typing
+  /// mistake cannot turn a rule off. Exceptions of [validate] are not caught.
+  ///
+  /// Throws [ArgumentError] when a page is empty, there is no page, or two
+  /// fields have the same key.
+  factory Form(
+    List<Group> groups, {
+    FormStyles styles = FormStyles.defaults,
+    Map<String, String?> Function(FormValues values)? validate,
+  }) {
     final keys = <String>{};
     if (groups.isEmpty) {
       throw ArgumentError('a Form needs at least one group');
@@ -137,7 +183,8 @@ final class Form extends Model implements OutcomeModel<FormValues> {
         }
       }
     }
-    return Form._(groups, styles, 0, 0, false, false, const {}, false, 0, 0)
+    return Form._(groups, styles, validate, 0, 0, false, false, const {},
+            const {}, false, 0, 0)
         ._recompute()
         ._normalizeFocus();
   }
@@ -145,17 +192,20 @@ final class Form extends Model implements OutcomeModel<FormValues> {
   Form._(
       this.groups,
       this.styles,
+      this._validate,
       this.groupIndex,
       this.fieldIndex,
       this.submitted,
       this.cancelled,
       this._checks,
+      this._ruleErrors,
       this._isWaiting,
       this._width,
       this._height);
 
   final List<Group> groups;
   final FormStyles styles;
+  final Map<String, String?> Function(FormValues)? _validate;
   final int groupIndex;
   final int fieldIndex;
   final bool submitted;
@@ -163,6 +213,9 @@ final class Form extends Model implements OutcomeModel<FormValues> {
 
   /// The async checks by field key.
   final Map<String, _Check> _checks;
+
+  /// The errors of [_validate] that the fields show, by field key.
+  final Map<String, String> _ruleErrors;
 
   /// Whether the user asked to leave the page, and checks hold that up.
   final bool _isWaiting;
@@ -178,6 +231,7 @@ final class Form extends Model implements OutcomeModel<FormValues> {
     bool? submitted,
     bool? cancelled,
     Map<String, _Check>? checks,
+    Map<String, String>? ruleErrors,
     bool? isWaiting,
     int? width,
     int? height,
@@ -185,11 +239,13 @@ final class Form extends Model implements OutcomeModel<FormValues> {
       Form._(
         groups ?? this.groups,
         styles ?? this.styles,
+        _validate,
         groupIndex ?? this.groupIndex,
         fieldIndex ?? this.fieldIndex,
         submitted ?? this.submitted,
         cancelled ?? this.cancelled,
         checks ?? _checks,
+        ruleErrors ?? _ruleErrors,
         isWaiting ?? _isWaiting,
         width ?? _width,
         height ?? _height,
@@ -280,13 +336,25 @@ final class Form extends Model implements OutcomeModel<FormValues> {
         if (answered == null) return null;
         form = form._answered(gi, fi, answered);
       }
+      if (_validate == null) continue;
+      final settled = await form._settlePlain(io, [gi]);
+      if (settled == null) return null;
+      form = settled;
     }
-    // As on submit in the terminal: a visible field that fails validation
-    // (one that was hidden when its turn came) is asked again.
-    final pages = [for (var i = 0; i < form.groups.length; i++) i];
+    final settled = await form
+        ._settlePlain(io, [for (var i = 0; i < form.groups.length; i++) i]);
+    return settled?.values;
+  }
+
+  /// As in the terminal when the user leaves [pages]: a visible field that
+  /// fails validation (one that was hidden when its turn came, or one that
+  /// breaks a rule) is asked again. Returns null at the end of input.
+  Future<Form?> _settlePlain(PlainSession io, Iterable<int> pages) async {
+    var form = this;
     while (true) {
       final values = form._rawValues;
-      if (form._firstProblem(pages) case (final gi, final fi, final error)?) {
+      if (form._firstProblem(pages) ?? form._brokenRules(pages).firstOrNull
+          case (final gi, final fi, final error)?) {
         io.writeln('✗ $error');
         final answered =
             await askPlainField(form.groups[gi].fields[fi], io, values);
@@ -298,7 +366,7 @@ final class Form extends Model implements OutcomeModel<FormValues> {
         final (:error, ran: _) = await checkPlainField(field, io, values);
         form = form._withResult(gi, fi, error);
       } else {
-        return form.values;
+        return form;
       }
     }
   }
@@ -374,7 +442,7 @@ final class Form extends Model implements OutcomeModel<FormValues> {
     final field = groups[gi].fields[fi];
     if (field.asyncCheck == null) return this;
     final status = error == null ? _CheckStatus.passed : _CheckStatus.failed;
-    return _replace(gi, fi, field.withError(error))
+    return _replace(gi, fi, field.withError(error ?? _ruleErrors[field.key]))
         ._withCheck(field, _Check(Object(), field.value, status));
   }
 
@@ -434,6 +502,35 @@ final class Form extends Model implements OutcomeModel<FormValues> {
     return null;
   }
 
+  /// The visible fields of [pages] that break a rule of the form.
+  List<(int, int, String)> _brokenRules(Iterable<int> pages) {
+    final errors = _validate?.call(values) ?? const {};
+    for (final key in errors.keys) {
+      if (!groups.any((g) => g.fields.any((field) => field.key == key))) {
+        throw ArgumentError.value(key, 'validate', 'no field has this key');
+      }
+    }
+    return [
+      for (final (gi, fi) in _visibleFields(pages))
+        if (errors[groups[gi].fields[fi].key] case final error?)
+          (gi, fi, error),
+    ];
+  }
+
+  Form _clearRuleErrors() {
+    if (_ruleErrors.isEmpty) return this;
+    return _copy(ruleErrors: const {}, groups: [
+      for (final g in groups)
+        g._withFields([
+          for (final field in g.fields)
+            // An async check can have put its own error there since.
+            field.error != null && field.error == _ruleErrors[field.key]
+                ? field.withError(null)
+                : field,
+        ]),
+    ]);
+  }
+
   /// The visible fields whose check has not passed.
   Iterable<(int, int)> _unchecked(Iterable<int> pages) =>
       _visibleFields(pages).where((at) {
@@ -446,17 +543,29 @@ final class Form extends Model implements OutcomeModel<FormValues> {
   /// What keeps the user on this page, or null when nothing does: goes to the
   /// first problem on [pages], or starts the missing checks and waits.
   (Form, Cmd?)? _holdUp(Iterable<int> pages, {bool asyncOnly = false}) {
-    if (_firstProblem(pages, asyncOnly: asyncOnly)
-        case (final gi, final fi, final error)?) {
-      return (
-        _replace(gi, fi, groups[gi].fields[fi].withError(error))
-            ._copy(groupIndex: gi, fieldIndex: fi, isWaiting: false),
-        null,
+    final fresh = _clearRuleErrors();
+    final problem = fresh._firstProblem(pages, asyncOnly: asyncOnly);
+    final broken =
+        problem == null ? fresh._brokenRules(pages) : <(int, int, String)>[];
+    if (problem ?? broken.firstOrNull case (final gi, final fi, _)?) {
+      var form = fresh._copy(
+        groupIndex: gi,
+        fieldIndex: fi,
+        isWaiting: false,
+        ruleErrors: {
+          for (final (gi, fi, error) in broken)
+            groups[gi].fields[fi].key!: error,
+        },
       );
+      for (final (gi, fi, error) in [if (problem != null) problem, ...broken]) {
+        form =
+            form._replace(gi, fi, form.groups[gi].fields[fi].withError(error));
+      }
+      return (form, null);
     }
     final open = _unchecked(pages).toList();
     if (open.isEmpty) return null;
-    var form = _copy(isWaiting: true);
+    var form = fresh._copy(isWaiting: true);
     final cmds = <Cmd?>[];
     for (final (gi, fi) in open) {
       if (_checkOf(groups[gi].fields[fi])?.status == _CheckStatus.running) {
@@ -572,7 +681,9 @@ final class Form extends Model implements OutcomeModel<FormValues> {
       final err = active.validate();
       if (err != null) return (current._setActiveError(err), null);
       final check = current._checkOf(active);
-      if (check?.status != _CheckStatus.failed && active.error != null) {
+      if (check?.status != _CheckStatus.failed &&
+          active.error != null &&
+          !_ruleErrors.containsKey(active.key)) {
         current = current._setActiveError(null);
       }
       // Leaving the field ends the debounce, and a failed check runs again.
@@ -608,7 +719,9 @@ final class Form extends Model implements OutcomeModel<FormValues> {
       return (_copy(fieldIndex: sameGroup.first), null);
     }
     // The next page can depend on the answers of this one.
-    if (_holdUp([groupIndex], asyncOnly: true) case final held?) return held;
+    if (_holdUp([groupIndex], asyncOnly: _validate == null) case final held?) {
+      return held;
+    }
     if (_nextGroup(values) case (final gi, final field)?) {
       return (_copy(groupIndex: gi, fieldIndex: field), null);
     }
@@ -656,6 +769,7 @@ final class Form extends Model implements OutcomeModel<FormValues> {
     final current = _normalizeFocus()._copy(isWaiting: false);
     final active =
         current.groups[current.groupIndex].fields[current.fieldIndex];
+    var isChoice = false;
     if (msg is KeyMsg) {
       switch (msg.key) {
         case 'esc':
@@ -667,7 +781,9 @@ final class Form extends Model implements OutcomeModel<FormValues> {
         case 'shift+tab':
           return current._back();
         case 'enter':
-          if (!active.isMultiline) return _advance();
+          final enter = enterKeyOf(active);
+          if (enter == EnterKey.submit) return _advance();
+          isChoice = enter == EnterKey.choose;
       }
     }
     // delegate to the active field's editor, then recompute dynamics
@@ -684,13 +800,18 @@ final class Form extends Model implements OutcomeModel<FormValues> {
         ._recompute()
         ._normalizeFocus()
         ._scheduleCheckAfter(active, gi, fi);
-    return (next, batch([cmd, checkCmd]));
+    // The choice can have hidden the field and moved the focus already.
+    if (!isChoice || (next.groupIndex, next.fieldIndex) != (gi, fi)) {
+      return (next, batch([cmd, checkCmd]));
+    }
+    final (gone, goCmd) = next._advance();
+    return (gone, batch([cmd, checkCmd, goCmd]));
   }
 
   (Form, Cmd?) _scheduleCheckAfter(FormField before, int gi, int fi) =>
       groups[gi].fields[fi].value == before.value
           ? (this, null)
-          : _scheduleCheck(gi, fi);
+          : _clearRuleErrors()._scheduleCheck(gi, fi);
 
   // ── View ──────────────────────────────────────────────────────────────────
 
@@ -796,7 +917,7 @@ final class Form extends Model implements OutcomeModel<FormValues> {
         : [
             'tab next',
             'shift+tab back',
-            'enter submit',
+            enterKeyOf(groups[groupIndex].fields[fieldIndex]).help,
             'esc cancel',
             if (active?.keyHint case final hint?) hint,
           ];

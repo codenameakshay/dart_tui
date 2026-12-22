@@ -50,7 +50,14 @@ Future<void> main() async {
         ),
       ],
     ], title: 'Book a table'),
-  ]);
+  ], validate: (v) {
+    // A rule between two fields: the error goes to the field with that key.
+    final isSunday = v.get<CalendarDate>('day')!.weekday == DateTime.sunday;
+    final isLate = v.get<ClockTime>('time')!.hour >= 21;
+    return {
+      'time': isSunday && isLate ? 'We close at 21:00 on Sundays.' : null
+    };
+  });
 
   final booking = await form.run();
   if (booking == null) {

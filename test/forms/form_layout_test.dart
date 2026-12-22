@@ -545,6 +545,33 @@ void main() {
     });
   });
 
+  test('enter in a file field waits in an empty directory, and submits',
+      () async {
+    final dir = Directory.systemTemp.createTempSync('form_file');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    TuiTester start() {
+      final t = TuiTester(Form([
+        Group([Field.file(key: 'file', title: 'File', initialDir: dir.path)]),
+      ]));
+      addTearDown(t.dispose);
+      return t;
+    }
+
+    var t = start();
+    await t.waitFor((s) => s.contains('(empty)'));
+    await t.press('enter');
+    expect(t.isRunning, isTrue);
+    await t.press('tab');
+    expect(((await t.done()).outcome as FormValues).toMap(), {'file': null});
+
+    File(p.join(dir.path, 'a.txt')).createSync();
+    t = start();
+    await t.waitFor((s) => s.contains('a.txt'));
+    await t.press('enter');
+    final values = (await t.done()).outcome as FormValues;
+    expect(values.get<String>('file'), endsWith('a.txt'));
+  });
+
   test('a file field opens a directory and returns the chosen file', () async {
     final dir = Directory.systemTemp.createTempSync('form_file');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -557,15 +584,23 @@ void main() {
           initialDir: dir.path,
           validate: (path) => path == null ? 'Choose a file.' : null,
         ),
+        Field.confirm(key: 'next', title: 'Next'),
       ]),
     ]));
     addTearDown(t.dispose);
     await t.waitFor((s) => s.contains('[dir]  sub'));
+    expect(t.screen, contains('enter open'));
+    await t.press('tab');
+    expect(t.screen, contains('✗ Choose a file.'), reason: 'tab only leaves');
     await t.press('enter');
-    expect(t.screen, contains('✗ Choose a file.'));
-    await t.press('right');
+    expect(t.screen, contains('✗ Choose a file.'), reason: 'opens, no choice');
     await t.waitFor((s) => s.contains('notes.txt'));
-    await t.press('right');
+    expect(t.screen, contains('enter choose'));
+    await t.press('enter');
+    expect(t.screen, contains('› Next'));
+    expect(t.screen, contains('(•) notes.txt'));
+    await t.press('shift+tab');
+    await t.press('tab');
     await t.press('enter');
     final values = (await t.done()).outcome as FormValues;
     expect(values.get<String>('file'), endsWith(p.join('sub', 'notes.txt')));
