@@ -62,7 +62,7 @@ depend on the package, so they do not count people.
 |---|---|---|---|
 | [dart_tui](https://pub.dev/packages/dart_tui/versions) | 3.3.0, 26 Nov 2026 | Mar 2026 | 12 |
 | [nocterm](https://pub.dev/packages/nocterm/versions) | 0.9.0, 10 Aug 2026 | Sep 2025 | 18 |
-| [mason_logger](https://pub.dev/packages/mason_logger/versions) | 0.3.6, 15 Sep 2026 | Jul 2022 | 3 |
+| [mason_logger](https://pub.dev/packages/mason_logger/versions) | 0.3.6, 15 Sep 2026 | Nov 2021 (0.1.0 in Jul 2022) | 3 |
 | [interact](https://pub.dev/packages/interact/versions) | 2.2.0, 5 Feb 2023 | Dec 2020 | 0 |
 | [prompts](https://pub.dev/packages/prompts/versions) | 2.0.0, 5 Jun 2021 | May 2018 | 0 ([repo archived](https://github.com/thosakwe/prompts)) |
 | [dart_console](https://pub.dev/packages/dart_console/versions) | 5.1.2, 26 Oct 2026 | Aug 2019 | 5 |
@@ -89,7 +89,7 @@ win32.
 
 | Package | Prompts | Synchronous |
 |---|---|---|
-| dart_tui | [Text, yes/no, pick one, pick many](https://github.com/codenameakshay/dart_tui/blob/v3.3.0/lib/src/prompts.dart#L50), and [forms](https://github.com/codenameakshay/dart_tui/blob/v3.3.0/lib/src/forms/form.dart#L19) | [Yes](https://github.com/codenameakshay/dart_tui/blob/v3.3.0/lib/src/prompts.dart#L209), and async |
+| dart_tui | [Text, yes/no, pick one, pick many](https://github.com/codenameakshay/dart_tui/blob/v3.3.0/lib/src/prompts.dart#L50), [forms](https://github.com/codenameakshay/dart_tui/blob/v3.3.0/lib/src/forms/form.dart#L19) and a [mason_logger-shaped `Logger`](https://github.com/codenameakshay/dart_tui/blob/v3.3.0/lib/src/cli.dart#L114) | [Yes](https://github.com/codenameakshay/dart_tui/blob/v3.3.0/lib/src/prompts.dart#L209) ([sync twins](https://github.com/codenameakshay/dart_tui/blob/v3.3.0/lib/src/cli.dart#L457)), and async |
 | nocterm | One-shot prompts: not found. You build the screen from parts such as [`TextField`](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/text_field.dart#L109) | Not found |
 | mason_logger | [Text, hidden text, list of texts, yes/no, pick one, pick many](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/mason_logger.dart#L185) | [Yes](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/mason_logger.dart#L185) |
 | interact | [Text, password, yes/no, pick one, pick many, sort](https://github.com/frencojobs/interact/blob/v2.2.0/README.md#components) | [Yes](https://github.com/frencojobs/interact/blob/v2.2.0/lib/src/framework/component.dart#L39) |
@@ -164,12 +164,12 @@ Browser support was not found in dart_tui.
 
 | Package | With no terminal | Colour detection |
 |---|---|---|
-| dart_tui | [Plain mode](https://github.com/codenameakshay/dart_tui/blob/v3.3.0/lib/src/plain.dart#L20): prompts ask numbered line questions, with no escape codes | [`NO_COLOR`, `FORCE_COLOR`, `TERM` and more](https://github.com/codenameakshay/dart_tui/blob/v3.3.0/lib/src/color_detect.dart#L6) |
+| dart_tui | [Plain mode](https://github.com/codenameakshay/dart_tui/blob/v3.3.0/lib/src/plain.dart#L20): prompts ask plain line questions (numbered for choices), with no escape codes | [`NO_COLOR`, `FORCE_COLOR`, `TERM` and more](https://github.com/codenameakshay/dart_tui/blob/v3.3.0/lib/src/color_detect.dart#L6) |
 | nocterm | Plain mode: not found. It [assumes 80×24](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/backend/stdio_backend.dart#L90) and draws as usual | [True colour or 256 colours](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/utils/terminal_color_support_internal.dart#L3). `NO_COLOR`: not found |
-| mason_logger | [Progress stops moving](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/progress.dart#L72). Prompts [throw a clear error](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/mason_logger.dart#L542) | [On or off](https://github.com/dart-lang/tools/blob/io-v1.1.0/pkgs/io/lib/src/ansi_code.dart#L20), from `package:io`. `NO_COLOR`: not found |
-| interact | Not found. A piped `Select` still wrote cursor codes | [On or off](https://github.com/frencojobs/tint/blob/v2.0.1/lib/src/supports_ansi_io.dart#L9), from `package:tint`. `NO_COLOR`: not found |
+| mason_logger | [Progress stops moving](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/progress.dart#L72). `prompt` and `confirm` [throw a clear error](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/mason_logger.dart#L542); the other prompts fail on [raw stdin](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/mason_logger.dart#L336) when stdin is piped | [On or off](https://github.com/dart-lang/tools/blob/io-v1.1.0/pkgs/io/lib/src/ansi_code.dart#L20), from `package:io`. `NO_COLOR`: not found |
+| interact | Not found. A piped `Select` still [wrote cursor codes](https://github.com/frencojobs/interact/blob/v2.2.0/lib/src/select.dart#L65) | [On or off](https://github.com/frencojobs/tint/blob/v2.0.1/lib/src/supports_ansi_io.dart#L9), from `package:tint`. `NO_COLOR`: not found |
 | prompts | [Numbered choices](https://github.com/thosakwe/prompts/blob/2.0.0/lib/prompts.dart#L391) without ANSI support. Piped input [throws](https://github.com/thosakwe/prompts/blob/2.0.0/lib/prompts.dart#L60) | [On or off](https://github.com/dart-lang/tools/blob/io-v1.1.0/pkgs/io/lib/src/ansi_code.dart#L20), from `package:io`, and a `color` flag. `NO_COLOR`: not found |
-| dart_console | [The progress bar is not drawn](https://github.com/onepub-dev/dart_console/blob/5.1.2/lib/src/progressbar.dart#L68). [Key reads stop at the end of input](https://github.com/onepub-dev/dart_console/blob/5.1.2/CHANGELOG.md) | Not found |
+| dart_console | [The progress bar is not drawn](https://github.com/onepub-dev/dart_console/blob/5.1.2/lib/src/progressbar.dart#L68). [Key reads stop at the end of input](https://github.com/onepub-dev/dart_console/blob/5.1.2/lib/src/console.dart#L390) | Not found |
 | cli_completion | Does not draw a screen | Does not apply |
 
 The piped results are from small test programs run on macOS on 22 December 2026.

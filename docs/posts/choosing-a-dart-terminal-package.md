@@ -86,10 +86,10 @@ nocterm works like Flutter. You write components, call `setState`, and lay thing
 out with `Row`, `Column` and `Expanded`. It also has markdown, images, navigation
 and text selection.
 
-dart_tui follows the Elm style, like Bubble Tea in Go. You write a model, an
-`update` function that returns the next model, and a `view` function that returns
-text. It has 17 components, such as a table, a tree and a filtered list. Its
-layout is simpler: you join blocks of text.
+dart_tui follows the Elm style. You write a model, an `update` function that
+returns the next model, and a `view` function for what to draw. It has 17
+components, such as a table, a tree and a filtered list. Its layout is simpler:
+you join blocks of text.
 
 Both reload your code while the app runs, and both have test tools that send keys
 and read the screen.
