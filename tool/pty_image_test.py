@@ -82,6 +82,32 @@ class ImagePtyTest(unittest.TestCase):
         self.assert_clean_end(probe)
         self.assertEqual(probe.data.count(SEND), 1)
 
+    def test_suspend_and_resume_re_sends_and_removes_once(self) -> None:
+        probe = self.start(TERM="xterm-ghostty")
+        probe.read_until(SEND)
+        probe.send(b"\x1a")
+        probe.wait_for_stop()
+        stopped = bytes(probe.data)
+        self.assert_cooked_mode(probe)
+        self.assertIn(b"\x1b[?1049l", stopped)
+        self.assertNotIn(DELETE, stopped)
+        probe.continue_process()
+        probe.read_until_count(SEND, 2)
+        resumed = bytes(probe.data)[len(stopped):]
+        self.assertIn(b"\x1b[?1049h", resumed)
+        self.assertGreater(resumed.index(SEND), resumed.index(b"\x1b[?1049h"))
+        probe.send(b"q")
+        output = probe.finish()
+        sent = set(re.findall(re.escape(SEND) + rb"(\d+)", output))
+        deleted = re.findall(re.escape(DELETE) + rb"(\d+)", output)
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(deleted, list(sent))
+        self.assertGreater(output.index(DELETE), output.rindex(b"\x1b[?1049h"))
+        self.assertLess(output.index(DELETE), output.rindex(b"\x1b[?1049l"))
+        self.assertGreater(output.rindex(b"\x1b[?25h"),
+                           output.rindex(b"\x1b[?25l"))
+        self.assert_cooked_mode(probe)
+
     def test_other_terminals_get_no_picture_data(self) -> None:
         for name, env, shown in [
             ("tmux", {"TERM": "tmux-256color", "TMUX": "x"}, "▀"),

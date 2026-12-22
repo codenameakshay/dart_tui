@@ -36,6 +36,7 @@ void main() {
       <ProgramOption>[],
       [withCellRenderer()],
       [withAltScreen()],
+      [withoutRenderer()],
     ]) {
       final seen = <Msg>[];
       final text = await run(options, seen);
