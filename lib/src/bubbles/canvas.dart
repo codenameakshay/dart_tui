@@ -335,11 +335,13 @@ final class _Grid {
     if (end > start + 1) _chars.fillRange(start, end, ' ');
   }
 
-  /// Adds the zero-width [mark] to the grapheme at [cell]. Control characters
-  /// and joiners that could change its width are dropped.
+  /// Adds the zero-width [mark] to the grapheme at [cell]. Control characters,
+  /// joiners that could change its width, and zero-width spaces are dropped.
   void combine(int cell, String mark) {
     for (final rune in mark.runes) {
-      if (rune < 0xa0 || rune == 0x200d) return;
+      if (rune < 0xa0 || rune == 0x200b || rune == 0x200d || rune == 0xfeff) {
+        return;
+      }
     }
     final joined = _chars[cell] + mark;
     if (graphemeWidth(joined) == graphemeWidth(_chars[cell])) {

@@ -210,9 +210,9 @@ void main() {
       defaultHideCursor: false,
     )
       ..render(View(content: 'xyz'))
-      ..render(View(content: '\ufeffab'));
+      ..render(View(content: '\ufeffa\u200bb'));
     expect(_screen('$sink', 4, 1).single, ['a', 'b', ' ', ' ']);
-    expect((Canvas(4, 1)..paint(0, 0, 'ab\ufeff')).render(), 'ab  ');
+    expect((Canvas(4, 1)..paint(0, 0, 'a\u200bb\ufeff')).render(), 'ab  ');
   });
 
   test('colour codes before a mark do not change the width', () {

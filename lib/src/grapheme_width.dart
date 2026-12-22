@@ -2,9 +2,15 @@ import 'package:characters/characters.dart';
 
 /// Returns the number of terminal cells occupied by one grapheme cluster.
 ///
-/// An emoji takes two. Any other cluster takes one for its first letter, or two
-/// when that is wide, and one for each spacing mark or joined letter after it,
-/// so a cluster such as `न्दी` takes three. Terminals add them up in the same way.
+/// A control character, and a zero-width character such as U+200B on its own,
+/// takes none. An emoji takes two. Any other cluster takes one for its first
+/// letter, or two when that is wide, and one for each spacing mark or joined
+/// letter after it, so a cluster such as `न्दी` takes three.
+///
+/// Measured by cursor position, tmux 3.4, xterm, libvterm, Apple Terminal, and
+/// xterm.js without its grapheme addon do the same. Others differ: Ghostty 1.4
+/// gives some joined letters fewer cells, and tmux 3.8 with utf8proc and the
+/// grapheme addon of xterm.js give most spacing marks none.
 int graphemeWidth(String grapheme) {
   if (grapheme.isEmpty) return 0;
 
@@ -52,8 +58,7 @@ int textWidth(String text) {
 }
 
 bool _isZeroWidth(int rune) =>
-    rune == 0x200c ||
-    rune == 0x200d ||
+    (rune >= 0x200b && rune <= 0x200d) ||
     (rune >= 0x0000 && rune <= 0x001f) ||
     (rune >= 0x007f && rune <= 0x009f) ||
     (rune >= 0x0300 && rune <= 0x036f) ||

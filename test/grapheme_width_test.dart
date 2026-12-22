@@ -141,8 +141,14 @@ void main() {
           text.characters.fold(0, (sum, char) => sum + graphemeWidth(char)));
     });
 
+    test('zero-width space takes no cell', () {
+      // None after a letter in tmux 3.4 and 3.8, xterm, libvterm, xterm.js with
+      // its Unicode 11 addon and Ghostty. One in Apple Terminal.
+      expect(textWidth('\u200b'), 0);
+      expect(textWidth('a\u200bb'), 2);
+    });
+
     test('other marks and sequences keep their width', () {
-      expect(textWidth('\u200b'), 1);
       expect(textWidth('\u0e34'), 1); // Thai vowel without a letter
       expect(textWidth('⛹\u200d♀'), 1);
       // Two in all of them, but it joins a letter before it once colour codes
