@@ -119,14 +119,15 @@ void main() {
           '$bg|$open${close}abc$_reset$bg$_reset$bg|$_reset',
         );
       }
-      // A style that ends in a full reset ends the outer one too, as always.
+      // A full reset in the text, or a cut inside its style, ends the outer
+      // style too. The right border starts it again.
       expect(
-        style.render('\x1b[1mab$_reset\nabcdef').split('\n')[2],
-        '$bg|abc|$_reset',
+        style.render('\x1b[1mab$_reset\nabcdef').split('\n').sublist(1, 3),
+        ['$bg|\x1b[1mab$_reset $bg|$_reset', '$bg|abc|$_reset'],
       );
       expect(
         style.render('\x1b[1mabc${_reset}def').split('\n')[1],
-        '$bg|\x1b[1mabc$_reset|$_reset',
+        '$bg|\x1b[1mabc$_reset$bg|$_reset',
       );
     });
 
@@ -333,10 +334,16 @@ void main() {
       }
     }
 
-    test('a bordered child in a one-row pane renders', () {
+    test('a bordered child in a one-row pane keeps its width', () {
       const h = 1;
-      expect(const Style(border: Border.normal, height: h - 2).render('text'),
-          '++\n++');
+      const style = Style(border: Border.normal, height: h - 2);
+      expect(style.render('text'), '+----+\n+----+');
+      expect(style.withWidth(6).render('text'), '+------+\n+------+');
+      expect(style.withWidth(6).withBorderTitle('T').render(''),
+          '+T-----+\n+------+');
+      expect(const Style(border: Border.normal, maxHeight: 0).render('ab'),
+          '+--+\n+--+');
+      expect(style.withBorder(Border.none).render('text'), '');
     });
 
     test('one negative side does not make the blank rows narrower', () {

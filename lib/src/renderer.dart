@@ -858,9 +858,9 @@ final class CellRenderer implements TeaRenderer {
       while (i < raw.length) {
         if (raw[i] == '\x1b') {
           // Consume the escape sequence
-          final seq = _consumeEscape(raw, i);
-          state.accept(seq.raw);
-          i += seq.length;
+          final end = undrawnEscapeEnd(raw, i);
+          state.accept(raw.substring(i, end));
+          i = end;
         } else {
           final nextEscape = raw.indexOf('\x1b', i);
           final plainEnd = nextEscape < 0 ? raw.length : nextEscape;
@@ -966,53 +966,4 @@ List<_Cell> _truncateCells(List<_Cell> row, int columns) {
     end--;
   }
   return row.sublist(0, end);
-}
-
-// ── Escape sequence parser helper ─────────────────────────────────────────────
-
-final class _EscSeq {
-  const _EscSeq({required this.raw, required this.length});
-  final String raw;
-  final int length;
-}
-
-/// Consume one escape sequence starting at [start] in [s].
-/// Returns the raw sequence and its length.
-_EscSeq _consumeEscape(String s, int start) {
-  // Expect s[start] == '\x1b'
-  if (start + 1 >= s.length) {
-    return const _EscSeq(raw: '\x1b', length: 1);
-  }
-
-  final next = s[start + 1];
-  if (next == '[') {
-    // CSI sequence: \x1b[ ... final_byte (@ through ~, i.e. 0x40-0x7E)
-    var i = start + 2;
-    while (i < s.length && (s.codeUnitAt(i) < 0x40 || s.codeUnitAt(i) > 0x7E)) {
-      i++;
-    }
-    if (i < s.length) i++; // include the final byte
-    final raw = s.substring(start, i);
-    return _EscSeq(raw: raw, length: i - start);
-  } else if (next == ']' || next == 'P') {
-    // OSC strings end with BEL or ST; DCS strings end with ST. Consume the
-    // complete two-byte ST so its trailing backslash cannot become content.
-    final isOsc = next == ']';
-    var i = start + 2;
-    while (i < s.length) {
-      if (isOsc && s[i] == '\x07') {
-        i++;
-        break;
-      }
-      if (s[i] == '\x1b' && i + 1 < s.length && s[i + 1] == '\\') {
-        i += 2;
-        break;
-      }
-      i++;
-    }
-    return _EscSeq(raw: s.substring(start, i), length: i - start);
-  } else {
-    // Single-char escape (e.g. \x1b7, \x1b8)
-    return _EscSeq(raw: s.substring(start, start + 2), length: 2);
-  }
 }

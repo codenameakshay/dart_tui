@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:dart_tui/src/ansi_state.dart';
 import 'package:dart_tui/src/bubbles/style.dart';
 import 'package:test/test.dart';
@@ -125,6 +127,19 @@ void main() {
       });
     }
 
+    test('only ST ends a DCS string', () {
+      expect(stripAnsi('a\x1bPq\x07x\x1b\\b'), 'ab');
+      expect(stripAnsi('a\x1b]0;t\x07b'), 'ab');
+    });
+
+    test('character set sequences are whole controls', () {
+      expect(tokens('\x1b(Bb'), [('\x1b(B', 0, true), ('b', 1, false)]);
+      expect(stripAnsi('a\x1b(B\x1b[mb'), 'ab');
+      expect(tokens('a\x1b('), [('a', 1, false), ('\x1b(', 0, false)]);
+      expect(tokens('\x1b(🙂'), [('\x1b(', 0, false), ('🙂', 2, false)]);
+      expect(stripAnsi('a\x1b(\x1b[31mb'), 'ab');
+    });
+
     test('stripping never joins a broken escape to later text', () {
       // Keeping the first ESC here would leave ESC c, a full terminal reset.
       expect(stripAnsi('\x1b\x1b[31mc'), 'c');
@@ -149,4 +164,104 @@ void main() {
       );
     });
   }
+
+  group('dropEndedStyles', () {
+    String reduced(String sequences) {
+      final state = AnsiStateTracker();
+      for (final token in tokenizeAnsi(sequences)) {
+        state.accept(token.value);
+      }
+      state.dropEndedStyles();
+      return state.openSequence.replaceAll('\x1b', '');
+    }
+
+    test('keeps only what is still on', () {
+      expect(reduced('\x1b[31m\x1b[39m'), '');
+      expect(reduced('\x1b[1;31m\x1b[22m'), '[31m');
+      expect(reduced('\x1b[31m\x1b[32m\x1b[4:3m\x1b[41m'), '[32;4:3;41m');
+      expect(reduced('\x1b[38;2;0;0;1m\x1b[1m\x1b[48;5;0m'),
+          '[38;2;0;0;1;1;48;5;0m');
+      expect(reduced('\x1b[21m\x1b[24m\x1b[53m\x1b[55m'), '');
+    });
+
+    test('keeps the hyperlink', () {
+      expect(reduced('\x1b]8;;u\x1b\\\x1b[1m\x1b[22m'), ']8;;u\\');
+    });
+
+    test('a colour without all its operands does not take the next code', () {
+      expect(reduced('\x1b[38;2;1m\x1b[1m'), '[1m');
+      expect(reduced('\x1b[48;5m\x1b[4m'), '[4m');
+    });
+
+    test('reads colour modes as numbers', () {
+      expect(reduced('\x1b[38;05;196m\x1b[1m'), '[38;05;196;1m');
+      expect(reduced('\x1b[48;02;1;2;3m\x1b[4m'), '[48;02;1;2;3;4m');
+    });
+
+    test('keeps the order of codes it does not know', () {
+      expect(reduced('\x1b[10m\x1b[11m\x1b[10m'), '[11;10m');
+      expect(reduced('\x1b[51m\x1b[54m\x1b[51m'), '[54;51m');
+      // Nothing to undo, so the first place stays.
+      expect(reduced('\x1b[10m\x1b[1m\x1b[10m'), '[10;1m');
+    });
+
+    test('means the same as the sequences it replaces', () {
+      final random = Random(9);
+      const codes = [
+        '0', '', '1', '2', '3', '4', '4:3', '5', '7', '8', '9', '21', '22', //
+        '23', '24', '25', '27', '28', '29', '31', '39', '41', '49', '53', '55',
+        '58;5;0', '59', '94', '104', '38;2;0;0;7', '48;5;0', '38:2::0:1:2',
+        '58:2::1:1:1', '1;31', '22;42', '0;4',
+      ];
+      for (var i = 0; i < 5000; i++) {
+        final sequences = [
+          for (var n = random.nextInt(9); n >= 0; n--)
+            '\x1b[${codes[random.nextInt(codes.length)]}m',
+        ].join();
+        final after = reduced(sequences).replaceAll('[', '\x1b[');
+        expect(_sgrState(after), _sgrState(sequences), reason: sequences);
+      }
+    });
+  });
+}
+
+/// What a terminal has on after [sequences]: attributes and colours by name.
+Map<String, String> _sgrState(String sequences) {
+  const on = {
+    '1': 'bold', '2': 'dim', '3': 'italic', '4': 'underline', '5': 'blink', //
+    '7': 'reverse', '8': 'hidden', '9': 'strike', '21': 'underline',
+    '53': 'overline', '38': 'fg', '48': 'bg', '58': 'line',
+  };
+  const off = {
+    '22': ['bold', 'dim'], '23': ['italic'], '24': ['underline'], //
+    '25': ['blink'], '27': ['reverse'], '28': ['hidden'], '29': ['strike'],
+    '39': ['fg'], '49': ['bg'], '55': ['overline'], '59': ['line'],
+  };
+  final state = <String, String>{};
+  for (final match in RegExp('\x1b\\[([^m]*)m').allMatches(sequences)) {
+    final codes = match[1]!.split(';');
+    while (codes.isNotEmpty) {
+      var value = codes.removeAt(0);
+      final code = value.split(':').first;
+      if (const ['38', '48', '58'].contains(value)) {
+        final operands = codes.first == '2' ? 4 : 2;
+        value = [value, ...codes.take(operands)].join(';');
+        codes.removeRange(0, operands);
+      }
+      final number = int.tryParse(code) ?? 0;
+      if (number == 0) {
+        state.clear();
+      } else if (off[code] case final names?) {
+        names.forEach(state.remove);
+      } else if (number >= 30 && number <= 37 || number >= 90 && number <= 97) {
+        state['fg'] = value;
+      } else if (number >= 40 && number <= 47 ||
+          number >= 100 && number <= 107) {
+        state['bg'] = value;
+      } else {
+        state[on[code]!] = value;
+      }
+    }
+  }
+  return state;
 }
