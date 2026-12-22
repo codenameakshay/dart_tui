@@ -1438,7 +1438,8 @@ String truncateLeft(String s, int maxWidth) {
       if (keeping) kept.write(token.value);
       continue;
     }
-    if (!keeping && dropped + token.width <= dropWidth) {
+    // One that only partly fits is dropped whole.
+    if (!keeping && (dropped < dropWidth || token.width == 0)) {
       dropped += token.width;
       continue;
     }

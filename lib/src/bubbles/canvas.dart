@@ -178,9 +178,10 @@ final class Canvas {
       final charWidth = graphemeWidth(char);
       if (col >= 0) {
         gridRow[col] = _Cell(char: char, ansiOpen: ansiOpen);
-        // If double width, mark next cell as null to skip it during rendering.
-        if (charWidth == 2 && col + 1 < gridRow.length) {
-          gridRow[col + 1] = null;
+        // Mark the other cells of a wide cluster as null to skip them during
+        // rendering.
+        for (var i = 1; i < charWidth && col + i < gridRow.length; i++) {
+          gridRow[col + i] = null;
         }
       }
       col += charWidth;
