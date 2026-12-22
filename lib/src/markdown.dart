@@ -6,8 +6,11 @@ import 'package:characters/characters.dart';
 import 'bubbles/style.dart';
 import 'bubbles/viewport.dart' show ViewportModel;
 import 'grapheme_width.dart';
+import 'markdown_highlight.dart';
 import 'markdown_parser.dart';
 import 'msg.dart';
+
+export 'markdown_highlight.dart' show SyntaxStyles, highlightCode;
 
 /// Style configuration for [renderMarkdown].
 ///
@@ -24,6 +27,7 @@ final class MarkdownStyles {
     this.strikethrough = const Style(),
     this.code = const Style(),
     this.codeBlock = const Style(),
+    this.syntax = const SyntaxStyles(),
     this.link = const Style(),
     this.linkUrl = const Style(),
     this.image = const Style(),
@@ -57,6 +61,10 @@ final class MarkdownStyles {
 
   /// Applied to fenced and indented code blocks.
   final Style codeBlock;
+
+  /// Applied on top of [codeBlock] to fenced code in a language that
+  /// [highlightCode] knows.
+  final SyntaxStyles syntax;
 
   /// Applied to the text of links.
   final Style link;
@@ -108,6 +116,7 @@ final class MarkdownStyles {
     strikethrough: Style(isStrikethrough: true),
     code: Style(adaptiveForeground: _orange),
     codeBlock: Style(adaptiveForeground: _soft),
+    syntax: SyntaxStyles.defaults,
     link: Style(adaptiveForeground: _blue, isUnderline: true),
     linkUrl: Style(adaptiveForeground: _muted),
     image: Style(adaptiveForeground: _muted, isItalic: true),
@@ -159,6 +168,7 @@ final class MarkdownStyles {
     Style? strikethrough,
     Style? code,
     Style? codeBlock,
+    SyntaxStyles? syntax,
     Style? link,
     Style? linkUrl,
     Style? image,
@@ -179,6 +189,7 @@ final class MarkdownStyles {
         strikethrough: strikethrough ?? this.strikethrough,
         code: code ?? this.code,
         codeBlock: codeBlock ?? this.codeBlock,
+        syntax: syntax ?? this.syntax,
         link: link ?? this.link,
         linkUrl: linkUrl ?? this.linkUrl,
         image: image ?? this.image,
@@ -262,7 +273,7 @@ String renderMarkdown(
     hyperlinks: !plain && (hyperlinks ?? detectHyperlinks()),
   );
   final lines =
-      renderer.blocks(document.blocks, width, _textStyle(styles.text));
+      renderer.blocks(document.blocks, width, textOnlyStyle(styles.text));
   while (lines.isNotEmpty && lines.last.isEmpty) {
     lines.removeLast();
   }
@@ -331,7 +342,7 @@ final class _Renderer {
 
   /// [style] on top of [base].
   Style _over(Style style, Style base) =>
-      _cache[(style, base)] ??= _textStyle(style, base);
+      _cache[(style, base)] ??= textOnlyStyle(style, base);
 
   String _paint(String text, Style style, [String? url]) {
     if (plain || text.isEmpty) return text;
@@ -387,14 +398,35 @@ final class _Renderer {
   List<String> _code(MdCode code, int width, Style base) {
     final style = _over(styles.codeBlock, base);
     final indent = width - 2 < _minContent ? '' : '  ';
+    final text = code.lines.join('\n').replaceAll('\t', '    ');
+    // One list of runs for each line.
+    final lines = [<_Run>[]];
+    void add(int start, int end, Style style) {
+      final parts = text.substring(start, end).split('\n');
+      for (var i = 0; i < parts.length; i++) {
+        if (i > 0) lines.add([]);
+        if (parts[i].isNotEmpty) lines.last.add(_Run(parts[i], style));
+      }
+    }
+
+    var at = 0;
+    if (!plain) {
+      for (final token in tokenizeCode(text, code.language)) {
+        add(at, token.start, style);
+        add(token.start, token.end,
+            _over(syntaxStyle(styles.syntax, token.kind), style));
+        at = token.end;
+      }
+    }
+    add(at, text.length, style);
     return [
-      for (final line in code.lines)
-        for (final part in _wrap(
-          [_Run(line.replaceAll('\t', '    '), style)],
-          width - indent.length,
-          words: false,
-        ))
-          part.width == 0 ? '' : '$indent${part.text}',
+      if (code.lines.isNotEmpty)
+        for (final line in lines)
+          if (line.isEmpty)
+            ''
+          else
+            for (final part in _wrap(line, width - indent.length, words: false))
+              part.width == 0 ? '' : '$indent${part.text}',
     ];
   }
 
@@ -841,52 +873,4 @@ final class _Renderer {
     }
     return Iterable.generate(text.length, (i) => text[i]);
   }
-}
-
-/// The colours and attributes of [style], with those of [base] where [style]
-/// has none. Layout is dropped.
-///
-/// Unlike [Style.inherit], a colour of any kind replaces the colour of [base],
-/// so an RGB colour wins over an adaptive one.
-Style _textStyle(Style style, [Style base = const Style()]) {
-  final fg = style.foregroundComplete != null ||
-          style.adaptiveForeground != null ||
-          style.foregroundRgb != null ||
-          style.foreground256 != null
-      ? style
-      : base;
-  final bg = style.backgroundComplete != null ||
-          style.adaptiveBackground != null ||
-          style.backgroundRgb != null ||
-          style.background256 != null
-      ? style
-      : base;
-  final line =
-      style.underlineStyle != null || style.isUnderline != null ? style : base;
-  return Style(
-    foreground256: fg.foreground256,
-    foregroundRgb: fg.foregroundRgb,
-    foregroundComplete: fg.foregroundComplete,
-    adaptiveForeground: fg.adaptiveForeground,
-    background256: bg.background256,
-    backgroundRgb: bg.backgroundRgb,
-    backgroundComplete: bg.backgroundComplete,
-    adaptiveBackground: bg.adaptiveBackground,
-    isBold: style.isBold ?? base.isBold,
-    isDim: style.isDim ?? base.isDim,
-    isItalic: style.isItalic ?? base.isItalic,
-    isUnderline: line.isUnderline,
-    underlineStyle: line.underlineStyle,
-    underlineColor: style.underlineColor ?? base.underlineColor,
-    underlineSpaces: line.underlineSpaces,
-    isStrikethrough: style.isStrikethrough ?? base.isStrikethrough,
-    strikethroughSpaces: style.isStrikethrough != null
-        ? style.strikethroughSpaces
-        : base.strikethroughSpaces,
-    isReverse: style.isReverse ?? base.isReverse,
-    isBlink: style.isBlink ?? base.isBlink,
-    isOverline: style.isOverline ?? base.isOverline,
-    profile: style.profile ?? base.profile,
-    inline: true,
-  );
 }
