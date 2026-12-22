@@ -688,7 +688,11 @@ int _escapeLength(String code, int i, {bool dart = false}) {
     if (!hex(i + 2 + n)) return 2;
   }
   // Keep both halves of a surrogate pair together.
-  if (kind & 0xfc00 == 0xd800 && i + 2 < code.length) return 3;
+  if (kind & 0xfc00 == 0xd800 &&
+      i + 2 < code.length &&
+      code.codeUnitAt(i + 2) & 0xfc00 == 0xdc00) {
+    return 3;
+  }
   return 2 + digits;
 }
 
@@ -979,8 +983,13 @@ final class _Shell extends _Scanner {
   static final _assignment =
       RegExp(r'[A-Za-z_]\w{0,99}(?:\[[^\]\s]{0,99}\])?\+?=');
 
+  static final _leadingTabs = RegExp('^\t+');
+
   final _stack = [_ShellContext.code];
   final _parens = [0];
+
+  /// How many backtick contexts are on [_stack].
+  int _backticks = 0;
   final _pending = <({String end, bool tabs, bool raw})>[];
 
   /// Whether the next word is a command.
@@ -1010,11 +1019,12 @@ final class _Shell extends _Scanner {
   void _push(_ShellContext context) {
     _stack.add(context);
     _parens.add(0);
+    if (context == _ShellContext.backtick) _backticks++;
     if (context != _ShellContext.quotes) _command = true;
   }
 
   void _pop() {
-    _stack.removeLast();
+    if (_stack.removeLast() == _ShellContext.backtick) _backticks--;
     _parens.removeLast();
     _command = false;
   }
@@ -1039,8 +1049,12 @@ final class _Shell extends _Scanner {
       case 0x60: // `
         _backtick();
       case 0x5c: // \
-        // Not between the halves of a surrogate pair.
-        pos += at(pos + 1) & 0xfc00 == 0xd800 ? 3 : 2;
+        // Keep surrogate pairs and CRLF line continuations together.
+        final next = at(pos + 1);
+        pos += (next & 0xfc00 == 0xd800 && at(pos + 2) & 0xfc00 == 0xdc00) ||
+                (next == 0x0d && at(pos + 2) == _newline)
+            ? 3
+            : 2;
         if (at(pos - 1) != _newline) _command = false;
       case 0x26 when at(pos + 1) == 0x3e: // &>
         pos++;
@@ -1106,7 +1120,7 @@ final class _Shell extends _Scanner {
         final stop = lineEnd(pos);
         var line = code.substring(pos, stop);
         if (line.endsWith('\r')) line = line.substring(0, line.length - 1);
-        if (document.tabs) line = line.replaceFirst(RegExp('^\t+'), '');
+        if (document.tabs) line = line.replaceFirst(_leadingTabs, '');
         final start = pos;
         if (line == document.end) {
           pos = stop;
@@ -1201,12 +1215,13 @@ final class _Shell extends _Scanner {
     add(SyntaxKind.variable, pos - 1);
     if (_stack.last == _ShellContext.backtick) {
       _pop();
-    } else if (_stack.contains(_ShellContext.backtick)) {
+    } else if (_backticks > 0) {
       // Closes the outer one, around a quote that was left open.
       while (_stack.removeLast() != _ShellContext.backtick) {
         _parens.removeLast();
       }
       _parens.removeLast();
+      _backticks--;
       _command = false;
     } else {
       _push(_ShellContext.backtick);
@@ -1405,7 +1420,7 @@ final class _Diff extends _Scanner {
     }
   }
 
-  bool _isPlus(int i) => code.startsWith('+++ ', i <= code.length ? i : 0);
+  bool _isPlus(int i) => i < code.length && code.startsWith('+++ ', i);
 
   static int _count(String? lines) =>
       lines == null ? 1 : int.tryParse(lines) ?? 0;

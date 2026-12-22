@@ -311,6 +311,11 @@ void main() {
               syntax: SyntaxStyles(number: Style(isBlink: true))));
       expect(out, '  \x1b[5m1\x1b[0m');
     });
+
+    test('a diff whose last line is a header does not throw', () {
+      final out = render('```diff\n+++ a\n--- b\n```');
+      expect(stripAnsi(out), '  +++ a\n  --- b');
+    });
   });
 
   test('the files of this package keep their text', () {
@@ -388,6 +393,37 @@ void main() {
         expect(time.elapsedMilliseconds, lessThan(5000),
             reason: '$language $piece');
       }
+    }
+  });
+
+  test('a diff that ends in a header line keeps every line', () {
+    check('+++ a\n--- b', 'diff', 'eof header check');
+    expect(tokens('diff', '+++ a\n--- b'), '{ins +++ a}\n{del --- b}');
+    check('+++ a\r\n--- b', 'diff', 'crlf eof header check');
+  });
+
+  test('an escape keeps a surrogate pair whole', () {
+    check('"\\\uD800\uD83D\uDE00"', 'dart', 'lone high before pair');
+    check("'\\\uD800\uD83D\uDE00'", 'dart', 'lone high before pair single');
+    expect(tokens('dart', "'\\\uD83D\uDE00'"),
+        "{str '}{esc \\\uD83D\uDE00}{str '}");
+    check('"\\\uD800\uD83D\uDE00"', 'json', 'lone high before pair json');
+    check('\\\uD800\uD83D\uDE00', 'sh', 'shell lone high before pair');
+  });
+
+  test('a shell line continuation keeps its newline and CRLF', () {
+    expect(
+        tokens('sh', 'a \\\uD800\necho hi'), '{fun a} \\\uD800\n{fun echo} hi');
+    expect(tokens('sh', 'a \\\r\n  --flag'), '{fun a} \\\r\n  {pro --flag}');
+  });
+
+  test('nested backticks in substitutions take linear time', () {
+    for (final piece in [r'$(', r'"$(']) {
+      check(piece * 1000 + '`' * 1000, 'sh', piece);
+      final code = piece * 60000 + '`' * 60000;
+      final time = Stopwatch()..start();
+      tokenizeCode(code, 'sh');
+      expect(time.elapsedMilliseconds, lessThan(1000), reason: piece);
     }
   });
 }
