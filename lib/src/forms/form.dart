@@ -149,8 +149,8 @@ final class Form extends Model implements OutcomeModel<FormValues> {
   /// It runs when the user leaves a page, for the fields of that page, and on
   /// submit, for all fields. By then each of those fields has passed its own
   /// `validate`; the form waits for an [AsyncCheck] only when these rules hold
-  /// too. Fields on later pages still have their first value, and hidden
-  /// fields have none. It can run often, so it must be quick.
+  /// too. Fields on other pages can still be empty, and hidden fields have no
+  /// value. It can run often, so it must be quick.
   ///
   /// The form shows every error it returns for those fields and goes to the
   /// first one, in plain mode by asking that field again. Any changed value
@@ -336,11 +336,7 @@ final class Form extends Model implements OutcomeModel<FormValues> {
         if (answered == null) return null;
         form = form._answered(gi, fi, answered);
       }
-      if (_validate == null ||
-          gi == form.groups.length - 1 ||
-          (form.groups[gi].hidden?.call(form._rawValues) ?? false)) {
-        continue;
-      }
+      if (_validate == null || gi == form.groups.length - 1) continue;
       final settled = await form._settlePlain(io, [gi]);
       if (settled == null) return null;
       form = settled;
@@ -360,12 +356,9 @@ final class Form extends Model implements OutcomeModel<FormValues> {
       if (form._firstProblem(pages) ?? form._brokenRules(pages).firstOrNull
           case (final gi, final fi, final error)?) {
         io.writeln('✗ $error');
-        final answered = await askPlainField(
-          form.groups[gi].fields[fi],
-          io,
-          values,
-          requireInput: true,
-        );
+        final field = form.groups[gi].fields[fi];
+        if (!canAskPlain(field)) return null; // Nothing can make it right.
+        final answered = await askPlainField(field, io, values);
         if (answered == null) return null;
         form = form._answered(gi, fi, answered);
       } else if (form._unchecked(pages).firstOrNull
@@ -525,26 +518,19 @@ final class Form extends Model implements OutcomeModel<FormValues> {
     ];
   }
 
-  Form _clearRuleErrors([Iterable<int>? pages]) {
+  Form _clearRuleErrors() {
     if (_ruleErrors.isEmpty) return this;
-    final scope = pages?.toSet();
-    final kept = scope == null ? <String, String>{} : {..._ruleErrors};
-    FormField clear(FormField field) {
-      final old = _ruleErrors[field.key];
-      kept.remove(field.key);
-      // An async check can have put its own error there since.
-      return old != null &&
-              field.error == old &&
-              _checkOf(field)?.status != _CheckStatus.failed
-          ? field.withError(null)
-          : field;
-    }
-
-    return _copy(ruleErrors: kept, groups: [
-      for (final (gi, g) in groups.indexed)
-        scope != null && !scope.contains(gi)
-            ? g
-            : g._withFields([for (final field in g.fields) clear(field)]),
+    // An async check can have put its own error there since.
+    bool isRule(FormField field) =>
+        field.error != null &&
+        field.error == _ruleErrors[field.key] &&
+        _checkOf(field)?.status != _CheckStatus.failed;
+    return _copy(ruleErrors: const {}, groups: [
+      for (final g in groups)
+        g._withFields([
+          for (final field in g.fields)
+            isRule(field) ? field.withError(null) : field,
+        ]),
     ]);
   }
 
@@ -569,7 +555,6 @@ final class Form extends Model implements OutcomeModel<FormValues> {
         fieldIndex: fi,
         isWaiting: false,
         ruleErrors: {
-          ..._ruleErrors,
           for (final (gi, fi, error) in broken)
             groups[gi].fields[fi].key!: error,
         },
@@ -738,7 +723,7 @@ final class Form extends Model implements OutcomeModel<FormValues> {
     final pages = next != null
         ? [groupIndex]
         : [for (var i = 0; i < groups.length; i++) i];
-    final fresh = _clearRuleErrors(pages);
+    final fresh = _clearRuleErrors();
     if (fresh._holdUp(pages, asyncOnly: next != null && _validate == null)
         case final held?) {
       return held;
@@ -813,38 +798,24 @@ final class Form extends Model implements OutcomeModel<FormValues> {
     if (!canEdit) return (current, null);
     final (gi, fi) = (current.groupIndex, current.fieldIndex);
     final (edited, cmd) = editField(active, msg, current._activeWidth(values));
-    var next = current._replace(gi, fi, edited)._recompute();
-    final changed = !_sameValue(next.groups[gi].fields[fi].value, active.value);
-    if (changed) next = next._clearRuleErrors();
-    if (isChoice) {
-      final nv = next._rawValues;
-      final groupVisible = !(next.groups[gi].hidden?.call(nv) ?? false);
-      if (groupVisible && !next.groups[gi].fields[fi].isHidden(nv)) {
-        final (gone, goCmd) = next._advance();
-        return (gone, batch([cmd, goCmd]));
-      }
-      final (gone, goCmd) = next._leave(groupVisible);
-      final focused = !gone._isWaiting
-          ? gone
-          : groupVisible && gone._lastFocusable(gi, nv) != null
-              ? gone._copy(fieldIndex: gone._lastFocusable(gi, nv))
-              : gone._normalizeFocus();
-      return (focused, batch([cmd, goCmd]));
+    final next =
+        current._replace(gi, fi, edited)._recompute()._normalizeFocus();
+    final (checked, checkCmd) =
+        _sameValue(next.groups[gi].fields[fi].value, active.value)
+            ? (next, null)
+            : next._clearRuleErrors()._scheduleCheck(gi, fi);
+    // The choice can have hidden the field and moved the focus already.
+    if (!isChoice || (next.groupIndex, next.fieldIndex) != (gi, fi)) {
+      return (checked, batch([cmd, checkCmd]));
     }
-    final (checked, checkCmd) = changed
-        ? next._normalizeFocus()._scheduleCheck(gi, fi)
-        : (next._normalizeFocus(), null);
-    return (checked, batch([cmd, checkCmd]));
+    final (gone, goCmd) = checked._advance();
+    return (gone, batch([cmd, checkCmd, goCmd]));
   }
 
-  static bool _sameValue(Object? a, Object? b) {
-    if (a == b) return true;
-    if (a is! List || b is! List || a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
+  /// A multi-select makes a new list each time.
+  static bool _sameValue(Object? a, Object? b) => a is List && b is List
+      ? a.length == b.length && a.indexed.every((e) => e.$2 == b[e.$1])
+      : a == b;
 
   // ── View ──────────────────────────────────────────────────────────────────
 

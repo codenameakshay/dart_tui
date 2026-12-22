@@ -8,6 +8,7 @@ export 'forms/field.dart'
         EnterKey,
         FieldDrawing,
         askPlainField,
+        canAskPlain,
         checkPlainField,
         drawField,
         editField,

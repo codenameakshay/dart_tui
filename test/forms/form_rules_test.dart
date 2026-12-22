@@ -427,40 +427,6 @@ void main() {
     expect(errorOf(form, 'return'), isNull);
   });
 
-  test('going back to an earlier page without editing keeps a rule error',
-      () async {
-    final answers = <Completer<String?>>[];
-    final t = TuiTester(Form([
-      Group([
-        Field.input(
-          key: 'a',
-          title: 'A',
-          initial: '1',
-          validateAsync: AsyncCheck((_) {
-            answers.add(Completer());
-            return answers.last.future;
-          }, debounce: const Duration(hours: 1)),
-        ),
-      ]),
-      Group([Field.input(key: 'b', title: 'B', initial: '2')]),
-    ],
-        validate: (v) => {
-              'b': v.get<String>('a') == '1' && v.get<String>('b') == '2'
-                  ? 'Conflict.'
-                  : null
-            }));
-    addTearDown(t.dispose);
-    await t.press('enter');
-    answers.last.complete(null);
-    await t.waitFor((s) => s.contains('› B'));
-    await t.press('enter');
-    expect(t.screen, contains('✗ Conflict.'));
-    await t.press('shift+tab');
-    await t.press('enter');
-    expect(t.screen, contains('› B'));
-    expect(t.screen, contains('✗ Conflict.'));
-  });
-
   test('cancelled and submitted forms with rules stay editable', () {
     var form = Form([
       Group([Field.input(key: 'a', title: 'A', initial: 'bad')]),
