@@ -453,26 +453,21 @@ void main() {
           .underline()
           .withUnderlineColor(red);
 
-      // Captured from e3a004a: keep exact bytes, including reset placement.
-      // Changed since: the text keeps its underline inside the border.
-      expect(
-        style.render('x'),
-        '\x1b[4m\x1b[58;2;255;0;0m\x1b[48;2;255;0;0m     '
-        '\x1b[0m\x1b[59m\x1b[0m\n'
-        '\x1b[4m\x1b[58;2;255;0;0m\x1b[48;2;255;0;0m '
-        '\x1b[0m\x1b[38;2;255;0;0m\x1b[48;2;255;0;0m+-+'
-        '\x1b[0m\x1b[48;2;255;0;0m \x1b[0m\x1b[59m\x1b[0m\n'
-        '\x1b[4m\x1b[58;2;255;0;0m\x1b[48;2;255;0;0m '
-        '\x1b[0m\x1b[38;2;255;0;0m\x1b[48;2;255;0;0m|\x1b[0m'
-        '\x1b[4m\x1b[58;2;255;0;0mx\x1b[0m'
-        '\x1b[38;2;255;0;0m\x1b[48;2;255;0;0m|\x1b[0m'
-        '\x1b[48;2;255;0;0m \x1b[0m\x1b[59m\x1b[0m\n'
-        '\x1b[4m\x1b[58;2;255;0;0m\x1b[48;2;255;0;0m '
-        '\x1b[0m\x1b[38;2;255;0;0m\x1b[48;2;255;0;0m+-+'
-        '\x1b[0m\x1b[48;2;255;0;0m \x1b[0m\x1b[59m\x1b[0m\n'
-        '\x1b[4m\x1b[58;2;255;0;0m\x1b[48;2;255;0;0m     '
-        '\x1b[0m\x1b[59m\x1b[0m',
-      );
+      // Keep exact bytes, including reset placement. The outer style starts
+      // again after each reset of the margin and border.
+      const outer = '\x1b[4m\x1b[58;2;255;0;0m';
+      const edge = '\x1b[38;2;255;0;0m\x1b[48;2;255;0;0m';
+      const margin = '\x1b[48;2;255;0;0m';
+      const reset = '\x1b[0m';
+      const end = '\x1b[59m\x1b[0m';
+      const right = '$reset$outer$reset$margin $reset$end';
+      expect(style.render('x').split('\n'), [
+        '$outer$margin     $reset$end',
+        '$outer$margin $reset$outer$edge+-+$right',
+        '$outer$margin $reset$outer$edge|$reset${outer}x$edge|$right',
+        '$outer$margin $reset$outer$edge+-+$right',
+        '$outer$margin     $reset$end',
+      ]);
       expect(
         gradientText('ab', const [red, RgbColor(0, 0, 255)]),
         '\x1b[38;2;255;0;0ma\x1b[38;2;0;0;255mb\x1b[0m',

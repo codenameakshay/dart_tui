@@ -286,35 +286,44 @@ void main() {
       expect(runs(line)[1], ('a ', text));
     });
 
-    test('has the same border on both sides next to a margin background', () {
-      const margin = RgbColor(9, 9, 9);
-      final line = base
-          .withMargin(const EdgeInsets.symmetric(horizontal: 1))
-          .withMarginBackground(margin)
-          .render('hi')
-          .split('\n')[1];
-      const side = '38;2;0;255;0';
-      expect(
-          runs(line).sublist(1, 4), [('|', side), ('hi', text), ('|', side)]);
+    test('looks the same next to a margin background', () {
+      const margin = '48;2;9;9;9';
+      for (final style in [
+        base,
+        const Style(
+          isBold: true,
+          foregroundRgb: red,
+          backgroundRgb: blue,
+          border: Border.normal,
+          profile: ColorProfile.trueColor,
+        ),
+        base.withBorderSides(showLeft: false),
+        base.withBorderSides(showRight: false),
+        base.withBorder(Border.none),
+      ]) {
+        final plain = style.render('hi').split('\n');
+        final lines = style
+            .withMargin(const EdgeInsets.symmetric(horizontal: 1))
+            .withMarginBackground(const RgbColor(9, 9, 9))
+            .render('hi')
+            .split('\n');
+        for (final (y, line) in lines.indexed) {
+          final cells = _looks(line);
+          expect(cells.sublist(1, cells.length - 1), _looks(plain[y]));
+          expect(cells.first.$2, endsWith(margin));
+          expect(cells.last, (' ', margin));
+        }
+      }
     });
 
-    test('keeps the style off a margin background without side borders', () {
-      const margin = RgbColor(9, 9, 9);
-      final style = base
-          .underline()
-          .withMargin(const EdgeInsets.symmetric(horizontal: 1))
-          .withMarginBackground(margin);
-      const side = '38;2;0;255;0';
-      const right = (' ', '48;2;9;9;9');
-      const inner = ('hi', '$text underline');
-      List<(String, String)> row(Style style) =>
-          runs(style.render('hi').split('\n')[1]).sublist(1);
-      expect(row(style.withBorderSides(showRight: false)),
-          [('|', side), inner, right]);
-      expect(row(style.withBorderSides(showLeft: false)),
-          [inner, ('|', side), right]);
-      expect(row(style.withBorderSides(showLeft: false, showRight: false)),
-          [inner, right]);
+    test('keeps an underline off the margin background on its right', () {
+      final line = const Style(
+        isUnderline: true,
+        margin: EdgeInsets.symmetric(horizontal: 1),
+        marginBackground: RgbColor(9, 9, 9),
+        profile: ColorProfile.trueColor,
+      ).render('hi');
+      expect(runs(line).sublist(1), [('hi', 'underline'), (' ', '48;2;9;9;9')]);
     });
 
     test('paints the right margin like the left one', () {
@@ -405,6 +414,45 @@ void main() {
       }
     });
 
+    test('has the same border on both sides after a reset in the text', () {
+      const bold = Style(
+        isBold: true,
+        backgroundRgb: blue,
+        border: Border.normal,
+        width: 4,
+        profile: ColorProfile.trueColor,
+      );
+      for (final (style, content) in [
+        (bold, '\x1b[4mab'),
+        (bold, '\x1b[4mab\x1b[0m'),
+        (bold, '\x1b[4mab\x1b[m'),
+        (bold, '\x1b[4mab\x1b[24m'),
+        (bold, '\x1b[4mabcdef'),
+        (bold, '\x1b[4mabcdef\x1b[0m'),
+        (bold.withWordWrap(true), '\x1b[4mabc def\x1b[0m'),
+        (bold.withWordWrap(true), '\x1b[4mabcdef\x1b[0m'),
+      ]) {
+        for (final line in style.render(content).split('\n')) {
+          final cells = _looks(line);
+          expect(cells.first.$2, 'bold 48;2;0;0;255');
+          expect(cells.last.$2, cells.first.$2, reason: line);
+        }
+      }
+    });
+
+    test('adds nothing where the right border was right', () {
+      const style = Style(isBold: true, border: Border.normal);
+      const link = '\x1b]8;;u\x1b\\ab\x1b]8;;\x1b\\';
+      expect(style.render('ab').split('\n')[1], '\x1b[1m|ab|\x1b[0m');
+      expect(style.render(link).split('\n')[1], '\x1b[1m|$link|\x1b[0m');
+      expect(style.render('\x1b[4mab').split('\n')[1],
+          '\x1b[1m|\x1b[4mab\x1b[0m\x1b[1m|\x1b[0m');
+      expect(
+        const Style(border: Border.normal).render('\x1b[4mab\x1b[0m'),
+        '+--+\n|\x1b[4mab\x1b[0m|\n+--+',
+      );
+    });
+
     test('writes the same bytes as before without text styling', () {
       const plain = Style(
         border: Border.normal,
@@ -431,7 +479,7 @@ List<(String, String)> _looks(String line) {
       cells.add((char, look.join(' ')));
     }
     switch (match[1]) {
-      case '0':
+      case '0' || '':
         bold = fg = bg = under = '';
       case '1':
         bold = 'bold';

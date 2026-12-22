@@ -810,32 +810,20 @@ final class Style {
     final maxW = lines.isEmpty ? emptyWidth : _widestLine(lines);
     final horizontal = border.horizontal * maxW;
 
-    // Build ANSI open/close for border characters
+    // The reset after a coloured border also ends the outer style, so that
+    // starts again after it.
     final bOpen = _borderAnsiOpen();
-    final bClose = bOpen.isNotEmpty ? '\x1b[0m' : '';
-    // [bClose] also ends the style of the text, so it starts again after it.
-    final outerOpen = bOpen.isEmpty ? '' : _outerOpen;
-    // The background of a left margin ends that style before the left border.
-    final hasMarginReset = marginBackground != null;
-    final edgeOpen = outerOpen.isEmpty
-        ? bOpen
-        : '${hasMarginReset ? _sgrReset : outerOpen}$bOpen';
-
-    // A right margin has the look of the left one.
-    final rowEnd =
-        margin.right > 0 && !hasMarginReset ? '$bClose$outerOpen' : bClose;
-
-    // That background also ends the style without a left border. Without a
-    // right border, the style of the text ends before the right margin.
-    final textOpen = border.showLeft || hasMarginReset ? outerOpen : '';
-    final noRight = hasMarginReset && outerOpen.isNotEmpty ? bClose : '';
+    final outerOpen = _outerOpen;
+    final bClose = bOpen.isEmpty ? '' : '$_sgrReset$outerOpen';
 
     // Build top edge with optional title
     final String topEdge;
     if (borderTitle.isNotEmpty) {
       topEdge = _buildBorderTitleEdge(
         maxW,
-        outerOpen.isNotEmpty && borderTitle.contains('\x1b') ? edgeOpen : '',
+        bOpen.isNotEmpty && outerOpen.isNotEmpty && borderTitle.contains('\x1b')
+            ? '$outerOpen$bOpen'
+            : '',
       );
     } else {
       topEdge = horizontal;
@@ -847,7 +835,7 @@ final class Style {
     if (border.showTop) {
       final tl = border.showLeft ? border.topLeft : '';
       final tr = border.showRight ? border.topRight : '';
-      out.add('$bOpen$tl$topEdge$tr$rowEnd');
+      out.add('$bOpen$tl$topEdge$tr$bClose');
     }
 
     // Content lines with optional side borders
@@ -855,20 +843,31 @@ final class Style {
       final vis = _visibleWidth(line);
       final pad = maxW - vis;
       final left = border.showLeft ? '$bOpen${border.vertical}$bClose' : '';
+      // A reset in the text ends the outer style too.
+      final reopen = _endsOuterStyle(line, outerOpen) ? outerOpen : '';
       final right =
-          border.showRight ? '$edgeOpen${border.vertical}$rowEnd' : noRight;
-      out.add('$left$textOpen$line${' ' * pad}$right');
+          border.showRight ? '$reopen$bOpen${border.vertical}$bClose' : '';
+      out.add('$left$line${' ' * pad}$right');
     }
 
     // Bottom border edge
     if (border.showBottom) {
       final bl = border.showLeft ? border.bottomLeft : '';
       final br = border.showRight ? border.bottomRight : '';
-      out.add('$bOpen$bl$horizontal$br$rowEnd');
+      out.add('$bOpen$bl$horizontal$br$bClose');
     }
 
     return out;
   }
+
+  static final _sgrCode = RegExp('\x1b\\[[0-9;:]*m');
+
+  /// Whether the outer style is off at the end of [line]. Lines with codes are
+  /// closed: either [outerOpen] follows the last one, or a reset ended all.
+  static bool _endsOuterStyle(String line, String outerOpen) =>
+      outerOpen.isNotEmpty &&
+      line.contains(_sgrCode) &&
+      !line.trimRight().endsWith(outerOpen);
 
   /// Build the top border edge string with the title embedded. [reopen] follows
   /// a title whose own codes can end the style of the edge.
@@ -918,10 +917,17 @@ final class Style {
     // Build the ANSI open/close sequences for the margin background, if any.
     String mOpen = '';
     String mClose = '';
+    // Its reset ends the outer style, which starts again for the text and
+    // border, and stays out of the right margin.
+    String outerOpen = '';
     if (marginBackground case final c?) {
       mOpen = _rgbSgr(c, 48, profile ?? defaultProfile);
-      if (mOpen.isNotEmpty) mClose = '\x1b[0m';
+      if (mOpen.isNotEmpty) {
+        mClose = '\x1b[0m';
+        outerOpen = _outerOpen;
+      }
     }
+    final textClose = outerOpen.isEmpty ? '' : mClose;
     // Total row width including left+right margins
     final totalW = margin.left + maxW + margin.right;
     final blankRow = '$mOpen${' ' * totalW}$mClose';
@@ -931,8 +937,8 @@ final class Style {
     for (final line in lines) {
       final vis = _visibleWidth(line);
       final pad = maxW - vis;
-      final left = '$mOpen${' ' * margin.left}$mClose';
-      final right = '$mOpen${' ' * pad}${' ' * margin.right}$mClose';
+      final left = '$mOpen${' ' * margin.left}$mClose$outerOpen';
+      final right = '$textClose$mOpen${' ' * pad}${' ' * margin.right}$mClose';
       out.add('$left$line$right');
     }
     for (var i = 0; i < margin.bottom; i++) {

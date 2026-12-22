@@ -119,14 +119,15 @@ void main() {
           '$bg|$open${close}abc$_reset$bg$_reset$bg|$_reset',
         );
       }
-      // A style that ends in a full reset ends the outer one too, as always.
+      // A full reset in the text, or a cut inside its style, ends the outer
+      // style too. The right border starts it again.
       expect(
-        style.render('\x1b[1mab$_reset\nabcdef').split('\n')[2],
-        '$bg|abc|$_reset',
+        style.render('\x1b[1mab$_reset\nabcdef').split('\n').sublist(1, 3),
+        ['$bg|\x1b[1mab$_reset $bg|$_reset', '$bg|abc|$_reset'],
       );
       expect(
         style.render('\x1b[1mabc${_reset}def').split('\n')[1],
-        '$bg|\x1b[1mabc$_reset|$_reset',
+        '$bg|\x1b[1mabc$_reset$bg|$_reset',
       );
     });
 
