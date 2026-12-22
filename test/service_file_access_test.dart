@@ -143,12 +143,19 @@ void main() {
     }
     // service.json stays below 260 characters; the new file does not.
     near = p.join(near, 'b' * (218 - near.length));
+    final slashes = p.join(root.path, 'slash').replaceAll(r'\', '/');
+    // A path without a drive is on the drive of the current directory. In
+    // hosted CI that is not the drive of the temporary directory.
+    final sameDrive = p.rootPrefix(p.current).toLowerCase() ==
+        p.rootPrefix(root.path).toLowerCase();
     for (final project in [
       p.join(root.path, 'with spaces & more'),
       p.join(root.path, 'caf\u00e9_\u65e5\u672c\u8a9e'),
-      p.join(root.path, 'slash').substring(2).replaceAll(r'\', '/'),
+      sameDrive ? slashes.substring(2) : slashes,
       near,
     ]) {
+      expect(p.isWithin(root.path, p.normalize(p.absolute(project))), isTrue,
+          reason: project);
       Directory(project).createSync(recursive: true);
       final writer = ServiceFileWriter(project);
       await writer.write(uri);
