@@ -9,6 +9,7 @@ import 'ansi_state.dart' show stripAnsiSequences;
 import 'bubbles/style.dart';
 import 'cmd.dart';
 import 'color_detect.dart';
+import 'dev/describe.dart';
 import 'input_decoder.dart';
 import 'model.dart';
 import 'msg.dart';
@@ -533,6 +534,7 @@ final class Program {
   bool _endedInAltScreen = false;
   bool _terminalReleased = false;
   int _runs = 0;
+  late final int _inspectId = ++_lastProgramId;
 
   void _setRawMode(bool raw) {
     // On Windows, lineMode/echoMode alone leave the console in legacy input
@@ -673,11 +675,13 @@ final class Program {
 
     bench('start');
 
-    final queue = Queue<Msg>();
+    // Each message with the one whose command sent it, while
+    // `dart_tui devtools` watches (else null).
+    final queue = Queue<(Msg, _Cause?)>();
     final syntheticBackgroundReplies = Set<BackgroundColorMsg>.identity();
 
-    void enqueue(Msg msg) {
-      queue.add(msg);
+    void enqueue(Msg msg, [_Cause? cause]) {
+      queue.add((msg, cause));
       _activityWake?.complete();
       _activityWake = null;
     }
@@ -749,15 +753,22 @@ final class Program {
     );
 
     // Returns whether a sequence may run its next command.
-    Future<bool> runCmd(Cmd? cmd) async {
+    Future<bool> runCmd(Cmd? cmd, _Cause? cause) async {
       if (cmd == null) return current();
       if (!current()) return false;
+      final inspected = _inspector?.startCmd();
       try {
         final msg = await commandZone.run(() => Future<Msg?>.value(cmd()));
         if (!current()) return false;
-        if (msg != null) enqueue(msg);
+        if (inspected != null) {
+          _inspector?.endCmd(this, inspected, cause, result: msg);
+        }
+        if (msg != null) enqueue(msg, cause);
         return msg is! QuitMsg && msg is! InterruptMsg;
       } catch (e, st) {
+        if (inspected != null && current()) {
+          _inspector?.endCmd(this, inspected, cause, error: e);
+        }
         if (!_disableCatchPanics) {
           stderr.writeln('Caught command exception: $e');
           stderr.writeln(st);
@@ -767,12 +778,22 @@ final class Program {
       }
     }
 
+    // Counts the bytes of a frame. Only the renderer writes through it, so
+    // [_output] stays what the checks against stdout expect.
+    final frameBytes = const bool.fromEnvironment('dart.vm.product')
+        ? null
+        : _FrameBytes(_output);
     final minFrameMicros = _fps > 0 ? (1000000 / _fps).round() : 0;
     final frameClock = Stopwatch()..start();
     var lastRenderMicros = -1;
     View? lastRenderedView;
     (int, int)? lastWindowSize;
-    Future<void> render(View v) async {
+    Future<void> render(Model model) async {
+      // Time view() and the renderer for `dart_tui devtools`, but not the
+      // frame-rate wait between them.
+      final clock = _inspector == null ? null : (Stopwatch()..start());
+      final v = model.view();
+      final viewMicros = clock?.elapsedMicroseconds ?? 0;
       final nowMicros = frameClock.elapsedMicroseconds;
       if (lastRenderMicros >= 0 && minFrameMicros > 0) {
         final delta = nowMicros - lastRenderMicros;
@@ -784,6 +805,10 @@ final class Program {
       }
       // A throttled frame must not land after a release or kill.
       if (runId == _runs && !_killed && !_terminalReleased) {
+        if (clock != null) {
+          frameBytes?.start();
+          clock.reset();
+        }
         _renderer?.render(_devBanner == null || _renderer is PlainRenderer
             ? v
             : _withDevBanner(
@@ -796,6 +821,11 @@ final class Program {
                     ? lastWindowSize?.$2
                     : null,
               ));
+        if (clock != null) {
+          final renderMicros = clock.elapsedMicroseconds;
+          final bytes = frameBytes?.stop() ?? 0;
+          _inspector?.frame(this, viewMicros, renderMicros, bytes);
+        }
       }
       lastRenderedView = v;
       lastRenderMicros = frameClock.elapsedMicroseconds;
@@ -824,7 +854,7 @@ final class Program {
     // Process one message: update model / fire side-effects.
     // Returns true when the view may have changed and a re-render is needed.
     // Does NOT call render() — the event loop renders once per drained batch.
-    Future<bool> applyMsg(Msg rawMsg) async {
+    Future<bool> applyMsg(Msg rawMsg, _Cause? from) async {
       if (_testHook?.handleMessage(rawMsg) ?? false) return false;
       // `dart_tui dev` reloaded the code or changed the banner: redraw.
       if (rawMsg is _DevRedrawMsg) return true;
@@ -834,9 +864,14 @@ final class Program {
       if (_filter != null) {
         final filtered = _filter!(model, msg);
         if (!current()) return false;
-        if (filtered == null) return false;
+        if (filtered == null) {
+          _inspector?.message(this, rawMsg, null);
+          return false;
+        }
         msg = filtered;
       }
+      final inspected = _inspector?.message(this, rawMsg, msg);
+      final cause = inspected?.cause;
 
       switch (msg) {
         case QuitMsg():
@@ -933,7 +968,7 @@ final class Program {
           return true;
         case BatchMsg():
           for (final c in msg.cmds) {
-            unawaited(runCmd(c));
+            unawaited(runCmd(c, from ?? cause));
           }
           return false;
         case SequenceMsg():
@@ -941,7 +976,7 @@ final class Program {
           final cmds = msg.cmds;
           unawaited(() async {
             for (final c in cmds) {
-              if (!await runCmd(c)) break;
+              if (!await runCmd(c, from ?? cause)) break;
             }
           }());
           return false;
@@ -981,7 +1016,7 @@ final class Program {
               final exitCode = await process.exitCode;
               if (msg.onExit != null && current()) {
                 final followUp = msg.onExit!(exitCode);
-                if (followUp != null) enqueue(followUp);
+                if (followUp != null) enqueue(followUp, from ?? cause);
               }
             } else {
               final result = await Process.run(
@@ -991,7 +1026,7 @@ final class Program {
               );
               if (msg.onExit != null && current()) {
                 final followUp = msg.onExit!(result.exitCode);
-                if (followUp != null) enqueue(followUp);
+                if (followUp != null) enqueue(followUp, from ?? cause);
               }
             }
           } finally {
@@ -1030,7 +1065,7 @@ final class Program {
         final onMouse = lastRenderedView?.onMouse;
         if (onMouse != null) {
           try {
-            unawaited(runCmd(onMouse(msg)));
+            unawaited(runCmd(onMouse(msg), cause));
           } catch (e, st) {
             if (!_disableCatchPanics) {
               stderr.writeln('Caught mouse handler exception: $e');
@@ -1045,13 +1080,15 @@ final class Program {
           (!syntheticBackground || !identical(msg, rawMsg))) {
         Style.hasDarkBackground = isDarkRgb(msg.rgb);
       }
+      final updateClock = inspected == null ? null : (Stopwatch()..start());
       final (nextModel, cmd) = model.update(msg);
+      inspected?.updateMicros = updateClock?.elapsedMicroseconds;
       if (!current()) return false;
       runModel = nextModel;
       _runningModel = nextModel;
       // Fire cmd asynchronously so its result message is queued and processed
       // in the next event-loop batch, unblocking key-event handling.
-      unawaited(runCmd(cmd));
+      unawaited(runCmd(cmd, cause));
       return true;
     }
 
@@ -1080,7 +1117,9 @@ final class Program {
               ? PlainRenderer(_output)
               : _useCellRenderer
                   ? CellRenderer(
-                      output: _output,
+                      output: frameBytes ?? _output,
+                      terminalColumns: frameBytes?.columns,
+                      terminalLines: frameBytes?.lines,
                       logSink: _logSink,
                       defaultAltScreen: _altScreen,
                       defaultHideCursor: _hideCursor,
@@ -1088,7 +1127,9 @@ final class Program {
                       defaultReportFocus: _defaultReportFocus,
                     )
                   : AnsiRenderer(
-                      output: _output,
+                      output: frameBytes ?? _output,
+                      terminalColumns: frameBytes?.columns,
+                      terminalLines: frameBytes?.lines,
                       logSink: _logSink,
                       defaultAltScreen: _altScreen,
                       defaultHideCursor: _hideCursor,
@@ -1103,6 +1144,7 @@ final class Program {
       if (!const bool.fromEnvironment('dart.vm.product')) {
         _livePrograms.add(this);
         _registerDevExtensions();
+        _inspector?.program(this, 'start');
       }
 
       if (!_disableSignalHandler) {
@@ -1180,7 +1222,7 @@ final class Program {
       // Render the first frame immediately before firing the init command.
       // This matches Bubbletea's behaviour: Init() runs concurrently while
       // the initial view is already visible on screen.
-      await render(_runningModel!.view());
+      await render(_runningModel!);
       bench('first_frame');
 
       // Send capability queries AFTER the first frame so the first visible
@@ -1195,7 +1237,7 @@ final class Program {
       }
 
       if (initCmd != null) {
-        unawaited(runCmd(initCmd));
+        unawaited(runCmd(initCmd, const _Cause.init()));
       }
 
       final externalCancellation = _externalCancellation;
@@ -1213,7 +1255,8 @@ final class Program {
         // each one incurring the FPS-throttle delay.
         var needsRender = false;
         while (queue.isNotEmpty && _running && runId == _runs) {
-          needsRender |= await applyMsg(queue.removeFirst());
+          final (msg, from) = queue.removeFirst();
+          needsRender |= await applyMsg(msg, from);
           final m = runModel;
           if (m is OutcomeModel && m.outcome != null) {
             _running = false;
@@ -1223,7 +1266,7 @@ final class Program {
         // Render once for the entire drained batch, including the batch that
         // quit, so the final frame shows the last update (unless killed).
         if (needsRender && !_killed && runId == _runs) {
-          await render(runModel.view());
+          await render(runModel);
         }
         if (_running) {
           await waitForActivity();
@@ -1232,6 +1275,7 @@ final class Program {
     } finally {
       if (!const bool.fromEnvironment('dart.vm.product')) {
         _livePrograms.remove(this);
+        _inspector?.program(this, 'stop');
       }
       restoreStyleDefaults();
       if (runId == _runs) _shutdown();
