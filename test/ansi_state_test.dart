@@ -170,6 +170,72 @@ void main() {
     });
   }
 
+  group('balanceAnsiState with limitStyles', () {
+    /// Every character of [text] with what is on for it.
+    List<String> cells(String text) {
+      final cells = <String>[];
+      var codes = '';
+      for (final token in tokenizeAnsi(text)) {
+        if (token.isControl) {
+          codes += token.value;
+        } else {
+          final state = _sgrState(codes).entries.map((e) => '$e').toList();
+          cells.add('${token.value} ${state..sort()}');
+        }
+      }
+      return cells;
+    }
+
+    test('draws the same picture, and the same bytes for short styles', () {
+      final random = Random(13);
+      const codes = [
+        '1', '2', '22', '4', '4:3', '24', '31', '39', '48;5;7', '49', '0', //
+        '38;2;1;2;3', '1;32', '38:2::4:5:6', '58;5;1', '59', '7', '27',
+      ];
+      var limited = 0;
+      for (var i = 0; i < 60; i++) {
+        final isLong = i.isEven;
+        final text = [
+          for (var n = isLong ? 250 : 20; n > 0; n--)
+            '\x1b[${codes[random.nextInt(isLong && i % 4 == 0 ? 9 : codes.length)]}m'
+                '${const ['a', 'b\n', ' ', '界\n'][random.nextInt(4)]}',
+        ].join();
+        final plain = balanceAnsiState(text);
+        final short = balanceAnsiState(text, limitStyles: true);
+        if (short != plain) limited++;
+        if (!isLong) expect(short, plain);
+        expect(cells(short), cells(plain), reason: 'case $i');
+      }
+      expect(limited, greaterThan(5));
+    });
+
+    test('an end in the text goes on ending the outer style', () {
+      // Bold and red end on the first line, long before the limit.
+      final text = '\x1b[22;39m${'\x1b[4mab\x1b[24m\n' * 100}';
+      for (final border in [Border.none, Border.normal]) {
+        final lines = Style(isBold: true, foreground256: 1, border: border)
+            .render(text)
+            .split('\n');
+        for (final line in lines.sublist(1, 100)) {
+          final state = _sgrState(line.split('a').first);
+          expect(state.keys, ['underline'], reason: line);
+        }
+        expect(lines[99].length, lessThan(300));
+      }
+    });
+
+    test('Style.render and truncateLeft do not grow with every line', () {
+      final text = '\x1b[31ma\n' * 2000;
+      for (final style in const [
+        Style(isBold: true),
+        Style(isUnderline: true, underlineSpaces: false),
+      ]) {
+        expect(style.render(text).length, lessThan(100000));
+      }
+      expect(truncateLeft(text, 1999).length, lessThan(100000));
+    });
+  });
+
   group('dropEndedStyles', () {
     String reduced(String sequences) {
       final state = AnsiStateTracker();
