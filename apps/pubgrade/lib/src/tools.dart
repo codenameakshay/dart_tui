@@ -59,6 +59,34 @@ bool needsWindowsShell(String executable, {bool? isWindows}) {
           .contains(context.extension(executable).toLowerCase());
 }
 
+/// The path to pass to `cmd.exe` for [executable] from [workingDirectory].
+/// `cmd.exe` cuts a path at `&`, `=`, `;` and more, also inside quotes, so a
+/// relative path keeps the project's folder names out of it.
+String windowsShellCommand(String executable, String workingDirectory,
+    {p.Context? context}) {
+  final ctx = context ?? p.context;
+  if (workingDirectory.isEmpty ||
+      !ctx.isAbsolute(executable) ||
+      !needsWindowsShell(executable, isWindows: true)) {
+    return executable;
+  }
+  bool isUnc(String path) => path.startsWith(r'\\') || path.startsWith('//');
+  // cmd.exe rejects UNC cwds (defaulting to Windows\), and package:path
+  // treats drive-relative paths like `D:dir` as on cwd's drive.
+  final driveRelative = workingDirectory.length >= 2 &&
+      workingDirectory[1] == ':' &&
+      !ctx.isAbsolute(workingDirectory);
+  if (driveRelative ||
+      isUnc(workingDirectory) ||
+      isUnc(ctx.absolute(workingDirectory))) {
+    return executable;
+  }
+  final relative = ctx.relative(executable, from: workingDirectory);
+  return !ctx.isAbsolute(relative) && ctx.dirname(relative) == '.'
+      ? ctx.join('.', relative)
+      : relative;
+}
+
 /// The real [RunTool]. When [cancel] is requested it stops the program and
 /// everything the program started, and returns only when they are all gone, so
 /// nothing can write to the project afterwards.
@@ -75,17 +103,13 @@ Future<ToolResult> runTool(
   if (cancel?.requested ?? false) {
     return ToolResult(ExitCode.cancelled, '', const []);
   }
-  if (Platform.isWindows &&
-      p.isAbsolute(executable) &&
-      needsWindowsShell(executable)) {
-    // cmd.exe cuts a path at `&`, `=`, `;` and more, also inside quotes. The
-    // folder names of the project are not in the path from here.
-    executable = p.relative(executable, from: workingDirectory);
-  }
+  final command = Platform.isWindows
+      ? windowsShellCommand(executable, workingDirectory)
+      : executable;
   final Process process;
   try {
     process = await Process.start(
-      executable,
+      command,
       arguments,
       workingDirectory: workingDirectory,
       environment: environment,

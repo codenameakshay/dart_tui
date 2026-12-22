@@ -435,7 +435,10 @@ dependency_overrides:
       expect(snapshot(root), before);
       expect(Backup.find(root), isNull);
       expect(
-          tools.calls.where((call) => call.startsWith('dart pub up')), isEmpty);
+          tools.calls.where((call) =>
+              call.startsWith('dart pub get') ||
+              call.startsWith('dart pub up')),
+          isEmpty);
     });
 
     test('a workspace changes every member that declares the package',

@@ -166,7 +166,14 @@ final class Upgrade {
     } on FileSystemException {
       // A read-only or locked pubspec: nothing changed, so there is nothing to
       // roll back.
-      if (_backup!.changed().isEmpty) keep();
+      try {
+        if (_backup!.changed().isEmpty) {
+          _backup!.discard();
+          _close();
+        }
+      } on FileSystemException {
+        // Could not check or remove the backup; leave it open for rollBack.
+      }
       rethrow;
     }
   }

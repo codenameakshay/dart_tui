@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 import 'package:pubgrade/src/apply.dart';
@@ -320,6 +321,62 @@ void main() {
     );
   });
 
+  test(
+      'windowsShellCommand handles drives, workspaces, UNC, relative and bare files',
+      () {
+    final win = p.Context(style: p.Style.windows, current: r'C:\work\app');
+    String cmd(String exe, String cwd) =>
+        windowsShellCommand(exe, cwd, context: win);
+
+    // Project root and workspace member on another drive than current dir.
+    expect(
+      cmd(r'D:\a=b\.fvm\flutter_sdk\bin\flutter.bat', r'D:\a=b'),
+      r'.fvm\flutter_sdk\bin\flutter.bat',
+    );
+    expect(
+      cmd(r'D:\a=b\.fvm\flutter_sdk\bin\flutter.bat', r'd:\a=b\packages\sub=1'),
+      r'..\..\.fvm\flutter_sdk\bin\flutter.bat',
+    );
+    // Different drives keep the absolute path unchanged.
+    expect(
+      cmd(r'D:\a=b\.fvm\flutter.bat', r'C:\other'),
+      r'D:\a=b\.fvm\flutter.bat',
+    );
+    expect(
+      cmd(r'C:\a=b\.fvm\flutter.bat', r'D:\other'),
+      r'C:\a=b\.fvm\flutter.bat',
+    );
+    // A batch file directly in workingDirectory gets .\ so cmd.exe never
+    // falls back to PATH under NoDefaultCurrentDirectoryInExePath.
+    expect(cmd(r'C:\a=b\tool.bat', r'C:\a=b'), r'.\tool.bat');
+    expect(cmd(r'D:\a=b\tool.bat', r'D:\a=b'), r'.\tool.bat');
+    // Relative workingDirectory resolves against current dir.
+    expect(cmd(r'C:\work\app\.fvm\flutter.bat', '.'), r'.fvm\flutter.bat');
+    expect(cmd(r'C:\work\app\.fvm\flutter.bat', 'pkg'), r'..\.fvm\flutter.bat');
+    // Empty and drive-relative workingDirectory stay unchanged.
+    expect(cmd(r'C:\a=b\.fvm\flutter.bat', ''), r'C:\a=b\.fvm\flutter.bat');
+    expect(
+        cmd(r'C:\a=b\.fvm\flutter.bat', 'D:sub'), r'C:\a=b\.fvm\flutter.bat');
+    // UNC working directories stay absolute because cmd.exe resets cwd to Windows\.
+    expect(
+      cmd(r'\\server\share\proj\.fvm\flutter.bat', r'\\server\share\proj'),
+      r'\\server\share\proj\.fvm\flutter.bat',
+    );
+    expect(
+      cmd('//server/share/proj/.fvm/flutter.bat', '//server/share/proj'),
+      '//server/share/proj/.fvm/flutter.bat',
+    );
+    final uncWin =
+        p.Context(style: p.Style.windows, current: r'\\server\share\proj');
+    expect(
+      windowsShellCommand(r'\\server\share\proj\.fvm\flutter.bat', '.',
+          context: uncWin),
+      r'\\server\share\proj\.fvm\flutter.bat',
+    );
+    // Native .exe paths do not use cmd.exe.
+    expect(cmd(r'C:\a=b\dart.exe', r'C:\a=b'), r'C:\a=b\dart.exe');
+  });
+
   test('matchesCommandLine checks tool name and token boundaries', () {
     expect(
       matchesCommandLine('/opt/bin/dart test', 'test', tool: 'dart'),
@@ -363,4 +420,175 @@ void main() {
     );
     expect(matchesCommandLine('/opt/bin/dart test', ''), isFalse);
   });
+
+  group('Upgrade._write failures', () {
+    Plan planFor(String root) {
+      final project = Project.load(root);
+      final report =
+          joinReport(project, [pub('a', '1.0.0', resolvable: '2.0.0')]);
+      return Plan(project, {report.candidates.first: Target.resolvable});
+    }
+
+    final realIo = _RealIo();
+
+    test('a write that fails halfway leaves the backup open and rolls back',
+        () async {
+      const original = 'name: x\ndependencies:\n  a: ^1.0.0\n';
+      final root = makeProject({'pubspec.yaml': original});
+      final upgrade = Upgrade(planFor(root), FakeTools([]).run);
+      addTearDown(() async {
+        if (upgrade.isOpen) await upgrade.rollBack();
+      });
+      final status = await IOOverrides.runZoned(
+        () => upgrade.run(),
+        createFile: (path) => _InterceptFile(
+          realIo.createFile(path),
+          onWrite: (inner, bytes) {
+            if (p.basename(path) == 'pubspec.yaml') {
+              inner.writeAsBytesSync(bytes.sublist(0, 5), flush: true);
+              throw FileSystemException('No space left on device', path);
+            }
+            inner.writeAsBytesSync(bytes, flush: true);
+          },
+        ),
+      );
+      expect(status, ApplyStatus.failed);
+      expect(upgrade.isOpen, isTrue);
+      expect(upgrade.errorCode, ExitCode.io);
+      await upgrade.rollBack();
+      expect(File(p.join(root, 'pubspec.yaml')).readAsStringSync(), original);
+      expect(Backup.find(root), isNull);
+    });
+
+    test('when changed() throws, keeps the backup open and the write error',
+        () async {
+      const original = 'name: x\ndependencies:\n  a: ^1.0.0\n';
+      final root = makeProject({'pubspec.yaml': original});
+      final upgrade = Upgrade(planFor(root), FakeTools([]).run);
+      var writeFailed = false;
+      final status = await IOOverrides.runZoned(
+        () => upgrade.run(),
+        createFile: (path) => _InterceptFile(
+          realIo.createFile(path),
+          onWrite: (inner, bytes) {
+            if (p.basename(path) == 'pubspec.yaml') {
+              writeFailed = true;
+              throw FileSystemException('write denied', path);
+            }
+            inner.writeAsBytesSync(bytes, flush: true);
+          },
+          onRead: (inner) {
+            if (writeFailed && p.basename(path) == 'pubspec.yaml') {
+              throw FileSystemException('read locked', path);
+            }
+            return inner.readAsBytesSync();
+          },
+        ),
+      );
+      expect(status, ApplyStatus.failed);
+      expect(upgrade.isOpen, isTrue);
+      expect(upgrade.errorCode, ExitCode.io);
+      expect(upgrade.output.single, contains('write denied'));
+      await upgrade.rollBack();
+      expect(File(p.join(root, 'pubspec.yaml')).readAsStringSync(), original);
+      expect(Backup.find(root), isNull);
+    });
+
+    test('when discarding backup throws, keeps it open and preserves error',
+        () async {
+      const original = 'name: x\ndependencies:\n  a: ^1.0.0\n';
+      final root = makeProject({'pubspec.yaml': original});
+      final upgrade = Upgrade(planFor(root), FakeTools([]).run);
+      addTearDown(() async {
+        if (upgrade.isOpen) await upgrade.rollBack();
+      });
+      final status = await IOOverrides.runZoned(
+        () => upgrade.run(),
+        createFile: (path) => _InterceptFile(
+          realIo.createFile(path),
+          onWrite: (inner, bytes) {
+            if (p.basename(path) == 'pubspec.yaml') {
+              throw FileSystemException('write denied', path);
+            }
+            inner.writeAsBytesSync(bytes, flush: true);
+          },
+          onDelete: (inner) {
+            if (p.basename(path) == 'manifest.json') {
+              throw FileSystemException('manifest locked', path);
+            }
+            inner.deleteSync();
+          },
+        ),
+      );
+      expect(status, ApplyStatus.failed);
+      expect(upgrade.isOpen, isTrue);
+      expect(Backup.find(root), isNotNull);
+      expect(upgrade.errorCode, ExitCode.io);
+      expect(upgrade.output.single, contains('write denied'));
+      // Once the transient lock on manifest.json clears, rollBack cleans up.
+      await upgrade.rollBack();
+      expect(Backup.find(root), isNull);
+    });
+  });
+}
+
+final class _RealIo extends IOOverrides {}
+
+final class _InterceptFile implements File {
+  _InterceptFile(this._inner, {this.onWrite, this.onRead, this.onDelete});
+  final File _inner;
+  final void Function(File inner, List<int> bytes)? onWrite;
+  final List<int> Function(File inner)? onRead;
+  final void Function(File inner)? onDelete;
+
+  @override
+  String get path => _inner.path;
+  @override
+  Directory get parent => _inner.parent;
+  @override
+  bool existsSync() => _inner.existsSync();
+  @override
+  RandomAccessFile openSync({FileMode mode = FileMode.read}) =>
+      _inner.openSync(mode: mode);
+  @override
+  String readAsStringSync({Encoding encoding = utf8}) =>
+      _inner.readAsStringSync(encoding: encoding);
+  @override
+  void writeAsStringSync(String contents,
+          {FileMode mode = FileMode.write,
+          Encoding encoding = utf8,
+          bool flush = false}) =>
+      _inner.writeAsStringSync(contents,
+          mode: mode, encoding: encoding, flush: flush);
+  @override
+  File renameSync(String newPath) => _inner.renameSync(newPath);
+  @override
+  void setLastModifiedSync(DateTime time) => _inner.setLastModifiedSync(time);
+
+  @override
+  void writeAsBytesSync(List<int> bytes,
+      {FileMode mode = FileMode.write, bool flush = false}) {
+    if (onWrite != null) {
+      onWrite!(_inner, bytes);
+    } else {
+      _inner.writeAsBytesSync(bytes, mode: mode, flush: flush);
+    }
+  }
+
+  @override
+  Uint8List readAsBytesSync() => onRead != null
+      ? Uint8List.fromList(onRead!(_inner))
+      : _inner.readAsBytesSync();
+
+  @override
+  void deleteSync({bool recursive = false}) {
+    if (onDelete != null) {
+      onDelete!(_inner);
+    } else {
+      _inner.deleteSync(recursive: recursive);
+    }
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
