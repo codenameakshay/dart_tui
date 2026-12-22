@@ -126,7 +126,13 @@ class DevtoolsPtyTest(unittest.TestCase):
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
         self.addCleanup(lines.kill)
+        raw = subprocess.Popen(
+            [*command, "--raw"], cwd=self.app, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        self.addCleanup(raw.kill)
         self.assertEqual(lines.stdout.readline(), "# connected: Counter\n")
+        self.assertEqual(raw.stdout.readline(), "# connected: Counter\n")
         # `| head -1`: the reader goes away, and it stops without an error.
         head = subprocess.Popen(
             command, cwd=self.app, stdin=subprocess.DEVNULL,
@@ -144,14 +150,36 @@ class DevtoolsPtyTest(unittest.TestCase):
         self.assertEqual(head.stderr.read(), "")
         head.stderr.close()
 
+        # SIGTERM stops a piped inspector cleanly.
+        termed = subprocess.Popen(
+            command, cwd=self.app, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        self.addCleanup(termed.kill)
+        self.assertEqual(termed.stdout.readline(), "# connected: Counter\n")
+        termed.send_signal(signal.SIGTERM)
+        _, termed_err = termed.communicate(timeout=20)
+        self.assertEqual((termed.returncode, termed_err), (0, ""))
+
+        app.wait_screen(r"count=[1-9]")
         self.quit_app(app)
         out, err = lines.communicate(timeout=20)
         self.assertEqual((lines.returncode, err), (0, ""))
         self.assertRegex(out, r"msg   KeyPressMsg \[hidden\] \(")
+        self.assertNotRegex(out, r"KeyPressMsg \+")
         self.assertRegex(out, r"frame view ")
         self.assertRegex(out, r"cmd   KeyPressMsg ctrl\+c → QuitMsg")
         self.assertTrue(out.endswith("# the app ended\n"), out[-200:])
         self.assertNotIn("\x1b", out)
+
+        raw_out, raw_err = raw.communicate(timeout=20)
+        self.assertEqual((raw.returncode, raw_err), (0, ""))
+        self.assertRegex(raw_out, r"msg   KeyPressMsg \+ \(")
+        self.assertTrue(raw_out.endswith("# the app ended\n"), raw_out[-200:])
+        self.assertNotIn("\x1b", raw_out)
+
+
+del _Dev
 
 
 if __name__ == "__main__":

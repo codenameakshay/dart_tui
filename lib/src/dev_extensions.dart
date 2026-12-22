@@ -113,6 +113,12 @@ View _withDevBanner(View view, {required int width, int? height}) {
 // ── Inspector ────────────────────────────────────────────────────────────────
 
 int _lastProgramId = 0;
+int _lastRun = 0;
+
+int _nextRun() {
+  final now = DateTime.now().microsecondsSinceEpoch;
+  return _lastRun = now > _lastRun ? now : _lastRun + 1;
+}
 
 /// Set while a `dart_tui devtools` watches. While it is null the event loop
 /// does nothing for the inspector but check that.
@@ -120,18 +126,23 @@ _Inspector? _inspector;
 
 /// `ext.dart_tui.inspect`: `on=true` starts the event stream, or keeps it
 /// going for one more lease; `on=false` ends it. `client` tells inspectors
-/// apart, so one that quits does not stop another. `raw=true` also sends the
-/// text that [describeMsg] hides.
+/// apart, so one that quits does not stop another. `raw=true` also posts on
+/// `dart_tui.inspect.raw` with the text that [describeMsg] hides.
 Future<ServiceExtensionResponse> _inspect(
   String method,
   Map<String, String> params,
 ) async {
   final client = params['client'] ?? '';
+  final raw = params['raw'] == 'true';
+  final int? run;
   switch (params['on']) {
     case 'true':
-      (_inspector ??= _Inspector()).renew(client, raw: params['raw'] == 'true');
+      _inspector?._checkLeases();
+      (_inspector ??= _Inspector()).renew(client, raw: raw);
+      run = raw ? _inspector?._rawRun : _inspector?._run;
     case 'false':
       _inspector?.release(client);
+      run = _inspector?._run;
     default:
       return ServiceExtensionResponse.error(
         ServiceExtensionResponse.invalidParams,
@@ -140,7 +151,7 @@ Future<ServiceExtensionResponse> _inspect(
   }
   return ServiceExtensionResponse.result(jsonEncode({
     'version': 1,
-    'run': _inspector?._run,
+    'run': run,
     'leaseMs': _devLease.inMilliseconds,
     'programs': [
       for (final program in _livePrograms)
@@ -184,13 +195,15 @@ extension on Program {
 
 /// The message whose command did something, or `init()` without one.
 final class _Cause {
-  const _Cause(Msg this._msg, int this.id);
+  const _Cause(Msg this._msg, int this.id, int this._run);
   const _Cause.init()
       : _msg = null,
-        id = null;
+        id = null,
+        _run = null;
 
   final Msg? _msg;
   final int? id;
+  final int? _run;
 
   /// Never raw text: a slow command can outlive the inspector that asked for
   /// it.
@@ -211,11 +224,12 @@ typedef _Event = (
   String kind,
   DateTime at,
   int program,
-  Map<String, Object?> Function() fields,
+  bool allowRaw,
+  Map<String, Object?> Function(bool raw) fields,
 );
 
 /// Collects events and posts them in batches on the VM service `Extension`
-/// stream, as `dart_tui.inspect`.
+/// stream, as `dart_tui.inspect` (redacted) and `dart_tui.inspect.raw`.
 ///
 /// Every inspector holds a lease and renews it. One that dies stops doing so,
 /// and the first event after its lease ends turns the stream off.
@@ -228,11 +242,13 @@ final class _Inspector {
   final Stopwatch _clock = Stopwatch()..start();
   final Map<String, ({int until, bool raw})> _leases = {};
   int _nextExpiry = 0;
+  bool _plain = false;
   bool _raw = false;
 
   /// Tells the message ids of this inspector from those of the next one,
   /// which start at 1 again.
-  final int _run = DateTime.now().microsecondsSinceEpoch;
+  final int _run = _nextRun();
+  int _rawRun = 0;
 
   List<_Event> _events = [];
   int _dropped = 0;
@@ -257,6 +273,8 @@ final class _Inspector {
     _timer = null;
     _events = [];
     _leases.clear();
+    _plain = false;
+    _raw = false;
     if (identical(_inspector, this)) _inspector = null;
   }
 
@@ -264,7 +282,10 @@ final class _Inspector {
     final now = _clock.elapsedMicroseconds;
     _leases.removeWhere((_, lease) => lease.until <= now);
     if (_leases.isEmpty) return stop();
+    final wasRaw = _raw;
+    _plain = _leases.values.any((lease) => !lease.raw);
     _raw = _leases.values.any((lease) => lease.raw);
+    if (_raw && !wasRaw) _rawRun = _nextRun();
     _nextExpiry = _leases.values
         .map((lease) => lease.until)
         .reduce((a, b) => a < b ? a : b);
@@ -280,7 +301,7 @@ final class _Inspector {
   void program(Program program, String what) {
     if (!_watched) return;
     final type = _modelType(program);
-    _add('program', program, () => {'what': what, 'type': type});
+    _add('program', program, (_) => {'what': what, 'type': type});
     // Send the last events now: a timer would keep a finished app alive.
     if (_livePrograms.isEmpty) _flush();
   }
@@ -290,9 +311,9 @@ final class _Inspector {
   _InspectedMsg? message(Program program, Msg msg, Msg? passed) {
     if (!_watched) return null;
     final id = ++_lastId;
-    final inspected = _InspectedMsg(_Cause(passed ?? msg, id));
-    _add('msg', program, () {
-      final text = describeMsg(msg, raw: _raw);
+    final inspected = _InspectedMsg(_Cause(passed ?? msg, id, _run));
+    _add('msg', program, (raw) {
+      final text = describeMsg(msg, raw: raw);
       return {
         'id': id,
         'type': _typeName(msg),
@@ -301,7 +322,7 @@ final class _Inspector {
         if (passed == null)
           'filter': 'dropped'
         else if (!identical(msg, passed))
-          'filter': 'replaced by ${_label(passed, _raw)}',
+          'filter': 'replaced by ${_label(passed, raw)}',
       };
     });
     return inspected;
@@ -319,16 +340,17 @@ final class _Inspector {
   }) {
     if (!_watched) return;
     final micros = clock.elapsedMicroseconds;
-    _add('cmd', program, () {
+    _add('cmd', program, (raw) {
       return {
         'us': micros,
         if (cause != null) 'by': cause.label,
-        if (cause?.id case final id?) 'byId': id,
+        if (cause != null && cause._run == _run && cause.id != null)
+          'byId': cause.id,
         if (error != null)
           'error': '${error.runtimeType} '
-              '${_raw ? clip(safeToString(error), maxSummary) : hiddenText}'
+              '${raw ? clip(safeToString(error), maxSummary) : hiddenText}'
         else if (result != null)
-          'result': _label(result, _raw),
+          'result': _label(result, raw),
       };
     });
   }
@@ -336,7 +358,7 @@ final class _Inspector {
   void frame(Program program, int viewMicros, int renderMicros, int bytes) {
     if (!_watched) return;
     _add('frame', program,
-        () => {'viewUs': viewMicros, 'us': renderMicros, 'bytes': bytes});
+        (_) => {'viewUs': viewMicros, 'us': renderMicros, 'bytes': bytes});
   }
 
   static String _label(Msg msg, bool raw) {
@@ -354,10 +376,10 @@ final class _Inspector {
   void _add(
     String kind,
     Program program,
-    Map<String, Object?> Function() fields,
+    Map<String, Object?> Function(bool raw) fields,
   ) {
     if (_events.length < _maxBatch) {
-      _events.add((kind, DateTime.now(), program._inspectId, fields));
+      _events.add((kind, DateTime.now(), program._inspectId, _raw, fields));
     } else {
       _dropped++;
     }
@@ -374,21 +396,31 @@ final class _Inspector {
     final dropped = _dropped;
     _events = [];
     _dropped = 0;
-    _devPost('dart_tui.inspect', {
-      'version': 1,
-      'run': _run,
-      'dropped': dropped,
-      'events': [
-        for (final (kind, at, program, fields) in events)
-          {
-            'kind': kind,
-            'at': at.microsecondsSinceEpoch,
-            'program': program,
-            ...fields(),
-          },
-      ],
-    });
-    _devFlushClock?.stop();
+    try {
+      void post(String stream, int run, {required bool raw}) {
+        _devPost(stream, {
+          'version': 1,
+          'run': run,
+          'dropped': dropped,
+          'events': [
+            for (final (kind, at, program, allowRaw, fields) in events)
+              {
+                'kind': kind,
+                'at': at.microsecondsSinceEpoch,
+                'program': program,
+                ...fields(raw && allowRaw),
+              },
+          ],
+        });
+      }
+
+      if (_plain) post('dart_tui.inspect', _run, raw: false);
+      if (_raw) post('dart_tui.inspect.raw', _rawRun, raw: true);
+    } catch (_) {
+      // Never break the app or terminal cleanup if posting fails.
+    } finally {
+      _devFlushClock?.stop();
+    }
   }
 }
 
@@ -420,35 +452,80 @@ final class _FrameBytes implements IOSink {
       : 0;
 
   void _count(String text) {
+    if (_output.encoding != utf8) {
+      _bytes += _output.encoding.encode(text).length;
+      return;
+    }
     for (var i = 0; i < text.length; i++) {
       final unit = text.codeUnitAt(i);
-      // Each half of a surrogate pair is 2 of its 4 UTF-8 bytes.
-      _bytes += unit < 0x80
-          ? 1
-          : unit < 0x800 || unit & 0xf800 == 0xd800
-              ? 2
-              : 3;
+      if (unit < 0x80) {
+        _bytes += 1;
+      } else if (unit < 0x800) {
+        _bytes += 2;
+      } else if (unit >= 0xd800 &&
+          unit <= 0xdbff &&
+          i + 1 < text.length &&
+          (text.codeUnitAt(i + 1) & 0xfc00) == 0xdc00) {
+        _bytes += 4;
+        i++;
+      } else {
+        // BMP >= 0x800, or a lone/reversed surrogate encoded as U+FFFD.
+        _bytes += 3;
+      }
     }
   }
 
   @override
   void write(Object? object) {
-    if (_counting) _count('$object');
-    _output.write(object);
+    if (!_counting) {
+      _output.write(object);
+      return;
+    }
+    final text = '$object';
+    _count(text);
+    _output.write(text);
   }
 
   @override
   void writeln([Object? object = '']) {
-    if (_counting) _count('$object\n');
-    _output.writeln(object);
+    if (!_counting) {
+      _output.writeln(object);
+      return;
+    }
+    final text = '$object';
+    _count(text);
+    _count('\n');
+    _output.writeln(text);
   }
 
   @override
-  void writeAll(Iterable<Object?> objects, [String separator = '']) =>
-      write(objects.join(separator));
+  void writeAll(Iterable<Object?> objects, [String separator = '']) {
+    if (!_counting) {
+      _output.writeAll(objects, separator);
+      return;
+    }
+    var first = true;
+    for (final object in objects) {
+      if (!first && separator.isNotEmpty) {
+        _count(separator);
+        _output.write(separator);
+      }
+      first = false;
+      final text = '$object';
+      _count(text);
+      _output.write(text);
+    }
+  }
 
   @override
-  void writeCharCode(int charCode) => write(String.fromCharCode(charCode));
+  void writeCharCode(int charCode) {
+    if (!_counting) {
+      _output.writeCharCode(charCode);
+      return;
+    }
+    _count(String.fromCharCode(charCode));
+    _output.writeCharCode(charCode);
+  }
 
   @override
   void add(List<int> data) {
@@ -464,7 +541,14 @@ final class _FrameBytes implements IOSink {
   void addError(Object error, [StackTrace? stackTrace]) =>
       _output.addError(error, stackTrace);
   @override
-  Future<void> addStream(Stream<List<int>> stream) => _output.addStream(stream);
+  Future<void> addStream(Stream<List<int>> stream) => _output.addStream(
+        _counting
+            ? stream.map((chunk) {
+                if (_counting) _bytes += chunk.length;
+                return chunk;
+              })
+            : stream,
+      );
   @override
   Future<void> flush() => _output.flush();
   @override

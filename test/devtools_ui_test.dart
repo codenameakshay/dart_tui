@@ -1,4 +1,6 @@
 // The screen of `dart_tui devtools`, and how it reads the app's events.
+import 'dart:async';
+
 import 'package:dart_tui/dart_tui.dart';
 import 'package:dart_tui/src/dev/devtools.dart';
 import 'package:dart_tui/src/dev/devtools_model.dart';
@@ -248,7 +250,7 @@ void main() {
       _cmd(1, 'x\x1b[?1049l', result: '\x1b]0;title\x07ok'),
     ]);
     final entry = log.entries(LogTab.messages).single;
-    expect(entry.title, 'EvilMsg ab2Jcd ef');
+    expect(entry.title, 'EvilMsg abcd ef');
     for (final tab in [LogTab.messages, LogTab.commands]) {
       for (final entry in log.entries(tab)) {
         final all = [
@@ -306,5 +308,262 @@ void main() {
     await t.press('up');
     expect(t.styledScreen, isNot(contains('38;')));
     expect(t.screen, contains('›'));
+  });
+
+  test('strips full ECMA-48 sequences, clipped escapes and Unicode separators',
+      () {
+    expect(cleanText('\x1b_Gi=1;AAAA\x1b\\ok'), 'ok');
+    expect(cleanText('\x1b^p\x1b\\ok'), 'ok');
+    expect(cleanText('\x1bXs\x1b\\ok'), 'ok');
+    expect(cleanText('\x1b(0hi\x1b(B'), 'hi');
+    expect(cleanText('\x1b#8\x1b%Ghi'), 'hi');
+    expect(cleanText('\x1bOPhi\x1b7\x1bc'), 'hi');
+    expect(cleanText('\x9b31mhi'), 'hi');
+    expect(cleanText('\x9d0;title\x9chi'), 'hi');
+    expect(cleanText('\x90foo\x07bar\x9cok'), 'ok');
+    expect(cleanText('\x8fPhi'), 'hi');
+    expect(cleanText('\x1b]0;title\x9chi'), 'hi');
+    expect(cleanText('\x1bPfoo\x07bar\x1b\\ok'), 'ok');
+    expect(cleanText('\x1b[38;2;25…'), '…');
+    expect(cleanText('\x1b]52;c;abc…'), '');
+    expect(cleanText('\x1b[31\x1b[32mhi'), 'hi');
+    expect(cleanText('a\u2028b\u2029c'), 'a\nb\nc');
+    expect(cleanLine('a\u2028b\u2029c'), 'a b c');
+  });
+
+  test('validates limit, dropped count and event timestamp range', () {
+    expect(() => InspectLog(limit: -1), throwsRangeError);
+    final zero = InspectLog(limit: 0);
+    _add(zero, [_msg(1, 'Dropped', '')]);
+    expect(zero.entries(LogTab.messages), isEmpty);
+
+    final log = InspectLog()..dropped = 5;
+    log.addBatch({
+      'run': 1,
+      'dropped': -3,
+      'events': [
+        {'kind': 'msg', 'at': 9000000000000000000, 'type': 'TooFar'},
+        _msg(1, 'ValidMsg', 'ok'),
+      ],
+    });
+    expect(log.dropped, 5);
+    expect(
+      log.entries(LogTab.messages).map((entry) => entry.title),
+      ['ValidMsg ok'],
+    );
+  });
+
+  test('pasting into the filter sanitizes text and clears selection', () async {
+    final log = InspectLog()..state = LinkState.connected;
+    _add(log, [
+      _msg(1, 'Msg', 'foobar first'),
+      _msg(2, 'Msg', 'foobar second'),
+    ]);
+    final t = open(log);
+    await t.press('up');
+    expect(t.screen, contains('› 03:04:05.001'));
+
+    await t.press('/');
+    await t.paste('foo\u202e\x1b[31mbar');
+    expect(t.screen, contains('Filter: foobar'));
+    expect(t.styledScreen, isNot(contains('\u202e')));
+    expect(t.styledScreen, isNot(contains('31m')));
+    expect(t.screen, isNot(contains('›')));
+  });
+
+  test('detail opens the highlighted entry after selection is evicted',
+      () async {
+    final log = InspectLog(limit: 3)..state = LinkState.connected;
+    _add(log, [_msg(1, 'M', '1'), _msg(2, 'M', '2'), _msg(3, 'M', '3')]);
+    final t = open(log);
+    await t.press('home');
+    expect(t.screen, contains('› 03:04:05.001'));
+
+    _add(log, [_msg(4, 'M', '4'), _msg(5, 'M', '5')]);
+    await t.send(const LogChangedMsg());
+    expect(t.screen, contains('› 03:04:05.003'));
+
+    await t.press('enter');
+    expect(t.screen, contains('Value      3'));
+    expect(t.screen, isNot(contains('Value      1')));
+  });
+
+  test(
+      'detail formats commands with arrows in cause, missing arrows and null time',
+      () async {
+    final log = InspectLog()..state = LinkState.connected;
+    _add(log, [
+      _msg(1, 'KeyPressMsg', 'go'),
+      {
+        'kind': 'cmd',
+        'at': _start + 500000,
+        'program': 1,
+        'us': 2500,
+        'by': 'Step1 → Step2',
+        'byId': 1,
+        'result': 'FinalResult',
+      },
+      {
+        'kind': 'cmd',
+        'at': _start + 500001,
+        'program': 1,
+        'by': 'KeyPressMsg go',
+        'byId': 1,
+        'result': 'NoTimeResult',
+      },
+    ]);
+    log.add(LogEntry(
+      tab: LogTab.commands,
+      at: DateTime.fromMicrosecondsSinceEpoch(_start + 500002),
+      title: 'ManualCommand',
+      micros: 42,
+      causeId: '1/1',
+    ));
+
+    final t = open(log, height: 16);
+    await t.press('enter');
+    expect(t.screen, contains('    2.5 ms  → FinalResult'));
+    expect(t.screen, isNot(contains('Step2 → FinalResult')));
+    expect(t.screen, contains('            → NoTimeResult'));
+    expect(t.screen, isNot(contains('0 µs')));
+    expect(t.screen, contains('     42 µs  → ManualCommand'));
+  });
+
+  test('model tab ignores stale visits and clears stale text on disconnect',
+      () async {
+    final first = Completer<List<(String, String?)>?>();
+    final second = Completer<List<(String, String?)>?>();
+    var calls = 0;
+    final log = _sample();
+    final model = DevtoolsModel(
+      log: log,
+      fetchModels: () {
+        calls++;
+        if (calls == 1) return first.future;
+        if (calls == 2) return second.future;
+        return Future.error(StateError('disconnect'));
+      },
+    );
+    model.update(WindowSizeMsg(80, 12));
+
+    final (_, cmd1) = model.update(keyPressFor('4'));
+    model.update(keyPressFor('1'));
+    final (_, cmd2) = model.update(keyPressFor('4'));
+    expect(cmd1, isNotNull);
+    expect(cmd2, isNotNull);
+
+    final f1 = cmd1!();
+    final f2 = cmd2!();
+    second.complete([('FreshModel', 'v2')]);
+    final msg2 = await f2;
+    final (_, refresh2) = model.update(msg2!);
+    expect(refresh2, isNotNull);
+    expect(plainScreen(model.view().content), contains('FreshModel'));
+
+    first.complete([('StaleModel', 'v1')]);
+    final msg1 = await f1;
+    final (_, refresh1) = model.update(msg1!);
+    expect(refresh1, isNull);
+    final afterStale = plainScreen(model.view().content);
+    expect(afterStale, contains('FreshModel'));
+    expect(afterStale, isNot(contains('StaleModel')));
+
+    final (_, cmd3) = model.update(keyPressFor('4'));
+    final msg3 = await cmd3!();
+    model.update(msg3!);
+    expect(plainScreen(model.view().content), contains('Waiting for the app…'));
+
+    model.update(ModelsMsg([('Loaded', 'state')]));
+    expect(plainScreen(model.view().content), contains('Loaded'));
+    model.update(ModelsMsg(null));
+    expect(plainScreen(model.view().content), contains('Waiting for the app…'));
+
+    model.update(ModelsMsg([('Loaded', 'state')]));
+    expect(plainScreen(model.view().content), contains('Loaded'));
+    log.state = LinkState.ended;
+    model.update(const LogChangedMsg());
+    final disconnected = plainScreen(model.view().content);
+    expect(disconnected, contains('Waiting for the app…'));
+    expect(disconnected, isNot(contains('Loaded')));
+
+    log.state = LinkState.connected;
+    model.update(ModelsMsg([('Loaded', 'state')]));
+    expect(plainScreen(model.view().content), contains('Loaded'));
+    model.update(keyPressFor('1'));
+    log.state = LinkState.ended;
+    model.update(const LogChangedMsg());
+    final (_, cmd4) = model.update(keyPressFor('4'));
+    expect(cmd4, isNotNull);
+    final reopened = plainScreen(model.view().content);
+    expect(reopened, contains('Waiting for the app…'));
+    expect(reopened, isNot(contains('Loaded')));
+  });
+
+  test('active filter bar hides on the model tab and reappears on tab 1',
+      () async {
+    final t = open(_sample(), fetch: () async => [('LoginModel', 'state')]);
+    await t.press('/');
+    await t.type('enter');
+    await t.press('enter');
+    expect(t.screen, contains('Filter: enter'));
+
+    await t.press('4');
+    await t.waitFor((screen) => screen.contains('LoginModel'));
+    expect(t.screen, isNot(contains('Filter: enter')));
+
+    await t.press('1');
+    expect(t.screen, contains('Filter: enter'));
+    expect(t.screen, contains('KeyPressMsg enter'));
+    expect(t.screen, isNot(contains('WindowSizeMsg')));
+  });
+
+  test('space scrolls detail and model views instead of toggling pause',
+      () async {
+    final log = InspectLog()..state = LinkState.connected;
+    _add(log, [
+      _msg(1, 'KeyPressMsg', 'go'),
+      for (var i = 0; i < 8; i++) _cmd(1, 'KeyPressMsg go', result: 'cmd-$i'),
+    ]);
+    final t = open(
+      log,
+      height: 8,
+      fetch: () async => [
+        ('BigModel', [for (var i = 1; i <= 20; i++) 'line-$i'].join('\n')),
+      ],
+    );
+
+    await t.press('enter');
+    expect(t.screen, contains('Message    KeyPressMsg'));
+    expect(t.screen, isNot(contains('Commands:')));
+    await t.press('space');
+    expect(t.screen, isNot(contains('PAUSED')));
+    expect(t.screen, contains('Commands:'));
+    expect(t.screen, isNot(contains('Message    KeyPressMsg')));
+    await t.press('p');
+    expect(t.screen, isNot(contains('PAUSED')));
+
+    await t.press('4');
+    await t.waitFor((screen) => screen.contains('line-1'));
+    expect(t.screen, isNot(contains('line-5')));
+    await t.press('space');
+    expect(t.screen, isNot(contains('PAUSED')));
+    expect(t.screen, contains('line-5'));
+    expect(t.screen, isNot(contains('line-1')));
+    await t.press('p');
+    expect(t.screen, isNot(contains('PAUSED')));
+  });
+
+  test('filter cursor is placed at y = 4 when editing at height 5', () async {
+    final t = open(_sample(), width: 40, height: 5);
+    await t.press('/');
+    await t.type('ab');
+    final view = t.model!.view();
+    expect(view.cursor, isNotNull);
+    expect(view.cursor!.y, 4);
+    expect(view.cursor!.x, 'Filter: ab'.length);
+    expect(view.cursor!.shape, CursorShape.bar);
+
+    await t.resize(40, 4);
+    expect(t.model!.view().cursor, isNull);
   });
 }

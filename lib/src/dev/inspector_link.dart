@@ -49,7 +49,10 @@ final class InspectorLink {
   VmServiceClient? _vm;
   bool _closed = false;
   Completer<void>? _wake;
+  Completer<void>? _watchDone;
   Future<void>? _running;
+
+  String get _eventKind => raw ? 'dart_tui.inspect.raw' : 'dart_tui.inspect';
 
   /// Starts, and returns at once.
   void start() => _running ??= _run();
@@ -67,7 +70,11 @@ final class InspectorLink {
       final target = uri ?? file?.uri;
       // Each address, and each start, gets the whole patience.
       final now = target ?? file?.session;
-      if (now != waitingFor) failing.reset();
+      if (now != waitingFor) {
+        failing
+          ..stop()
+          ..reset();
+      }
       waitingFor = now;
       if (target == null) {
         if (file == null) {
@@ -83,73 +90,132 @@ final class InspectorLink {
         client = await VmServiceClient.connect(
           target,
           timeout: const Duration(seconds: 5),
-        ).timeout(const Duration(seconds: 5));
+          connectTimeout: const Duration(seconds: 5),
+        );
       } on Object {
         // Refused, or the address is not a VM service.
         if (!_closed) fail(patience, LinkState.connecting);
         await _sleep(const Duration(milliseconds: 200));
         continue;
       }
-      waitingFor = null;
+      if (_closed) {
+        await client.close();
+        break;
+      }
       _vm = client;
+      final watchDone = _watchDone = Completer<void>();
+      var connected = false;
       try {
-        if (!_closed) await _watch(client);
+        connected = await _watch(client);
       } on Object {
         // The connection dropped. The next round finds out why.
+      } finally {
+        _vm = null;
+        await client.close();
+        if (identical(_watchDone, watchDone)) _watchDone = null;
+        watchDone.complete();
       }
-      _vm = null;
-      await client.close();
-      if (!_closed) _state(LinkState.connecting);
+      if (connected) {
+        waitingFor = null;
+        failing
+          ..stop()
+          ..reset();
+        if (!_closed) _state(LinkState.connecting);
+      } else if (!_closed) {
+        fail(patience, LinkState.connecting);
+        await _sleep(const Duration(milliseconds: 200));
+      }
     }
   }
 
   /// Keeps the event stream of [client]'s app on until the connection closes.
-  Future<void> _watch(VmServiceClient client) async {
+  /// Returns whether the inspector reached [LinkState.connected].
+  Future<bool> _watch(VmServiceClient client) async {
     unawaited(client.done.then((_) => _wakeUp()));
     // The Dart Development Service replays old events to a new listener.
     // Only those of the app's current stream count.
     Object? run;
-    client.extensionEvents.listen((event) {
-      if (event.kind != 'dart_tui.inspect' || _closed) return;
-      if (run != null && event.data['run'] == run) {
+    final early = <Map<String, Object?>>[];
+    final sub = client.extensionEvents.listen((event) {
+      if (event.kind != _eventKind || _closed) return;
+      if (run == null) {
+        if (early.length == 32) early.removeAt(0);
+        early.add(event.data);
+        return;
+      }
+      if (event.data['run'] == run) {
         onChange(log.addBatch(event.data));
       }
     });
-    await client.streamListen('Extension');
     var noted = false;
-    while (!client.isClosed && !_closed) {
-      var next = const Duration(milliseconds: 200);
-      try {
-        final answer =
-            await _call(client, 'ext.dart_tui.inspect', {'on': 'true'});
-        if (answer != null) {
-          final lease = answer['leaseMs'];
-          next = Duration(milliseconds: lease is int ? lease ~/ 3 : 3000);
-          run = answer['run'];
-          final app = _types(answer);
-          if (!noted) {
-            // Separates the runs of the app in the history.
-            noted = true;
-            log.add(LogEntry(
-              tab: LogTab.messages,
-              at: DateTime.now(),
-              title: '── connected${app.isEmpty ? '' : ': $app'} ──',
-              fields: [('Model', app)],
-            ));
-          }
-          if (app != log.app) {
+    try {
+      await client.streamListen('Extension');
+      while (!client.isClosed && !_closed) {
+        var next = const Duration(milliseconds: 200);
+        try {
+          final answer =
+              await _call(client, 'ext.dart_tui.inspect', {'on': 'true'});
+          if (_closed) break;
+          if (answer == null) {
+            _state(LinkState.noProgram);
+          } else {
+            final lease = answer['leaseMs'];
+            final ms =
+                lease is int ? (lease ~/ 3).clamp(10, 60000).toInt() : 3000;
+            next = Duration(milliseconds: ms);
+            run = answer['run'];
+            final app = _types(answer);
+            if (!noted) {
+              // Separates the runs of the app in the history.
+              noted = true;
+              log.add(LogEntry(
+                tab: LogTab.messages,
+                at: DateTime.now(),
+                title: '── connected${app.isEmpty ? '' : ': $app'} ──',
+                fields: [('Model', app)],
+              ));
+            }
+            final wasConnected = log.state == LinkState.connected;
+            final appChanged = app != log.app;
             log.app = app;
-            onChange(const []);
+            _state(LinkState.connected);
+            if (wasConnected && appChanged && !_closed) {
+              onChange(const []);
+            }
+            if (run != null && early.isNotEmpty) {
+              final pending = List<Map<String, Object?>>.of(early);
+              early.clear();
+              for (final batch in pending) {
+                if (_closed) break;
+                if (batch['run'] == run) {
+                  onChange(log.addBatch(batch));
+                }
+              }
+            }
           }
-          _state(LinkState.connected);
+        } on TimeoutException {
+          _state(LinkState.busy);
+        } on RpcException catch (error) {
+          if (error.methodNotFound) {
+            // No Program has run yet, or the app's dart_tui has no inspector.
+            _state(LinkState.noProgram);
+          } else if (!noted) {
+            rethrow;
+          }
         }
-      } on TimeoutException {
-        _state(LinkState.busy);
-      } on RpcException {
-        // No Program has run yet, or the app's dart_tui has no inspector.
-        _state(LinkState.noProgram);
+        if (!client.isClosed && !_closed) await _sleep(next);
       }
-      await _sleep(next);
+      return noted;
+    } finally {
+      unawaited(sub.cancel());
+      if (_closed && !client.isClosed) {
+        try {
+          await _call(client, 'ext.dart_tui.inspect', {'on': 'false'})
+              .timeout(const Duration(seconds: 1));
+        } on Object {
+          // The lease ends the stream then.
+        }
+      }
     }
   }
 
@@ -175,6 +241,7 @@ final class InspectorLink {
     if (client == null) return null;
     try {
       final answer = await _call(client, 'ext.dart_tui.model', const {});
+      if (answer == null) return null;
       return [
         for (final program in _programs(answer))
           (
@@ -225,17 +292,20 @@ final class InspectorLink {
   /// Turns this inspector's event stream off and disconnects.
   Future<void> close() async {
     _closed = true;
-    final client = _vm;
-    if (client != null) {
-      try {
-        await _call(client, 'ext.dart_tui.inspect', {'on': 'false'})
-            .timeout(const Duration(seconds: 1));
-      } on Object {
-        // The lease ends the stream then.
-      }
-      await client.close();
-    }
     _wakeUp();
-    // A pending connect can still take its timeout; do not wait for it.
+    final watch = _watchDone;
+    if (watch != null) {
+      try {
+        await watch.future.timeout(const Duration(seconds: 1));
+      } on TimeoutException {
+        await _vm?.close();
+        try {
+          await watch.future.timeout(const Duration(milliseconds: 200));
+        } on Object {
+          // Best effort.
+        }
+      }
+    }
+    await _vm?.close();
   }
 }

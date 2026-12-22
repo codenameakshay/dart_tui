@@ -28,8 +28,13 @@ const maxModelText = 20000;
 /// Without [raw], typed characters, pasted text and any other free text come
 /// back as [hiddenText], and an unknown class gives an empty string. Never
 /// throws.
-String describeMsg(Msg msg, {bool raw = false}) =>
-    clip(_describe(msg, raw), maxSummary);
+String describeMsg(Msg msg, {bool raw = false}) {
+  try {
+    return clip(_describe(msg, raw), maxSummary);
+  } catch (_) {
+    return '';
+  }
+}
 
 String _describe(Msg msg, bool raw) {
   String text(String value) => raw ? value : hiddenText;
@@ -135,9 +140,13 @@ bool _typesText(TeaKey key) {
     case KeyCode.space:
     case KeyCode.extended: // Its name holds the code point.
     case KeyCode.unknown:
-    // As keys of their own (Kitty protocol) these tell a letter's case too.
+    // As keys of their own (Kitty protocol) these tell a letter's case or
+    // AltGr / Option composition.
+    case KeyCode.capsLock:
     case KeyCode.leftShift:
     case KeyCode.rightShift:
+    case KeyCode.leftAlt:
+    case KeyCode.rightAlt:
     case KeyCode.isoLevel3Shift:
     case KeyCode.isoLevel5Shift:
     case KeyCode.keypadEqual:
@@ -182,6 +191,7 @@ String safeToString(Object value) {
 
 /// The first [max] units of [text], with `…` when some are missing.
 String clip(String text, int max) {
+  if (max <= 0) return '';
   if (text.length <= max) return text;
   // Do not split a surrogate pair.
   final cut = text.codeUnitAt(max - 1) & 0xfc00 == 0xd800 ? max - 1 : max;

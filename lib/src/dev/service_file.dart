@@ -33,7 +33,11 @@ ServiceFile? readServiceFile(String root) {
       final parsed = uri is String ? Uri.tryParse(uri) : null;
       if (parsed != null &&
           parsed.isScheme('http') &&
-          const {'127.0.0.1', 'localhost', '::1'}.contains(parsed.host)) {
+          const {'127.0.0.1', 'localhost', '::1'}.contains(parsed.host) &&
+          parsed.hasPort &&
+          parsed.userInfo.isEmpty &&
+          !parsed.hasQuery &&
+          !parsed.hasFragment) {
         return (session: session, uri: parsed);
       }
     }
@@ -51,8 +55,11 @@ ServiceFile? readServiceFile(String root) {
 final class ServiceFileWriter {
   ServiceFileWriter(this.root);
 
+  static int _nextSession = 0;
+
   final String root;
-  final String _session = '$pid-${DateTime.now().microsecondsSinceEpoch}';
+  final String _session =
+      '$pid-${DateTime.now().microsecondsSinceEpoch}-${++_nextSession}';
   Future<void> _last = Future.value();
   bool _closed = false;
 
@@ -75,7 +82,7 @@ final class ServiceFileWriter {
         ..writeAsStringSync(
             jsonEncode({'session': _session, 'uri': uri?.toString()}));
       if (!Platform.isWindows) {
-        final chmod = await Process.run('chmod', ['600', next.path]);
+        final chmod = await Process.run('chmod', ['--', '600', next.path]);
         if (chmod.exitCode != 0) return;
       }
       if (!_closed) next.renameSync(file.path);

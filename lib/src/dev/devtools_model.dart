@@ -20,8 +20,9 @@ final class LogChangedMsg extends Msg {
 
 /// What `ext.dart_tui.model` answered; null when the app did not.
 final class ModelsMsg extends Msg {
-  ModelsMsg(this.models);
+  ModelsMsg(this.models, {this.visit});
   final List<(String, String?)>? models;
+  final int? visit;
 }
 
 final class _RefreshModelMsg extends Msg {
@@ -92,7 +93,8 @@ final class DevtoolsModel extends Model {
           ];
   }
 
-  bool get _showsFilter => _editingFilter || _filter.value.isNotEmpty;
+  bool get _showsFilter =>
+      !_onModel && (_editingFilter || _filter.value.isNotEmpty);
 
   /// Rows between the header and the help line.
   int get _bodyHeight => (_height - 4 - (_showsFilter ? 1 : 0)).clamp(1, 9999);
@@ -105,23 +107,31 @@ final class DevtoolsModel extends Model {
         _height = height;
         final text = _text;
         if (text != null) _text = _viewport(text.content, text.yOffset);
-      case ModelsMsg(:final models):
-        if (models != null) _models = models;
+      case LogChangedMsg():
+        if (log.state != LinkState.connected && _models != null) {
+          _models = null;
+          if (_onModel) _text = _viewport(_modelText(), 0);
+        }
+      case ModelsMsg(:final models, :final visit):
+        if (visit != null && visit != _modelVisit) break;
+        _models = models;
         if (_onModel) {
           final content = _modelText();
           if (_text?.content != content) {
             _text = _viewport(content, _text?.yOffset ?? 0);
           }
-          final visit = _modelVisit;
+          final current = _modelVisit;
           return (
             this,
-            tick(const Duration(seconds: 1), (_) => _RefreshModelMsg(visit)),
+            tick(const Duration(seconds: 1), (_) => _RefreshModelMsg(current)),
           );
         }
       case _RefreshModelMsg(:final visit):
         if (_onModel && visit == _modelVisit) return (this, _fetch());
-      case PasteMsg() when _editingFilter:
-        _filter = _filter.update(msg).$1 as TextInputModel;
+      case PasteMsg(:final content) when _editingFilter:
+        _filter =
+            _filter.update(PasteMsg(cleanLine(content))).$1 as TextInputModel;
+        _selection = null;
       case KeyPressMsg():
         return (this, _key(msg));
     }
@@ -158,7 +168,7 @@ final class DevtoolsModel extends Model {
         if (_paused != null) _paused = _snapshot();
         _selection = null;
         if (!_onModel) _text = null;
-      case 'p' || 'space':
+      case 'p' || 'space' when !_onModel && _text == null:
         _paused = _paused == null ? _snapshot() : null;
       case '/' when !_onModel:
         _editingFilter = true;
@@ -199,7 +209,15 @@ final class DevtoolsModel extends Model {
 
   Cmd? _fetch() {
     final fetch = fetchModels;
-    return fetch == null ? null : () async => ModelsMsg(await fetch());
+    if (fetch == null) return null;
+    final visit = _modelVisit;
+    return () async {
+      try {
+        return ModelsMsg(await fetch(), visit: visit);
+      } catch (_) {
+        return ModelsMsg(null, visit: visit);
+      }
+    };
   }
 
   void _move(String key) {
@@ -233,7 +251,10 @@ final class DevtoolsModel extends Model {
   ViewportModel? _openDetail() {
     final rows = _rows;
     if (rows.isEmpty) return null;
-    final entry = _selection ?? rows.last;
+    final selection = _selection;
+    final entry = selection == null
+        ? rows.last
+        : rows[rows.indexOf(selection).clamp(0, rows.length - 1)];
     _selection = entry;
     final lines = [
       for (final (name, value) in entry.fields) '${name.padRight(10)} $value',
@@ -247,8 +268,14 @@ final class DevtoolsModel extends Model {
         ..add('')
         ..add(caused.isEmpty ? 'No finished commands.' : 'Commands:');
       for (final cmd in caused) {
-        lines.add('  ${formatMicros(cmd.micros ?? 0).padLeft(8)}  '
-            '${cmd.title.substring(cmd.title.indexOf('→'))}');
+        final arrow = cmd.title.indexOf('→');
+        final summary = cmd.outcome != null
+            ? '→ ${cmd.outcome}'
+            : arrow >= 0
+                ? cmd.title.substring(arrow)
+                : '→ ${cmd.title}';
+        final took = cmd.micros == null ? '' : formatMicros(cmd.micros!);
+        lines.add('  ${took.padLeft(8)}  $summary');
       }
     }
     return _viewport(lines.join('\n'), 0);
@@ -285,10 +312,13 @@ final class DevtoolsModel extends Model {
       for (final line in lines.take(_height)) truncate(line, _width),
     ];
     final view = newView(cut.join('\n'));
-    if (_editingFilter && lines.length <= _height) {
-      final x = _filterLabel.length + (_filter.view().cursor?.x ?? 0);
-      if (x < _width) {
-        view.cursor = Cursor(x: x, y: lines.length - 2, shape: CursorShape.bar);
+    if (_editingFilter) {
+      final y = lines.length - 2;
+      if (y < _height) {
+        final x = _filterLabel.length + (_filter.view().cursor?.x ?? 0);
+        if (x < _width) {
+          view.cursor = Cursor(x: x, y: y, shape: CursorShape.bar);
+        }
       }
     }
     return view;

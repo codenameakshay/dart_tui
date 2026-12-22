@@ -25,6 +25,15 @@ final class _SecretError {
   String toString() => _secret;
 }
 
+final class _ThrowingKeyMsg implements KeyMsg {
+  @override
+  TeaKey get keyEvent => throw StateError(_secret);
+  @override
+  String get key => throw StateError(_secret);
+  @override
+  String keystroke() => throw StateError(_secret);
+}
+
 const _mouse = Mouse(x: 3, y: 4, button: MouseButton.left);
 
 /// Every message class: an instance, with [_secret] in each free-text field,
@@ -103,7 +112,8 @@ void main() {
   test('the table above has every message class of the package', () {
     final declared = {
       for (final file in ['lib/src/msg.dart', 'lib/src/cmd.dart'])
-        for (final match in RegExp(r'^final class (\w+) extends (?:Key)?Msg\b',
+        for (final match in RegExp(
+                r'^final class (\w+) (?:extends (?:Key)?Msg|implements (?:Mouse)?Msg)\b',
                 multiLine: true)
             .allMatches(File(file).readAsStringSync()))
           match[1]!,
@@ -129,7 +139,10 @@ void main() {
       TeaKey(code: KeyCode.keypad5),
       TeaKey(code: KeyCode.keypadDecimal),
       TeaKey(code: KeyCode.extended, codePoint: 0x68),
+      TeaKey(code: KeyCode.capsLock),
       TeaKey(code: KeyCode.leftShift),
+      TeaKey(code: KeyCode.leftAlt),
+      TeaKey(code: KeyCode.rightAlt),
       TeaKey(code: KeyCode.enter, associatedText: 'x'),
       TeaKey(code: KeyCode.rune, codePoint: 0x68),
       TeaKey(
@@ -184,5 +197,12 @@ void main() {
     final long = describeMsg(PasteMsg('${'x' * 299}👍👍'), raw: true);
     expect(long, '${'x' * 299}…');
     expect(clip('abc', 3), 'abc');
+    expect(clip('abc', 0), '');
+    expect(clip('abc', -1), '');
+  });
+
+  test('describeMsg never throws when a custom Msg getter throws', () {
+    expect(describeMsg(_ThrowingKeyMsg()), '');
+    expect(describeMsg(_ThrowingKeyMsg(), raw: true), '');
   });
 }

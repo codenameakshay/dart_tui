@@ -86,11 +86,30 @@ final class VmServiceClient {
   static Future<VmServiceClient> connect(
     Uri serviceUri, {
     Duration timeout = const Duration(seconds: 30),
-  }) async =>
-      VmServiceClient(
-        await WebSocket.connect('${webSocketUri(serviceUri)}'),
-        timeout: timeout,
-      );
+    Duration? connectTimeout,
+  }) async {
+    final url = '${webSocketUri(serviceUri)}';
+    if (connectTimeout == null) {
+      return VmServiceClient(await WebSocket.connect(url), timeout: timeout);
+    }
+    final http = HttpClient()..connectionTimeout = connectTimeout;
+    var timedOut = false;
+    try {
+      final future = WebSocket.connect(url, customClient: http);
+      final socket = await future.timeout(connectTimeout, onTimeout: () {
+        timedOut = true;
+        http.close(force: true);
+        unawaited(future.then(
+          (ws) => ws.close().catchError((Object _) {}),
+          onError: (Object _) {},
+        ));
+        throw TimeoutException('connect timed out', connectTimeout);
+      });
+      return VmServiceClient(socket, timeout: timeout);
+    } finally {
+      if (!timedOut) http.close();
+    }
+  }
 
   /// How long a call waits for its reply before it throws
   /// [TimeoutException], for example when the app hangs.
@@ -137,8 +156,11 @@ final class VmServiceClient {
   /// system isolate. Null when there is none.
   Future<String?> mainIsolateId() async {
     final vm = await call('getVM');
+    if (vm is! Map) return null;
+    final rawIsolates = vm['isolates'];
+    if (rawIsolates is! List) return null;
     final isolates = [
-      for (final isolate in (vm as Map)['isolates'] as List? ?? const [])
+      for (final isolate in rawIsolates)
         if (isolate is Map &&
             isolate['id'] is String &&
             isolate['isSystemIsolate'] != true)
@@ -188,8 +210,13 @@ final class VmServiceClient {
       call('streamListen', {'streamId': streamId});
 
   Future<void> close() async {
-    await _socket.close();
-    _close();
+    try {
+      await _socket.close();
+    } on Object {
+      // Already closed or broken.
+    } finally {
+      _close();
+    }
   }
 
   void _onMessage(Object? data) {
@@ -217,8 +244,9 @@ final class VmServiceClient {
     final reply = _pending.remove('${message['id']}');
     if (reply == null) return;
     if (message['error'] case final Map<Object?, Object?> error) {
+      final code = error['code'];
       reply.completeError(RpcException(
-        error['code'] as int? ?? 0,
+        code is int ? code : 0,
         '${error['message'] ?? 'unknown error'}',
       ));
     } else {

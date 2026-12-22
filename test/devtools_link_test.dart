@@ -7,12 +7,68 @@ import 'dart:io';
 import 'package:args/command_runner.dart' show UsageException;
 import 'package:dart_tui/cli.dart' show Logger;
 import 'package:dart_tui/src/create/create.dart';
+import 'package:dart_tui/src/dev/dev.dart';
 import 'package:dart_tui/src/dev/devtools.dart';
 import 'package:dart_tui/src/dev/inspect_log.dart';
 import 'package:dart_tui/src/dev/inspector_link.dart';
 import 'package:dart_tui/src/dev/service_file.dart';
+import 'package:dart_tui/src/dev/vm_service_client.dart';
 import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
+
+/// A WebSocket whose [close] throws, for testing [VmServiceClient.close].
+final class _ThrowingSocket implements WebSocket {
+  final StreamController<Object?> _incoming = StreamController<Object?>();
+
+  @override
+  StreamSubscription<Object?> listen(
+    void Function(Object? event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) =>
+      _incoming.stream.listen(
+        onData,
+        onError: onError,
+        onDone: onDone,
+        cancelOnError: cancelOnError,
+      );
+
+  @override
+  void add(Object? data) {}
+
+  @override
+  Future<void> close([int? code, String? reason]) =>
+      Future<void>.error(const SocketException('broken'));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A fake child process whose [exitCode] is controlled by the test.
+final class _FakeProcess implements Process {
+  final Completer<int> _exit = Completer<int>();
+  final List<ProcessSignal> signals = [];
+
+  @override
+  int get pid => 1;
+
+  @override
+  Future<int> get exitCode => _exit.future;
+
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
+    signals.add(signal);
+    return true;
+  }
+
+  void exit(int code) {
+    if (!_exit.isCompleted) _exit.complete(code);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// An app with the inspector extensions.
 final class _FakeApp {
@@ -35,8 +91,15 @@ final class _FakeApp {
   /// Each call as (method, params).
   final List<(String, Map<String, Object?>)> calls = [];
   bool _closing = false;
+  bool hasIsolate = true;
   bool hasProgram = true;
   int leaseMs = 90;
+  List<Map<String, Object?>> programs = [
+    {'id': 1, 'type': 'App\x1b[31m'},
+  ];
+  Map<String, Object?>? inspectError;
+  Map<String, Object?>? reloadReport;
+  Future<void> Function(Map<String, Object?> params)? onInspect;
 
   Uri get uri => Uri.parse('http://127.0.0.1:${_server.port}/token=/');
 
@@ -45,39 +108,53 @@ final class _FakeApp {
           if (method == 'ext.dart_tui.inspect' && params['on'] == on) params,
       ];
 
-  void _answer(WebSocket socket, String data) {
+  Future<void> _answer(WebSocket socket, String data) async {
     if (_closing) return;
     final message = jsonDecode(data) as Map<String, Object?>;
     final method = message['method']! as String;
-    calls.add((method, message['params']! as Map<String, Object?>));
-    final raw = calls.last.$2['raw'] == 'true';
-    final Object? result = switch (method) {
-      'getVM' => {
-          'isolates': [
-            {'id': 'isolates/1', 'name': 'main'},
-          ],
-        },
-      'streamListen' => {'type': 'Success'},
-      _ when !hasProgram => null,
-      'ext.dart_tui.inspect' => {
-          'version': 1,
-          'run': 1,
-          'leaseMs': leaseMs,
-          'programs': [
-            {'id': 1, 'type': 'App\x1b[31m'},
-          ],
-        },
-      'ext.dart_tui.model' => {
-          'programs': [
-            {'id': 1, 'type': 'App', if (raw) 'text': 'App(\x1b[2Jx)'},
-          ],
-        },
-      _ => null,
-    };
+    final params = message['params']! as Map<String, Object?>;
+    calls.add((method, params));
+    if (method == 'ext.dart_tui.inspect' && onInspect != null) {
+      await onInspect!(params);
+      if (_closing) return;
+    }
+    final raw = params['raw'] == 'true';
+    final Map<String, Object?>? error;
+    final Object? result;
+    if (method == 'ext.dart_tui.inspect' && inspectError != null) {
+      error = inspectError;
+      result = null;
+    } else {
+      error = null;
+      result = switch (method) {
+        'getVM' => {
+            'isolates': [
+              if (hasIsolate) {'id': 'isolates/1', 'name': 'main'},
+            ],
+          },
+        'streamListen' => {'type': 'Success'},
+        'reloadSources' => reloadReport,
+        _ when !hasProgram => null,
+        'ext.dart_tui.inspect' => {
+            'version': 1,
+            'run': 1,
+            'leaseMs': leaseMs,
+            'programs': programs,
+          },
+        'ext.dart_tui.model' => {
+            'programs': [
+              {'id': 1, 'type': 'App', if (raw) 'text': 'App(\x1b[2Jx)'},
+            ],
+          },
+        _ => null,
+      };
+    }
     socket.add(jsonEncode({
       'jsonrpc': '2.0',
       'id': message['id'],
-      if (result == null)
+      if (error != null)
+        'error': error
+      else if (result == null)
         'error': {'code': -32601, 'message': 'Method not found'}
       else
         'result': result,
@@ -102,21 +179,29 @@ final class _FakeApp {
     }
   }
 
-  void postMsg(String type, {int run = 1}) => post({
-        'version': 1,
-        'run': run,
-        'dropped': 0,
-        'events': [
-          {
-            'kind': 'msg',
-            'at': 0,
-            'program': 1,
-            'id': 1,
-            'type': type,
-            'text': '',
-          },
-        ],
-      });
+  void postMsg(
+    String type, {
+    int run = 1,
+    String kind = 'dart_tui.inspect',
+  }) =>
+      post(
+        {
+          'version': 1,
+          'run': run,
+          'dropped': 0,
+          'events': [
+            {
+              'kind': 'msg',
+              'at': 0,
+              'program': 1,
+              'id': 1,
+              'type': type,
+              'text': '',
+            },
+          ],
+        },
+        kind: kind,
+      );
 
   Future<void> close() async {
     _closing = true;
@@ -213,10 +298,206 @@ void main() {
         '{"session": "x", "uri": 3}',
         '{"session": "x", "uri": "http://example.com:80/"}',
         '{"session": "x", "uri": "file:///etc/passwd"}',
+        '{"session": "x", "uri": "http://127.0.0.1/"}',
+        '{"session": "x", "uri": "http://localhost/t=/"}',
+        '{"session": "x", "uri": "http://user@127.0.0.1:8181/"}',
+        '{"session": "x", "uri": "http://127.0.0.1:8181/?q=1"}',
+        '{"session": "x", "uri": "http://127.0.0.1:8181/#frag"}',
       ]) {
         writeRaw(text);
         expect(readServiceFile(dir.path), isNull, reason: text);
       }
+      writeRaw('{"session": "x", "uri": "http://[::1]:8181/t=/"}');
+      expect(
+        readServiceFile(dir.path)!.uri,
+        Uri.parse('http://[::1]:8181/t=/'),
+      );
+    });
+
+    test('two writers created back-to-back have distinct sessions', () async {
+      final writers = [
+        for (var i = 0; i < 10; i++) ServiceFileWriter(dir.path)
+      ];
+      final sessions = <String>{};
+      for (final writer in writers) {
+        await writer.write(Uri.parse('http://127.0.0.1:1/'));
+        sessions.add(readServiceFile(dir.path)!.session);
+      }
+      expect(sessions, hasLength(writers.length));
+      for (final writer in writers) {
+        await writer.close();
+      }
+    });
+
+    test('relative root starting with a dash writes privately', () async {
+      final previous = Directory.current;
+      Directory.current = dir;
+      addTearDown(() => Directory.current = previous);
+      Directory('-proj').createSync();
+      final writer = ServiceFileWriter('-proj');
+      addTearDown(writer.close);
+      await writer.write(Uri.parse('http://127.0.0.1:1/t=/'));
+      expect(
+        readServiceFile('-proj')?.uri,
+        Uri.parse('http://127.0.0.1:1/t=/'),
+      );
+      if (!Platform.isWindows) {
+        expect(
+          File(serviceFilePath('-proj')).statSync().modeString(),
+          'rw-------',
+        );
+      }
+    });
+
+    test('DevSession clears uri before the old child exits on rejected reload',
+        () async {
+      final lib = Directory('${dir.path}/lib')..createSync();
+      Directory('${dir.path}/bin').createSync();
+      final source = File('${lib.path}/app.dart')..writeAsStringSync('one');
+      final app = await fakeApp()
+        ..reloadReport = {'success': true};
+      final children = <_FakeProcess>[];
+      var stopping = false;
+
+      final session = DevSession(
+        root: dir.path,
+        file: 'bin/app.dart',
+        debounce: const Duration(milliseconds: 15),
+        signalStream: (_) => const Stream.empty(),
+        processStarter: (executable, args,
+            {required workingDirectory, required mode}) async {
+          final child = _FakeProcess();
+          children.add(child);
+          if (children.length == 1) {
+            final infoArg = args.singleWhere(
+              (arg) => arg.startsWith('--write-service-info='),
+            );
+            final infoUri = Uri.parse(
+              infoArg.substring('--write-service-info='.length),
+            );
+            File.fromUri(infoUri)
+                .writeAsStringSync(jsonEncode({'uri': app.uri.toString()}));
+          }
+          if (stopping || children.length > 1) child.exit(0);
+          return child;
+        },
+      );
+      final running = session.run();
+      addTearDown(() async {
+        stopping = true;
+        for (final child in children) {
+          child.exit(0);
+        }
+        await running.timeout(const Duration(seconds: 5));
+      });
+
+      await until(
+        () => readServiceFile(dir.path)?.uri == app.uri,
+        () => readServiceFile(dir.path),
+      );
+
+      app.reloadReport = {
+        'success': false,
+        'notices': [
+          {'message': 'Const class cannot remove fields'},
+        ],
+      };
+      source.writeAsStringSync('two');
+
+      await until(() => children.first.signals.contains(ProcessSignal.sigterm));
+      await until(
+        () {
+          final file = readServiceFile(dir.path);
+          return file != null && file.uri == null;
+        },
+        () => readServiceFile(dir.path),
+      );
+      expect(readServiceFile(dir.path)!.uri, isNull);
+      expect(children, hasLength(1));
+
+      children.first.exit(0);
+      expect(await running.timeout(const Duration(seconds: 5)), 0);
+      expect(readServiceFile(dir.path), isNull);
+    });
+  });
+
+  group('vm service client', () {
+    test(
+        'close still completes done and fails pending calls when socket throws',
+        () async {
+      final client = VmServiceClient(_ThrowingSocket());
+      final pending = client.call('getVM');
+      final pendingError = expectLater(
+        pending,
+        throwsA(isA<ServiceClosedException>()),
+      );
+      await client.close();
+      expect(client.isClosed, isTrue);
+      await client.done;
+      await pendingError;
+    });
+
+    test('malformed getVM and non-int RPC error code do not throw TypeError',
+        () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      var vmReply = 0;
+      server.listen((request) async {
+        final socket = await WebSocketTransformer.upgrade(request);
+        socket.listen((data) {
+          final message = jsonDecode(data as String) as Map<String, Object?>;
+          final method = message['method'] as String;
+          if (method == 'getVM') {
+            final result = vmReply++ == 0 ? 'not-a-map' : {'isolates': 'bad'};
+            socket.add(jsonEncode({
+              'jsonrpc': '2.0',
+              'id': message['id'],
+              'result': result,
+            }));
+          } else {
+            socket.add(jsonEncode({
+              'jsonrpc': '2.0',
+              'id': message['id'],
+              'error': {'code': 'not-an-int', 'message': 'oops'},
+            }));
+          }
+        });
+      });
+      final client = await VmServiceClient.connect(
+        Uri.parse('http://127.0.0.1:${server.port}/'),
+      );
+      addTearDown(client.close);
+      expect(await client.mainIsolateId(), isNull);
+      expect(await client.mainIsolateId(), isNull);
+      await expectLater(
+        client.call('bad'),
+        throwsA(
+          isA<RpcException>()
+              .having((error) => error.code, 'code', 0)
+              .having((error) => error.message, 'message', 'oops'),
+        ),
+      );
+    });
+
+    test('connectTimeout aborts a stalled TCP handshake promptly', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final accepted = <Socket>[];
+      server.listen(accepted.add);
+      addTearDown(() async {
+        for (final socket in accepted) {
+          socket.destroy();
+        }
+        await server.close();
+      });
+      final sw = Stopwatch()..start();
+      await expectLater(
+        VmServiceClient.connect(
+          Uri.parse('http://127.0.0.1:${server.port}/'),
+          connectTimeout: const Duration(milliseconds: 100),
+        ),
+        throwsA(isA<TimeoutException>()),
+      );
+      expect(sw.elapsed, lessThan(const Duration(seconds: 2)));
     });
   });
 
@@ -319,6 +600,144 @@ void main() {
       await until(() => log.state == LinkState.unreachable);
       expect(states, [LinkState.starting, LinkState.unreachable]);
     });
+
+    test('separates raw and redacted extension event kinds', () async {
+      final app = await fakeApp();
+      final (redacted, redactedLog) = link(uri: app.uri);
+      final (rawLink, rawLog) = link(uri: app.uri, raw: true);
+      redacted.start();
+      rawLink.start();
+      await until(() => redactedLog.state == LinkState.connected);
+      await until(() => rawLog.state == LinkState.connected);
+
+      app.postMsg('SecretMsg', kind: 'dart_tui.inspect.raw');
+      app.postMsg('SafeMsg', kind: 'dart_tui.inspect');
+      await until(() => messages(redactedLog).isNotEmpty);
+      await until(() => messages(rawLog).isNotEmpty);
+      expect(messages(redactedLog), ['SafeMsg']);
+      expect(messages(rawLog), ['SecretMsg']);
+    });
+
+    test(
+        'a WebSocket that closes immediately reaches unreachable without spinning',
+        () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      var upgrades = 0;
+      server.listen((request) async {
+        upgrades++;
+        final socket = await WebSocketTransformer.upgrade(request);
+        await socket.close();
+      });
+      final (inspector, log) = link(
+        uri: Uri.parse('http://127.0.0.1:${server.port}/'),
+      );
+      inspector.start();
+      await until(() => log.state == LinkState.unreachable);
+      expect(upgrades, lessThan(10));
+    });
+
+    test('empty isolates list reports noProgram and models() returns null',
+        () async {
+      final app = await fakeApp()
+        ..hasIsolate = false;
+      final (inspector, log) = link(uri: app.uri);
+      inspector.start();
+      await until(() => log.state == LinkState.noProgram);
+      expect(await inspector.models(), isNull);
+      app.hasIsolate = true;
+      await until(() => log.state == LinkState.connected);
+    });
+
+    test('leaseMs of 0 does not busy-spin', () async {
+      final app = await fakeApp()
+        ..leaseMs = 0;
+      final (inspector, log) = link(uri: app.uri);
+      inspector.start();
+      await until(() => log.state == LinkState.connected);
+      final before = app.inspects('true').length;
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      final added = app.inspects('true').length - before;
+      expect(added, greaterThanOrEqualTo(2));
+      expect(added, lessThan(30));
+    });
+
+    test('buffers early events arriving before inspect reply sets run',
+        () async {
+      final app = await fakeApp();
+      final arrived = Completer<void>();
+      final release = Completer<void>();
+      app.onInspect = (params) async {
+        if (params['on'] == 'true' && !arrived.isCompleted) {
+          arrived.complete();
+          await release.future;
+        }
+      };
+      final (inspector, log) = link(uri: app.uri);
+      inspector.start();
+      await arrived.future;
+      app.postMsg('OldRunMsg', run: 0);
+      app.postMsg('EarlyMsg', run: 1);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      release.complete();
+      await until(() => log.state == LinkState.connected);
+      await until(() => messages(log).isNotEmpty);
+      expect(messages(log), ['EarlyMsg']);
+      expect(
+        log.entries(LogTab.messages).map((entry) => entry.title),
+        ['── connected: App ──', 'EarlyMsg'],
+      );
+    });
+
+    test('close waits for in-flight on=true and sends on=false strictly after',
+        () async {
+      final app = await fakeApp();
+      final arrived = Completer<void>();
+      final release = Completer<void>();
+      final order = <String>[];
+      app.onInspect = (params) async {
+        final on = params['on'] as String;
+        order.add('start:$on');
+        if (on == 'true' && !arrived.isCompleted) {
+          arrived.complete();
+          await release.future;
+        }
+        order.add('end:$on');
+      };
+      final (inspector, _) = link(uri: app.uri);
+      inspector.start();
+      await arrived.future;
+      final closing = inspector.close();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(app.inspects('false'), isEmpty);
+      release.complete();
+      await closing;
+      expect(order, ['start:true', 'end:true', 'start:false', 'end:false']);
+    });
+
+    test('non-methodNotFound RpcException does not falsely report noProgram',
+        () async {
+      final app = await fakeApp();
+      final (inspector, log) = link(uri: app.uri);
+      inspector.start();
+      await until(() => log.state == LinkState.connected);
+      final states = <LinkState>[];
+      inspector.onChange = (_) => states.add(log.state);
+      final before = app.inspects('true').length;
+      app.inspectError = {'code': 112, 'message': 'Service disappeared'};
+      await until(() => app.inspects('true').length >= before + 2);
+      expect(states, isNot(contains(LinkState.noProgram)));
+      expect(log.state, LinkState.connected);
+
+      // Before connected, a non-methodNotFound RpcException backs off to
+      // unreachable instead of flashing noProgram.
+      final (second, secondLog) = link(uri: app.uri);
+      final secondStates = <LinkState>[];
+      second.onChange = (_) => secondStates.add(secondLog.state);
+      second.start();
+      await until(() => secondLog.state == LinkState.unreachable);
+      expect(secondStates, isNot(contains(LinkState.noProgram)));
+    });
   });
 
   group('command', () {
@@ -385,9 +804,59 @@ void main() {
     test('reads HTTP and WebSocket service URIs', () {
       expect(parseServiceUri('ws://127.0.0.1:8181/t=/ws'),
           Uri.parse('http://127.0.0.1:8181/t=/'));
+      expect(parseServiceUri('ws://127.0.0.1:8181/ws'),
+          Uri.parse('http://127.0.0.1:8181/'));
+      expect(parseServiceUri('ws://127.0.0.1:8181/abcws'),
+          Uri.parse('http://127.0.0.1:8181/abcws'));
+      expect(parseServiceUri('http://127.0.0.1:8181/t=/ws'),
+          Uri.parse('http://127.0.0.1:8181/t=/'));
       expect(parseServiceUri('https://h:1/t=/'), Uri.parse('https://h:1/t=/'));
       expect(parseServiceUri('service.json'), isNull);
       expect(parseServiceUri('ftp://h/'), isNull);
+    });
+
+    test('plain mode omits trailing colon when no program types are reported',
+        () async {
+      final writer = ServiceFileWriter(dir.path);
+      final app = await fakeApp()
+        ..programs = [];
+      await writer.write(app.uri);
+      final code = run([]);
+      await until(() => out.text.contains('# connected\n'));
+      expect(out.text, isNot(contains('# connected:')));
+      await writer.close();
+      await app.close();
+      expect(await code, 0);
+    });
+
+    test('plain mode with explicit URI prints ended and exits 0 on close',
+        () async {
+      final app = await fakeApp();
+      final code = run([app.uri.toString()]);
+      await until(() => out.text.contains('# connected: App\n'));
+      await app.close();
+      expect(await code, 0);
+      expect(out.text, endsWith('# the app ended\n'));
+    });
+
+    test('unreachable error brackets IPv6 hosts', () async {
+      expect(await run(['http://[::1]:1/t=/']), 69);
+      expect(err.text, contains('Nothing answers at [::1]:1.'));
+      expect(err.text, isNot(contains('t=')));
+    });
+
+    test('examples parse cleanly with DartTuiRunner', () {
+      final runner = DartTuiRunner();
+      final examples = DevtoolsCommand().examples;
+      expect(examples, isNotEmpty);
+      for (final example in examples) {
+        final command =
+            example.replaceFirst(RegExp(r'\s*(?:\d*>|\|).*$'), '').trim();
+        final parts = command.split(RegExp(r'\s+'));
+        expect(parts.first, 'dart_tui', reason: example);
+        final parsed = runner.parse(parts.sublist(1));
+        expect(parsed.command?.name, 'devtools', reason: example);
+      }
     });
   });
 }

@@ -271,7 +271,7 @@ final class DevSession {
     _serviceUri = serviceUri.future;
     unawaited(_serviceFile.write(null));
     unawaited(serviceUri.future.then((uri) {
-      if (uri != null && generation == _generation) {
+      if (uri != null && generation == _generation && !_stopping) {
         return _serviceFile.write(uri);
       }
     }));
@@ -647,6 +647,7 @@ final class DevSession {
 
   void _restart(String reason) {
     _restartReason = reason;
+    unawaited(_serviceFile.write(null));
     _kill();
   }
 

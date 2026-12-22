@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
+import 'dart:io';
 
 import 'package:dart_tui/dart_tui.dart';
 import 'package:dart_tui/src/program.dart' show setDevHooksForTesting;
@@ -20,12 +21,20 @@ final class _GoMsg extends Msg {
 final class _DoneMsg extends Msg {}
 
 final class _App extends Model {
-  _App({this.commands = const {}, this.initCmd, this.onMouse});
+  _App({
+    this.commands = const {},
+    this.initCmd,
+    this.onMouse,
+    this.onUpdate,
+    this.viewPrefix,
+  });
 
   /// The command update() returns for each [_GoMsg] name.
   final Map<String, Cmd?> commands;
   final Cmd? initCmd;
   final Cmd? Function(MouseMsg)? onMouse;
+  final void Function(Msg)? onUpdate;
+  final String? viewPrefix;
   int updates = 0;
 
   @override
@@ -34,45 +43,150 @@ final class _App extends Model {
   @override
   (Model, Cmd?) update(Msg msg) {
     updates++;
+    onUpdate?.call(msg);
     return (this, msg is _GoMsg ? commands[msg.name] : null);
   }
 
   @override
-  View view() => View(content: 'é updates $updates', onMouse: onMouse);
+  View view() =>
+      View(content: '${viewPrefix ?? 'é'} updates $updates', onMouse: onMouse);
 
   @override
   String toString() => 'App(password: $_secret)';
+}
+
+final class _SecondApp extends Model {
+  @override
+  Cmd? init() => null;
+
+  @override
+  (Model, Cmd?) update(Msg msg) => (this, null);
+
+  @override
+  View view() => newView('second');
+}
+
+final class _TrackingSink implements IOSink {
+  final CaptureSink inner = CaptureSink();
+  int flushes = 0;
+  bool throwOnNextWrite = false;
+  bool threw = false;
+  int writesAfterThrow = 0;
+  int encodingReadsAfterThrow = 0;
+
+  String get text => inner.text;
+  void clear() => inner.clear();
+
+  @override
+  Encoding get encoding {
+    if (threw) encodingReadsAfterThrow++;
+    return inner.encoding;
+  }
+
+  @override
+  set encoding(Encoding value) => inner.encoding = value;
+
+  @override
+  void write(Object? object) {
+    if (throwOnNextWrite) {
+      throwOnNextWrite = false;
+      threw = true;
+      throw StateError('write failed');
+    }
+    if (threw) writesAfterThrow++;
+    inner.write(object);
+  }
+
+  @override
+  void writeln([Object? object = '']) {
+    if (threw) writesAfterThrow++;
+    inner.writeln(object);
+  }
+
+  @override
+  void writeAll(Iterable<Object?> objects, [String separator = '']) =>
+      inner.writeAll(objects, separator);
+
+  @override
+  void writeCharCode(int charCode) => inner.writeCharCode(charCode);
+
+  @override
+  void add(List<int> data) => inner.add(data);
+
+  @override
+  void addError(Object error, [StackTrace? stackTrace]) =>
+      inner.addError(error, stackTrace);
+
+  @override
+  Future<void> addStream(Stream<List<int>> stream) => inner.addStream(stream);
+
+  @override
+  Future<void> flush() async {
+    flushes++;
+    await inner.flush();
+  }
+
+  @override
+  Future<void> close() => inner.close();
+
+  @override
+  Future<void> get done => inner.done;
 }
 
 void main() {
   late Map<String, ServiceExtensionHandler> handlers;
   late List<Map<String, Object?>> batches;
 
-  List<Map<String, Object?>> events([String? kind]) => [
+  List<Map<String, Object?>> plainBatches() => [
         for (final batch in batches)
+          if (batch['kind'] == 'dart_tui.inspect') batch,
+      ];
+
+  List<Map<String, Object?>> rawBatches() => [
+        for (final batch in batches)
+          if (batch['kind'] == 'dart_tui.inspect.raw') batch,
+      ];
+
+  List<Map<String, Object?>> eventsFrom(
+    List<Map<String, Object?>> source, [
+    String? kind,
+  ]) =>
+      [
+        for (final batch in source)
           for (final event in batch['events']! as List<Map<String, Object?>>)
             if (kind == null || event['kind'] == kind) event,
       ];
 
-  void hooks({Duration lease = const Duration(seconds: 10)}) {
+  List<Map<String, Object?>> events([String? kind]) =>
+      eventsFrom(batches, kind);
+
+  void hooks({
+    Duration lease = const Duration(seconds: 10),
+    void Function(String kind, Map<String, Object?> data)? onPost,
+  }) {
     handlers = {};
     batches = [];
     setDevHooksForTesting(
       serviceUri: () async => Uri.parse('http://127.0.0.1:1/'),
       register: (method, handler) => handlers[method] = handler,
-      post: (kind, data) {
-        // Runs in the root zone, where expect does not work.
-        if (kind != 'dart_tui.inspect') throw StateError(kind);
-        // What the tool gets, and proof that every event can be encoded.
-        final decoded = jsonDecode(jsonEncode(data)) as Map<String, Object?>;
-        batches.add({
-          ...decoded,
-          'events': [
-            for (final event in decoded['events']! as List)
-              event as Map<String, Object?>,
-          ],
-        });
-      },
+      post: onPost ??
+          (kind, data) {
+            // Runs in the root zone, where expect does not work.
+            if (kind != 'dart_tui.inspect' && kind != 'dart_tui.inspect.raw') {
+              throw StateError(kind);
+            }
+            // What the tool gets, and proof that every event can be encoded.
+            final decoded =
+                jsonDecode(jsonEncode(data)) as Map<String, Object?>;
+            batches.add({
+              ...decoded,
+              'kind': kind,
+              'events': [
+                for (final event in decoded['events']! as List)
+                  event as Map<String, Object?>,
+              ],
+            });
+          },
       lease: lease,
     );
   }
@@ -384,17 +498,277 @@ void main() {
   test('one inspector leaving does not stop another; raw ends with its owner',
       () async {
     final (program, _, _) = await start(_App(), watch: false);
-    await inspect({'on': 'true', 'client': 'a'});
-    await inspect({'on': 'true', 'client': 'b', 'raw': 'true'});
+    final plainAnswer = await inspect({'on': 'true', 'client': 'a'});
+    final rawAnswer =
+        await inspect({'on': 'true', 'client': 'b', 'raw': 'true'});
+    expect(plainAnswer['run'], isA<int>());
+    expect(rawAnswer['run'], isA<int>());
+    expect(rawAnswer['run'], isNot(plainAnswer['run']));
+
     program.send(keyPressFor('x'));
-    await until(() => events('msg').isNotEmpty);
-    expect(events('msg').single['text'], 'x');
+    await until(() =>
+        eventsFrom(plainBatches(), 'msg').isNotEmpty &&
+        eventsFrom(rawBatches(), 'msg').isNotEmpty);
+    expect(plainBatches().single['run'], plainAnswer['run']);
+    expect(rawBatches().single['run'], rawAnswer['run']);
+    expect(eventsFrom(plainBatches(), 'msg').single['text'], '[hidden]');
+    expect(eventsFrom(rawBatches(), 'msg').single['text'], 'x');
 
     await inspect({'on': 'false', 'client': 'b'});
     batches.clear();
     program.send(keyPressFor('x'));
+    await until(() => eventsFrom(plainBatches(), 'msg').isNotEmpty);
+    expect(eventsFrom(plainBatches(), 'msg').single['text'], '[hidden]');
+    expect(rawBatches(), isEmpty);
+  });
+
+  test('a dangling raw lease never leaks raw text onto dart_tui.inspect',
+      () async {
+    final (program, _, _) = await start(_App(), watch: false);
+    // Client 'raw' attaches and never calls on=false.
+    await inspect({'on': 'true', 'client': 'raw', 'raw': 'true'});
+    await inspect({'on': 'true', 'client': 'plain'});
+
+    program.send(PasteMsg(_secret));
+    program.send(keyPressFor('h'));
+    await until(() => eventsFrom(plainBatches(), 'msg').length == 2);
+
+    expect(jsonEncode(plainBatches()), isNot(contains(_secret)));
+    expect(
+      [for (final event in eventsFrom(plainBatches(), 'msg')) event['text']],
+      ['[hidden]', '[hidden]'],
+    );
+  });
+
+  test('enabling raw mid-batch does not retroactively expose buffered secrets',
+      () async {
+    final pasted = Completer<void>();
+    final (program, _, _) = await start(
+      _App(onUpdate: (msg) {
+        if (msg is PasteMsg && !pasted.isCompleted) pasted.complete();
+      }),
+      watch: false,
+    );
+    await inspect({'on': 'true', 'client': 'a'});
+
+    program.send(PasteMsg(_secret));
+    await pasted.future;
+    // Buffered in _events, not flushed yet.
+    expect(batches, isEmpty);
+
+    await inspect({'on': 'true', 'client': 'b', 'raw': 'true'});
+    program.send(PasteMsg('after'));
+    await until(() => eventsFrom(rawBatches(), 'msg').length >= 2);
+
+    expect(jsonEncode(batches), isNot(contains(_secret)));
+    final rawMsgs = eventsFrom(rawBatches(), 'msg');
+    expect(rawMsgs[0]['text'], '[hidden]');
+    expect(rawMsgs[1]['text'], 'after');
+    for (final msg in eventsFrom(plainBatches(), 'msg')) {
+      expect(msg['text'], '[hidden]');
+    }
+  });
+
+  test('an expired inspector is not resurrected by a new on=true call',
+      () async {
+    hooks(lease: const Duration(milliseconds: 40));
+    final ready = Completer<void>();
+    final staleSeen = Completer<void>();
+    final (program, _, done) = await start(
+      _App(onUpdate: (msg) {
+        if (msg is EnvMsg && !ready.isCompleted) ready.complete();
+        if (msg is PasteMsg && !staleSeen.isCompleted) staleSeen.complete();
+      }),
+      watch: false,
+    );
+    await ready.future;
+
+    // Without any event checking _watched, expiry still starts a fresh run.
+    final first = await inspect({'on': 'true', 'client': 'a'});
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    final second = await inspect({'on': 'true', 'client': 'b'});
+    expect(second['run'], greaterThan(first['run']! as int));
+
+    // Pre-expiry buffered events are discarded, not delivered under the new run.
+    program.send(PasteMsg('stale'));
+    await staleSeen.future;
+    await Future<void>.delayed(const Duration(milliseconds: 55));
+    expect(batches, isEmpty);
+    final third = await inspect({'on': 'true', 'client': 'c'});
+    expect(third['run'], greaterThan(second['run']! as int));
+
+    // Quit flushes synchronously before the 40 ms lease expires.
+    program.send(_DoneMsg());
+    program.quit();
+    await done;
+    expect(batches.single['run'], third['run']);
+    expect(
+        events('msg').map((event) => event['type']), ['_DoneMsg', 'QuitMsg']);
+  });
+
+  test('a slow command finishing under a later inspector run omits byId',
+      () async {
+    final finishCmd = Completer<void>();
+    final (program, _, _) = await start(
+      _App(commands: {
+        'slow': () async {
+          await finishCmd.future;
+          return _DoneMsg();
+        },
+      }),
+      watch: false,
+    );
+
+    final run1 = await inspect({'on': 'true', 'client': 'a'});
+    program.send(_GoMsg('slow'));
     await until(() => events('msg').isNotEmpty);
-    expect(events('msg').single['text'], '[hidden]');
+    expect(events('msg').single['id'], 1);
+
+    await inspect({'on': 'false', 'client': 'a'});
+    batches.clear();
+
+    final run2 = await inspect({'on': 'true', 'client': 'b'});
+    expect(run2['run'], greaterThan(run1['run']! as int));
+    program.send(FocusMsg());
+    await until(() => events('msg').isNotEmpty);
+    expect(events('msg').single['id'], 1);
+    expect(events('msg').single['type'], 'FocusMsg');
+
+    finishCmd.complete();
+    await until(() => events('cmd').length == 1);
+    final cmd = events('cmd').single;
+    expect(cmd['by'], '_GoMsg');
+    expect(cmd['result'], '_DoneMsg');
+    expect(cmd, isNot(contains('byId')));
+  });
+
+  test('a throwing _devPost does not crash the app or abort cleanup', () async {
+    var postCalls = 0;
+    hooks(onPost: (_, __) {
+      postCalls++;
+      throw StateError('post failed');
+    });
+    final sink = _TrackingSink();
+    final program = Program(options: [
+      withInput(null),
+      withOutput(sink),
+      withWindowSize(60, 10),
+      withColorProfile(ColorProfile.noColor),
+      withoutSignalHandler(),
+    ]);
+    final done = program.run(_App());
+    addTearDown(program.kill);
+    await until(() => handlers.length == 4);
+    await inspect({'on': 'true'});
+
+    program.send(_DoneMsg());
+    await until(() => postCalls > 0);
+    final callsBeforeQuit = postCalls;
+
+    program.quit();
+    final model = await done;
+    expect(model, isA<_App>());
+    expect(postCalls, greaterThan(callsBeforeQuit));
+    expect(sink.flushes, greaterThan(0));
+    expect(sink.text, isNotEmpty);
+  });
+
+  test('killing run 1 and starting run 2 keeps run 2 in live programs',
+      () async {
+    final program = Program(options: [
+      withInput(null),
+      withOutput(CaptureSink()),
+      withWindowSize(60, 10),
+      withColorProfile(ColorProfile.noColor),
+      withoutSignalHandler(),
+    ]);
+    addTearDown(program.kill);
+
+    final run1 = program.run(_App());
+    await until(() => handlers.length == 4);
+    final before =
+        jsonDecode((await call('model')).result!) as Map<String, Object?>;
+    expect((before['programs']! as List).single, containsPair('type', '_App'));
+
+    program.kill();
+    final run2 = program.run(_SecondApp());
+    await run1;
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    final during =
+        jsonDecode((await call('model')).result!) as Map<String, Object?>;
+    expect(
+      (during['programs']! as List).single,
+      containsPair('type', '_SecondApp'),
+    );
+
+    program.quit();
+    await run2;
+    final after =
+        jsonDecode((await call('model')).result!) as Map<String, Object?>;
+    expect(after['programs'], isEmpty);
+  });
+
+  test('frame bytes count unpaired surrogates and non-UTF-8 encodings',
+      () async {
+    final (program, out, done) = await start(
+      _App(viewPrefix: 'a\uD83Db\uDE00c\uD83D\uDE00\uDE00\uD83D'),
+      options: [withAltScreen(), withFps(10)],
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    out.clear();
+    batches.clear();
+    program.send(_DoneMsg());
+    await until(() => events('frame').isNotEmpty);
+    expect(out.text, contains('\uD83D'));
+    expect(events('frame').first['bytes'], utf8.encode(out.text).length);
+    program.quit();
+    await done;
+
+    // Non-UTF-8 encoding counts using the sink's encoding.
+    final (latinProgram, latinOut, _) = await start(
+      _App(),
+      options: [withAltScreen(), withFps(10)],
+    );
+    latinOut.encoding = latin1;
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    latinOut.clear();
+    batches.clear();
+    latinProgram.send(_DoneMsg());
+    await until(() => events('frame').isNotEmpty);
+    final latinBytes = latin1.encode(latinOut.text).length;
+    expect(latinBytes, lessThan(utf8.encode(latinOut.text).length));
+    expect(events('frame').first['bytes'], latinBytes);
+  });
+
+  test('frame byte counting stops when rendering throws', () async {
+    final sink = _TrackingSink();
+    final program = Program(options: [
+      withInput(null),
+      withOutput(sink),
+      withAltScreen(),
+      withWindowSize(60, 10),
+      withColorProfile(ColorProfile.noColor),
+      withoutSignalHandler(),
+    ]);
+    final done = program.run(_App());
+    addTearDown(program.kill);
+    await until(() => handlers.length == 4);
+    await inspect({'on': 'true'});
+
+    // Let startup and one inspected frame complete and flush before faulting.
+    program.send(_DoneMsg());
+    await until(() => events('frame').isNotEmpty);
+    batches.clear();
+
+    sink.throwOnNextWrite = true;
+    program.send(_DoneMsg());
+    await expectLater(done, throwsA(isA<StateError>()));
+    expect(sink.threw, isTrue);
+    expect(sink.writesAfterThrow, greaterThan(0));
+    expect(sink.encodingReadsAfterThrow, 0);
+    expect(events('msg').map((event) => event['type']), contains('_DoneMsg'));
+    expect(events('frame'), isEmpty);
   });
 
   test('no text of the app leaves it without raw', () async {

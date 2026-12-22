@@ -809,21 +809,26 @@ final class Program {
           frameBytes?.start();
           clock.reset();
         }
-        _renderer?.render(_devBanner == null || _renderer is PlainRenderer
-            ? v
-            : _withDevBanner(
-                v,
-                width: lastWindowSize?.$1 ?? 80,
-                // In the alternate screen the banner takes the bottom row.
-                height: v.altScreen ||
-                        _altScreen ||
-                        (_renderer?.altScreenActive ?? false)
-                    ? lastWindowSize?.$2
-                    : null,
-              ));
+        var renderMicros = 0;
+        var bytes = 0;
+        try {
+          _renderer?.render(_devBanner == null || _renderer is PlainRenderer
+              ? v
+              : _withDevBanner(
+                  v,
+                  width: lastWindowSize?.$1 ?? 80,
+                  // In the alternate screen the banner takes the bottom row.
+                  height: v.altScreen ||
+                          _altScreen ||
+                          (_renderer?.altScreenActive ?? false)
+                      ? lastWindowSize?.$2
+                      : null,
+                ));
+          if (clock != null) renderMicros = clock.elapsedMicroseconds;
+        } finally {
+          if (clock != null) bytes = frameBytes?.stop() ?? 0;
+        }
         if (clock != null) {
-          final renderMicros = clock.elapsedMicroseconds;
-          final bytes = frameBytes?.stop() ?? 0;
           _inspector?.frame(this, viewMicros, renderMicros, bytes);
         }
       }
@@ -1106,6 +1111,7 @@ final class Program {
     }
 
     _restoreStyleDefaults = restoreStyleDefaults;
+    var devRegistered = false;
     try {
       final profile = _resolveProfile();
       restorePrevious = _applyStyleDefaults(profile);
@@ -1143,6 +1149,7 @@ final class Program {
 
       if (!const bool.fromEnvironment('dart.vm.product')) {
         _livePrograms.add(this);
+        devRegistered = true;
         _registerDevExtensions();
         _inspector?.program(this, 'start');
       }
@@ -1273,7 +1280,9 @@ final class Program {
         }
       }
     } finally {
-      if (!const bool.fromEnvironment('dart.vm.product')) {
+      if (!const bool.fromEnvironment('dart.vm.product') &&
+          devRegistered &&
+          runId == _runs) {
         _livePrograms.remove(this);
         _inspector?.program(this, 'stop');
       }

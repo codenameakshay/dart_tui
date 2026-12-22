@@ -47,7 +47,7 @@ class DevtoolsCommand extends CliCommand<int> {
   @override
   List<String> get examples => [
         'dart_tui devtools',
-        'dart_tui devtools --plain > events.log',
+        'dart_tui --plain devtools > events.log',
         'dart_tui devtools http://127.0.0.1:8181/token=/',
       ];
 
@@ -115,7 +115,8 @@ class DevtoolsCommand extends CliCommand<int> {
 
   int _unreachable(InspectorLink link) {
     if (link.uri case final uri?) {
-      logger.err('Nothing answers at ${uri.host}:${uri.port}. Is the app '
+      final host = uri.host.contains(':') ? '[${uri.host}]' : uri.host;
+      logger.err('Nothing answers at $host:${uri.port}. Is the app '
           'still running, with this URI?');
     } else {
       logger
@@ -128,7 +129,7 @@ class DevtoolsCommand extends CliCommand<int> {
   }
 
   /// Prints one line per event until the app ends.
-  Future<int> _printLines(InspectorLink link) {
+  Future<int> _printLines(InspectorLink link) async {
     final log = link.log;
     final ended = Completer<int>();
     var seen = false;
@@ -138,37 +139,56 @@ class DevtoolsCommand extends CliCommand<int> {
       if (!ended.isCompleted) ended.complete(code);
     }
 
-    link.onChange = (added) {
-      if (ended.isCompleted) return;
-      if (log.state != state) {
-        state = log.state;
-        switch (state) {
-          case LinkState.unreachable:
-            end(seen ? 0 : _unreachable(link));
-          case LinkState.ended:
-            logger.info('# the app ended');
-            end(0);
-          case LinkState.connected:
-            seen = true;
-            logger.info('# connected${log.app == null ? '' : ': ${log.app}'}');
-          case LinkState.connecting:
-            break; // Between a drop and its reason.
-          case LinkState.starting || LinkState.noProgram || LinkState.busy:
-            logger.info('# ${state.text}');
+    final signals = <StreamSubscription<ProcessSignal>>[
+      ProcessSignal.sigint.watch().listen((_) => end(0)),
+      if (!Platform.isWindows)
+        ProcessSignal.sigterm.watch().listen((_) => end(0)),
+    ];
+    try {
+      link.onChange = (added) {
+        if (ended.isCompleted) return;
+        if (log.state != state) {
+          state = log.state;
+          switch (state) {
+            case LinkState.unreachable:
+              if (seen) {
+                logger.info('# the app ended');
+                end(0);
+              } else {
+                end(_unreachable(link));
+              }
+            case LinkState.ended:
+              logger.info('# the app ended');
+              end(0);
+            case LinkState.connected:
+              seen = true;
+              logger.info(
+                '# connected'
+                '${log.app == null || log.app!.isEmpty ? '' : ': ${log.app}'}',
+              );
+            case LinkState.connecting:
+              break; // Between a drop and its reason.
+            case LinkState.starting || LinkState.noProgram || LinkState.busy:
+              logger.info('# ${state.text}');
+          }
         }
+        for (final entry in added) {
+          logger.info(plainLine(entry));
+        }
+        if (log.dropped > dropped) {
+          logger.info('# ${log.dropped - dropped} events dropped');
+          dropped = log.dropped;
+        }
+      };
+      // `dart_tui --plain devtools | head` closes the pipe: stop quietly.
+      unawaited(stdout.done.then((_) => end(0), onError: (Object _) => end(0)));
+      link.start();
+      return await ended.future;
+    } finally {
+      for (final sub in signals) {
+        await sub.cancel();
       }
-      for (final entry in added) {
-        logger.info(plainLine(entry));
-      }
-      if (log.dropped > dropped) {
-        logger.info('# ${log.dropped - dropped} events dropped');
-        dropped = log.dropped;
-      }
-    };
-    // `devtools --plain | head` closes the pipe: stop quietly.
-    unawaited(stdout.done.then((_) => end(0), onError: (Object _) => end(0)));
-    link.start();
-    return ended.future;
+    }
   }
 }
 
@@ -189,13 +209,14 @@ String plainLine(LogEntry entry) {
 Uri? parseServiceUri(String text) {
   final uri = Uri.tryParse(text);
   if (uri == null || uri.host.isEmpty) return null;
+  final path = uri.path.replaceFirst(RegExp(r'(?:^|/)ws/?$'), '/');
   switch (uri.scheme) {
     case 'http' || 'https':
-      return uri;
+      return uri.replace(path: path);
     case 'ws' || 'wss':
       return uri.replace(
         scheme: uri.scheme == 'ws' ? 'http' : 'https',
-        path: uri.path.replaceFirst(RegExp(r'ws/?$'), ''),
+        path: path,
       );
     default:
       return null;
