@@ -38,9 +38,25 @@ void main() {
         [4, 5, 6, 255]
       ),
       'palette 1': (3, 1, [0x40], [10, 11, 12, 128], [20, 21, 22, 255]),
+      'palette 2': (3, 2, [0x10], [10, 11, 12, 128], [20, 21, 22, 255]),
+      'palette 4': (3, 4, [0x01], [10, 11, 12, 128], [20, 21, 22, 255]),
       'palette 8': (3, 8, [1, 0], [20, 21, 22, 255], [10, 11, 12, 128]),
       'gray alpha 8': (4, 8, [9, 50, 8, 60], [9, 9, 9, 50], [8, 8, 8, 60]),
+      'gray alpha 16': (
+        4,
+        16,
+        [9, 99, 50, 88, 8, 77, 60, 66],
+        [9, 9, 9, 50],
+        [8, 8, 8, 60]
+      ),
       'rgba 8': (6, 8, [1, 2, 3, 4, 5, 6, 7, 8], [1, 2, 3, 4], [5, 6, 7, 8]),
+      'rgba 16': (
+        6,
+        16,
+        [1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7, 0, 8, 0],
+        [1, 2, 3, 4],
+        [5, 6, 7, 8]
+      ),
     };
     cases.forEach((name, c) {
       final (type, depth, row, first, second) = c;
@@ -52,6 +68,142 @@ void main() {
       expect(pixel(png, 0, 0), first, reason: name);
       expect(pixel(png, 1, 0), second, reason: name);
     });
+  });
+
+  test('handles tRNS transparency for grayscale and RGB', () {
+    final cases =
+        <String, (int, int, List<int>, List<int>, List<int>, List<int>)>{
+      'gray 8': (0, 8, [0, 7], [0, 7, 200], [7, 7, 7, 0], [200, 200, 200, 255]),
+      'gray 4': (0, 4, [0, 0], [0, 0x0f], [0, 0, 0, 0], [255, 255, 255, 255]),
+      'gray 16': (
+        0,
+        16,
+        [7, 99],
+        [0, 7, 99, 7, 98],
+        [7, 7, 7, 0],
+        [7, 7, 7, 255]
+      ),
+      'rgb 8': (
+        2,
+        8,
+        [0, 1, 0, 2, 0, 3],
+        [0, 1, 2, 3, 1, 2, 4],
+        [1, 2, 3, 0],
+        [1, 2, 4, 255]
+      ),
+      'rgb 16': (
+        2,
+        16,
+        [1, 10, 2, 20, 3, 30],
+        [0, 1, 10, 2, 20, 3, 30, 1, 10, 2, 20, 3, 31],
+        [1, 2, 3, 0],
+        [1, 2, 3, 255]
+      ),
+    };
+    cases.forEach((name, c) {
+      final (type, depth, alpha, row, first, second) = c;
+      final png = decodePng(
+        pngFile(2, 1, row, type: type, depth: depth, alpha: alpha),
+      )!;
+      expect(pixel(png, 0, 0), first, reason: name);
+      expect(pixel(png, 1, 0), second, reason: name);
+    });
+  });
+
+  test('rejects invalid color type and bit depth combinations', () {
+    const invalid = [
+      (2, 1),
+      (2, 4),
+      (4, 4),
+      (6, 1),
+      (3, 16),
+    ];
+    for (final (type, depth) in invalid) {
+      final channels = switch (type) {
+        0 || 3 => 1,
+        2 => 3,
+        4 => 2,
+        _ => 4,
+      };
+      final stride = (channels * depth + 7) ~/ 8;
+      expect(
+        decodePng(pngFile(
+          1,
+          1,
+          List<int>.filled(stride + 1, 0),
+          type: type,
+          depth: depth,
+          palette: type == 3 ? const [10, 20, 30] : null,
+        )),
+        isNull,
+        reason: 'type $type, depth $depth',
+      );
+    }
+  });
+
+  test('rejects malformed PNG framing and integer overflow dimensions', () {
+    final valid = pngFile(1, 1, const [0, 1, 2, 3]);
+    expect(decodePng(valid), isNotNull);
+
+    Uint8List mutate(int offset, int value) {
+      final copy = Uint8List.fromList(valid);
+      copy[offset] = value;
+      return copy;
+    }
+
+    expect(
+      decodePng(pngFile(0xffffffff, 0xffffffff, const [0], type: 0, depth: 8)),
+      isNull,
+      reason: 'integer overflow dimensions',
+    );
+    expect(decodePng(mutate(0, 0x00)), isNull, reason: 'bad signature');
+    expect(decodePng(mutate(12, 0x00)), isNull, reason: 'bad IHDR type');
+    expect(decodePng(mutate(11, 12)), isNull, reason: 'bad IHDR length');
+    expect(
+      decodePng(mutate(26, 1)),
+      isNull,
+      reason: 'bad compression method',
+    );
+    expect(decodePng(mutate(27, 1)), isNull, reason: 'bad filter method');
+    expect(
+      decodePng(Uint8List.sublistView(valid, 0, valid.length - 16)),
+      isNull,
+      reason: 'truncated IDAT CRC and missing IEND',
+    );
+    expect(
+      decodePng(Uint8List.sublistView(valid, 0, valid.length - 12)),
+      isNull,
+      reason: 'missing IEND',
+    );
+    expect(
+      decodePng(mutate(valid.length - 9, 1)),
+      isNull,
+      reason: 'non-zero-length IEND',
+    );
+    expect(
+      decodePng(Uint8List.fromList([
+        ...valid.sublist(0, valid.length - 9),
+        1,
+        ...valid.sublist(valid.length - 8),
+        0,
+      ])),
+      isNull,
+      reason: 'non-zero-length IEND with payload',
+    );
+    expect(
+      decodePng(
+        pngFile(1, 1, const [0, 0], type: 3, palette: const [10, 20, 30, 40]),
+      ),
+      isNull,
+      reason: 'PLTE length not a multiple of 3',
+    );
+    expect(
+      decodePng(
+        pngFile(4096, 4096, const [], type: 6, depth: 16, packed: true),
+      ),
+      isNull,
+      reason: 'truncated large-dimension file',
+    );
   });
 
   test('undoes all five filters', () {

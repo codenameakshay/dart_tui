@@ -5,6 +5,7 @@ import 'bubbles/style.dart' show RgbColor;
 
 /// The most pixels [decodePng] takes: 16 million, or 64 MB decoded.
 const _maxPixels = 16 * 1024 * 1024;
+const _pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 /// Decodes a PNG file, or returns null when it is damaged, has more than 16
 /// million pixels, or is interlaced (rare, and not worth the code).
@@ -19,17 +20,33 @@ DecodedPng? decodePng(Uint8List bytes) {
 }
 
 DecodedPng? _decode(Uint8List bytes) {
+  if (bytes.length < 33) return null;
+  for (var i = 0; i < _pngSignature.length; i++) {
+    if (bytes[i] != _pngSignature[i]) return null;
+  }
   final data = ByteData.sublistView(bytes);
+  if (data.getUint32(8) != 13 || data.getUint32(12) != 0x49484452) return null;
+
   final width = data.getUint32(16), height = data.getUint32(20);
   final depth = bytes[24], type = bytes[25];
   final channels =
       switch (type) { 0 || 3 => 1, 2 => 3, 4 => 2, 6 => 4, _ => 0 };
+  final validDepth = switch (type) {
+    0 => const [1, 2, 4, 8, 16].contains(depth),
+    3 => const [1, 2, 4, 8].contains(depth),
+    2 || 4 || 6 => depth == 8 || depth == 16,
+    _ => false,
+  };
   if (channels == 0 ||
-      !const [1, 2, 4, 8, 16].contains(depth) ||
+      !validDepth ||
+      bytes[26] != 0 ||
+      bytes[27] != 0 ||
       bytes[28] != 0 ||
       width == 0 ||
       height == 0 ||
-      width * height > _maxPixels) {
+      width > _maxPixels ||
+      height > _maxPixels ||
+      width > _maxPixels ~/ height) {
     return null;
   }
 
@@ -37,31 +54,46 @@ DecodedPng? _decode(Uint8List bytes) {
   final raw = _Inflated((stride + 1) * height);
   final inflate = ZLibDecoder().startChunkedConversion(raw);
   var palette = Uint8List(0), alpha = Uint8List(0);
-  for (var at = 8; at < bytes.length;) {
+  var at = 8;
+  var sawEnd = false;
+  while (at < bytes.length) {
+    if (at + 12 > bytes.length) return null;
     final length = data.getUint32(at);
+    if (at + 12 + length > bytes.length) return null;
+    final chunkType = data.getUint32(at + 4);
     final body = Uint8List.sublistView(bytes, at + 8, at + 8 + length);
-    switch (data.getUint32(at + 4)) {
+    switch (chunkType) {
       case 0x49444154: // IDAT
         inflate.add(body);
       case 0x504c5445: // PLTE
+        if (length == 0 || length % 3 != 0 || length > 768) return null;
         palette = body;
       case 0x74524e53: // tRNS
         alpha = body;
       case 0x49454e44: // IEND
-        at = bytes.length;
+        if (length != 0) return null;
+        sawEnd = true;
     }
+    if (sawEnd) break;
     at += 12 + length;
   }
+  if (!sawEnd) return null;
   inflate.close();
-  if (raw.length != raw.bytes.length) return null;
+  if (raw.length != raw.limit) return null;
 
-  final pixels = raw.bytes;
+  final pixels = raw.takeBytes();
   final step = (channels * depth + 7) ~/ 8; // The pixel to the left, in bytes.
   for (var y = 0; y < height; y++) {
     _unfilter(pixels, y * (stride + 1), stride, step, y == 0);
   }
 
   final max = (1 << depth) - 1;
+  final trGray =
+      type == 0 && alpha.length == 2 ? (alpha[0] << 8) | alpha[1] : -1;
+  final hasTrRgb = type == 2 && alpha.length == 6;
+  final trR = hasTrRgb ? (alpha[0] << 8) | alpha[1] : -1;
+  final trG = hasTrRgb ? (alpha[2] << 8) | alpha[3] : -1;
+  final trB = hasTrRgb ? (alpha[4] << 8) | alpha[5] : -1;
   final rgba = Uint8List(width * height * 4);
   for (var y = 0, out = 0; y < height; y++) {
     final row = y * (stride + 1) + 1;
@@ -73,6 +105,9 @@ DecodedPng? _decode(Uint8List bytes) {
             : (pixels[row + index * depth ~/ 8] >>
                     (8 - depth - index * depth % 8)) &
                 max;
+    int rawSample(int index) => depth == 16
+        ? (pixels[row + index * 2] << 8) | pixels[row + index * 2 + 1]
+        : sample(index);
     for (var x = 0; x < width; x++, out += 4) {
       final first = sample(x * channels);
       rgba[out + 3] = 255;
@@ -87,9 +122,18 @@ DecodedPng? _decode(Uint8List bytes) {
           final gray = depth < 8 ? first * 255 ~/ max : first;
           rgba.fillRange(out, out + 3, gray);
           if (type == 4) rgba[out + 3] = sample(x * 2 + 1);
+          if (type == 0 && trGray >= 0 && rawSample(x) == trGray) {
+            rgba[out + 3] = 0;
+          }
         default:
           for (var c = 0; c < channels; c++) {
             rgba[out + c] = sample(x * channels + c);
+          }
+          if (hasTrRgb &&
+              rawSample(x * 3) == trR &&
+              rawSample(x * 3 + 1) == trG &&
+              rawSample(x * 3 + 2) == trB) {
+            rgba[out + 3] = 0;
           }
       }
     }
@@ -126,19 +170,22 @@ int _paeth(int left, int up, int corner) {
 /// Collects inflated bytes, and stops a file that holds more than its header
 /// says (a zip bomb).
 final class _Inflated implements Sink<List<int>> {
-  _Inflated(int size) : bytes = Uint8List(size);
+  _Inflated(this.limit);
 
-  final Uint8List bytes;
+  final int limit;
+  final BytesBuilder _buffer = BytesBuilder(copy: false);
   int length = 0;
 
   @override
   void add(List<int> data) {
-    if (length + data.length > bytes.length) {
+    if (length + data.length > limit) {
       throw const FormatException('more PNG data than the header says');
     }
-    bytes.setAll(length, data);
+    _buffer.add(data);
     length += data.length;
   }
+
+  Uint8List takeBytes() => _buffer.takeBytes();
 
   @override
   void close() {}
