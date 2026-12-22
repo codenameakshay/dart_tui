@@ -1,5 +1,6 @@
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dart_tui/cli.dart';
 import 'package:dart_tui/src/dev/devtools.dart';
@@ -44,19 +45,38 @@ void main() {
 
   test("devtools does not call another user's file missing", () async {
     final file = File(path)..writeAsStringSync('{}');
+    var why = 'root can read every file';
     if (Platform.isWindows) {
-      // Only the system may open it.
-      final result = Process.runSync(
-          '${Platform.environment['SystemRoot']}\\System32\\icacls.exe',
-          [path, '/inheritance:r', '/grant:r', '*S-1-5-18:F']);
-      expect(result.exitCode, 0);
+      final system32 = '${Platform.environment['SystemRoot']}\\System32';
+      void icacls(List<String> arguments) => expect(
+          Process.runSync('$system32\\icacls.exe', [path, ...arguments])
+              .exitCode,
+          0);
+      // Only the system may open it. Read the rules back, so that the skip
+      // below cannot hide that they were not set.
+      icacls(['/inheritance:r', '/grant:r', '*S-1-5-18:F']);
+      final saved = File('${root.path}\\saved');
+      icacls(['/save', saved.path]);
+      final rules =
+          String.fromCharCodes(Uint16List.sublistView(saved.readAsBytesSync()))
+              .trim()
+              .split('\n')
+              .last;
+      expect(rules, matches(r'^D:P(AR|AI)*\(A;;FA;;;SY\)(S:.*)?$'));
+      final privileges =
+          '${Process.runSync('$system32\\whoami.exe', ['/priv']).stdout}'
+              .split('\n')
+              .where((line) => line.startsWith('SeBackupPrivilege'))
+              .map((line) => line.trim().replaceAll(RegExp(' +'), ' '));
+      why = 'this user can read a file that only the system may open '
+          '(rules: $rules; backup privilege: '
+          '${privileges.firstOrNull ?? 'none'})';
     } else {
       expect(Process.runSync('chmod', ['000', path]).exitCode, 0);
     }
     try {
       file.readAsStringSync();
-      markTestSkipped('this user can read every file (root, or the built-in '
-          'Administrator in hosted CI)');
+      markTestSkipped(why);
       return;
     } on FileSystemException {
       // As intended.

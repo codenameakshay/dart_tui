@@ -94,9 +94,17 @@ void main() {
       // Not Get-Acl: started from PowerShell 7, as in hosted CI, Windows
       // PowerShell cannot load the module it is in.
       "[IO.File]::GetAccessControl('${serviceFilePath(root.path)}')"
-          '.GetOwner([Security.Principal.SecurityIdentifier]).Value',
+          '.GetOwner([Security.Principal.SecurityIdentifier]).Value; '
+          '([Security.Principal.WindowsPrincipal]'
+          '[Security.Principal.WindowsIdentity]::GetCurrent())'
+          '.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
     ]);
-    expect('${result.stdout}'.trim(), sid, reason: '${result.stderr}');
+    final lines = '${result.stdout}'.trim().split(RegExp(r'\r?\n'));
+    // Only an elevated process proves more than the default owner, so the log
+    // says whether this one is.
+    print('service.json: owner ${lines.first}, user $sid, '
+        'elevated: ${lines.last}');
+    expect(lines, [sid, anyOf('True', 'False')], reason: '${result.stderr}');
     await writer.close();
   });
 
