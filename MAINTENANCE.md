@@ -1,7 +1,7 @@
 # Maintenance
 
 This page says how dart_tui is maintained. It describes what the repository
-shows on 22 December 2026, at version 3.5.0. A **TODO** marks a promise that only
+shows on 23 December 2026, at version 3.5.0. A **TODO** marks a promise that only
 the maintainer can make.
 
 ## Versions
@@ -79,7 +79,7 @@ There is no fixed schedule. These are the dates on pub.dev:
 | 3.1.1 and 3.2.0 | 19 November | 1 |
 | 3.3.0 | 26 November | 7 |
 | 3.4.0 | 22 December | 26 |
-| 3.5.0 | 22 December | 0 |
+| 3.5.0 | 23 December | 1 |
 
 That is 14 releases in nine months. The gaps ran from the same day to 78
 days.

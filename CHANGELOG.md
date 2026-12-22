@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.5.0 - 2026-12-22
+## 3.5.0 - 2026-12-23
 
 Parts for full-screen apps: modals, dialogs and toasts over your app, a command
 palette, split panes, a scrollbar, a status bar and clickable zones. Colours
@@ -83,6 +83,14 @@ No public signature changed, but these change what you see:
   row and Down no longer skips one.
 - The cell renderer no longer draws parts of escape sequences such as `ESC ( B`,
   or of broken ones.
+
+### Known limits
+
+- The default colours of `ModalModel`, `DialogModel`, `ToastModel`,
+  `ScrollbarModel` and `SplitPaneModel` are made for dark terminals: on white,
+  titles, buttons and most borders are pale (about 2:1), so pass your own styles
+  on a light one. `CommandPaletteStyles.light` and `StatusBarStyles.light` are
+  ready-made.
 
 ## 3.4.0 - 2026-12-22
 

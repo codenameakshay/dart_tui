@@ -296,6 +296,7 @@ return toasts.over(modal.over(newView(body)));`,
           ["Size", "The result is as large as the terminal. Before the first `WindowSizeMsg`, it is as large as the view behind. When space is short, a dialog gives up blank rows, the end of its text, its title and the other buttons. The focused button always shows. The modal's border goes last, when it would leave less than 4 columns or 1 row."],
           ["Inline programs", "`fillScreen: false` keeps the height of the program, unless the box needs more rows. Mouse events are dropped then."],
           ["Plain mode", "A custom `Program` writes only its last frame, so an open modal shows only there. Use `DialogModel.run()`."],
+          ["Light terminals", "The default colours are made for dark terminals. On white, titles, buttons and borders are pale, so pass your own `ModalStyles`, `DialogStyles` and `ToastStyles`."],
         ],
       },
       {
@@ -351,7 +352,7 @@ case ModalClosedMsg(
       {
         type: "callout",
         variant: "note",
-        md: "The app sees keys before its fields do. An app that checks `ctrl+k` first takes it away from a `TextAreaModel`, where it deletes to the end of the line. To keep that, check it only while no field has the focus, or open the palette with another key. The palette is for full-screen apps; in scripts, use `promptSelect`.",
+        md: "The app sees keys before its fields do. An app that checks `ctrl+k` first takes it away from a `TextAreaModel`, where it deletes to the end of the line. To keep that, check it only while no field has the focus, or open the palette with another key. The palette is for full-screen apps; in scripts, use `promptSelect`. For light terminals, pass `CommandPaletteStyles.light`.",
       },
     ],
     related: ["overlays", "help", "list"],
@@ -424,6 +425,7 @@ return (
           ["`ScrollbarModel`", "Needs only `total`, `visible` and `offset`, so it works for any list. `horizontal` is for sideways scrolling."],
           ["`StatusBarModel`", "When space is short, key hints go first, the last one first. Then the centre, the right and the left part are cut."],
           ["`markZone`, `MouseZones`", "Draw the frame with `MouseZones.view()`, which takes the marks out. A mark that stays in shows no text, but the terminal takes it for a link."],
+          ["Light terminals", "The default colours of the split pane and the scrollbar are made for dark terminals. On a light one, pass your own `SplitPaneStyles` and `ScrollbarStyles`. The status bar has `StatusBarStyles.light`."],
         ],
       },
       {

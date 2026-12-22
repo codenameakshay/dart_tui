@@ -50,17 +50,17 @@ depend on the package, so they do not count people.
 
 | Package | Likes | Downloads (30 days) | GitHub stars |
 |---|---|---|---|
-| [dart_tui](https://pub.dev/packages/dart_tui/score) | 6 | 5,484 | [19](https://github.com/codenameakshay/dart_tui) |
-| [nocterm](https://pub.dev/packages/nocterm/score) | 72 | 216,490 | [413](https://github.com/Norbert515/nocterm) |
-| [mason_logger](https://pub.dev/packages/mason_logger/score) | 53 | 1,538,187 | [1,139](https://github.com/felangel/mason) (all of mason) |
-| [interact](https://pub.dev/packages/interact/score) | 95 | 372,342 | [92](https://github.com/frencojobs/interact) |
-| [prompts](https://pub.dev/packages/prompts/score) | 29 | 1,285,765 | [38](https://github.com/thosakwe/prompts) |
-| [dart_console](https://pub.dev/packages/dart_console/score) | 147 | 459,198 | [19](https://github.com/onepub-dev/dart_console), and [261](https://github.com/timsneath/dart_console) on the original repo |
-| [cli_completion](https://pub.dev/packages/cli_completion/score) | 72 | 894,825 | [53](https://github.com/VeryGoodOpenSource/cli_completion) |
+| [dart_tui](https://pub.dev/packages/dart_tui/score) | 7 | 5,436 | [19](https://github.com/codenameakshay/dart_tui) |
+| [nocterm](https://pub.dev/packages/nocterm/score) | 72 | 214,181 | [414](https://github.com/Norbert515/nocterm) |
+| [mason_logger](https://pub.dev/packages/mason_logger/score) | 53 | 1,494,328 | [1,139](https://github.com/felangel/mason) (all of mason) |
+| [interact](https://pub.dev/packages/interact/score) | 95 | 362,558 | [92](https://github.com/frencojobs/interact) |
+| [prompts](https://pub.dev/packages/prompts/score) | 29 | 1,252,117 | [38](https://github.com/thosakwe/prompts) |
+| [dart_console](https://pub.dev/packages/dart_console/score) | 147 | 447,252 | [19](https://github.com/onepub-dev/dart_console), and [261](https://github.com/timsneath/dart_console) on the original repo |
+| [cli_completion](https://pub.dev/packages/cli_completion/score) | 72 | 871,624 | [53](https://github.com/VeryGoodOpenSource/cli_completion) |
 
 | Package | Latest version | First release | Releases in the last 12 months |
 |---|---|---|---|
-| [dart_tui](https://pub.dev/packages/dart_tui/versions) | 3.5.0, 22 Dec 2026 | Mar 2026 | 14 |
+| [dart_tui](https://pub.dev/packages/dart_tui/versions) | 3.5.0, 23 Dec 2026 | Mar 2026 | 14 |
 | [nocterm](https://pub.dev/packages/nocterm/versions) | 0.9.0, 10 Aug 2026 | Sep 2025 | 18 |
 | [mason_logger](https://pub.dev/packages/mason_logger/versions) | 0.3.6, 15 Sep 2026 | Nov 2021 (0.1.0 in Jul 2022) | 3 |
 | [interact](https://pub.dev/packages/interact/versions) | 2.2.0, 5 Feb 2023 | Dec 2020 | 0 |
@@ -192,7 +192,7 @@ The piped results are from small test programs run on macOS on 22 December 2026.
   versions with breaking changes since then.
 - **It has few users.** It has the fewest downloads and likes on this page.
 - **One person maintains it.** On 22 December 2026, GitHub credited one account
-  with 439 of the 443 commits it linked to an account.
+  with 490 of the 494 commits it linked to an account.
 - **Layout is newer.** Flexible rows and columns arrived in 3.4.0. nocterm has had
   them for longer and has more layout components.
 - **Windows is proven only in part.** Windows 10, a real keyboard and mouse, and
@@ -224,8 +224,7 @@ curl -s https://pub.dev/api/packages/nocterm/score  # likes and 30-day downloads
 curl -s https://api.github.com/repos/Norbert515/nocterm  # stars, archived or not
 ```
 
-The numbers were fetched on 22 December 2026 at 07:27 UTC and were the same at
-11:58 UTC. For the other six packages, the source in the pub.dev archive matched
+The numbers were fetched on 22 December 2026 at 20:07 UTC. For the other six packages, the source in the pub.dev archive matched
 the Git tag linked here.
 
 Is something wrong or out of date?

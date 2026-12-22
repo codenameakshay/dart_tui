@@ -36,11 +36,6 @@ String _linked(String frame) {
       .join('|');
 }
 
-/// #56 makes [Canvas] keep links, and so zones, per cell.
-final bool _canvasKeepsLinks =
-    stripAnsi((Canvas(4, 1)..paint(0, 0, _link.render('abcd'))).render()) ==
-        'abcd';
-
 /// Whether word wrap still lets a style run into the padding and the border.
 final bool _wrapBleeds = const Style(wordWrap: true, width: 2)
     .render('a ${_bold.render('b c')}')
@@ -192,7 +187,7 @@ void main() {
           .render();
       expect(stripAnsi(wide), ' #本');
       expect(_map(wide), 'w.ww');
-    }, skip: _canvasKeepsLinks ? false : 'needs the Canvas of PR #56');
+    });
   });
 
   test('one id in several places, and zones next to each other', () {
