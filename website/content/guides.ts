@@ -810,6 +810,25 @@ dart run example/form.dart | cat`,
         type: "prose",
         md: "Plain prompts read through the same stdin owner as `Program`. A plain prompt and a full `Program` can run one after the other in one process. Input that the first reader did not use goes to the next reader.",
       },
+      { type: "heading", text: "Ask a Logger" },
+      {
+        type: "prose",
+        md: "Use `logger.isPlain` when your app has both a full-screen view and a line-by-line path. It follows the same rule as the logger's prompts: `--plain`, `ACCESSIBLE` or `DART_TUI_ACCESSIBLE`, a pipe instead of a terminal, or `TERM=dumb`. A logger with its own `stdin` or `stdout` is plain only by the first two.",
+      },
+      {
+        type: "code",
+        lang: "dart",
+        code: `if (logger.isPlain) {
+  await askLineByLine(logger);
+} else {
+  await Program(options: [withAltScreen()]).run(PickerModel());
+}`,
+      },
+      { type: "heading", text: "Hidden answers" },
+      {
+        type: "prose",
+        md: "`promptInput(label, hidden: true)` turns the terminal's echo off while you type. On macOS and Linux the echo comes back after Ctrl+C, Ctrl+Z, SIGTERM, SIGHUP and an uncaught error. After `fg` the prompt asks again. The echo can still stay off after SIGKILL, SIGQUIT, a crash of the Dart VM, or when your app calls `exit()` during the prompt. On Windows, Ctrl+C leaves it off. Keys typed in the first 0.1 second after `fg` are shown.",
+      },
       { type: "heading", text: "Test plain mode" },
       {
         type: "code",

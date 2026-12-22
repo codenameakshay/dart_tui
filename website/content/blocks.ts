@@ -150,7 +150,7 @@ void main() {
           ["No resize", "The frame is not redrawn when the terminal is resized."],
           ["Process stdin only", "`withInput(stream)` throws `ArgumentError`. `withInput(null)` returns `null` at once."],
           ["One reader at a time", "They throw `StateError` while a `Program` or an async prompt reads stdin (await it first), and under `TuiTester`."],
-          ["Signals from outside", "`kill` or `SIGTERM` during a sync prompt ends the process without restoring the terminal. There is no event loop to handle it."],
+          ["Signals from outside", "`kill` or `SIGTERM` during a sync prompt ends the process without restoring the terminal. There is no event loop to handle it. A hidden answer in plain mode is different: on macOS and Linux the echo comes back."],
           ["No stdin isolate", "They never start one."],
         ],
       },

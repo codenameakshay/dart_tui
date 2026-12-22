@@ -728,6 +728,8 @@ if (await logger.confirm('Create $name?', defaultValue: true)) {
 
 On a terminal, Esc or Ctrl+C exits with code 130. When input ends in plain mode, every prompt returns its default. To stay synchronous like mason_logger, use the twins `promptSync`, `promptAnySync`, `confirmSync`, `chooseOneSync` and `chooseAnySync`: the migration is a rename with no `await`. See the [migration guide](https://dart-tui.vercel.app/guides/migrating-from-mason-logger) for every difference from mason_logger, and for how interact and prompts calls map to dart_tui.
 
+`logger.isPlain` is true when its prompts ask line by line: without a terminal (pipes, CI), with `ACCESSIBLE=1`, `TERM=dumb` or `--plain`. Use it to choose between line questions and a full screen.
+
 ![cli_logger](https://dart-tui.vercel.app/gifs/cli_logger.gif)
 
 ### CLI commands (args-shaped)

@@ -47,7 +47,9 @@ are now measured as one cell: read **Changed** before you upgrade.
   `example/dashboard.dart`.
 - **`ViewportModel.resize`** changes the size and keeps the content, the
   options and the highlights. The text at the top stays at the top.
-<!-- PENDING 3.4.0: Logger.isPlain -->
+- **`Logger.isPlain`** tells whether a logger's prompts ask plain line questions
+  instead of drawing a TUI, so an app can choose between asking line by line
+  and opening a full screen.
 
 ### Changed
 
@@ -74,6 +76,10 @@ No public signature changed, but these change what you see:
   the selected one shows.
 - **`stripAnsi` drops a broken ESC in the middle of a string,** so it cannot
   join the text after it into a new sequence.
+- **Keys typed after the one that quits go to the next reader,** such as the
+  next prompt, when the program reads the process stdin. A quit is handled
+  before keys that still wait. `Program.wait` completes when the run has really
+  ended.
 - On Windows, `dart_tui dev` exits with `-1073741510` (0xC000013A) when Ctrl+C
   ended the app. It was 1073741638.
 
@@ -98,8 +104,24 @@ No public signature changed, but these change what you see:
 - Two lines pasted into an async plain prompt and then a sync plain prompt
   answer both.
 - `Program` stops reading before it leaves raw mode.
-<!-- PENDING 3.4.0: a key pressed right after a Program ended; echo after Ctrl+C, SIGTERM or an error in a hidden prompt (macOS, Linux) -->
-<!-- PENDING 3.4.0: Esc pressed at the same moment as other input; Alt+arrow sent as ESC ESC [ A -->
+- A key typed between a program and the next prompt, program or child process is
+  no longer lost on macOS and Linux. A sync prompt could wait for it forever.
+  Answers typed ahead arrive in order, once each.
+- The late part of a terminal reply is no longer typed into the next prompt.
+- After the end of input, a plain prompt or a `Logger` no longer fails with a
+  closed-stdin error.
+- Ctrl+C, Ctrl+Z, SIGTERM, SIGHUP or an uncaught error in a hidden prompt in
+  plain mode no longer leaves the terminal without echo, on macOS and Linux.
+  SIGKILL, SIGQUIT, a crash of the Dart VM and an app that calls `exit()` during
+  the prompt still can. Windows behaves as before: Ctrl+C there leaves the echo
+  off.
+- Escape is no longer lost when a reply of the terminal or another sequence
+  comes right after it, and such a reply no longer shows up as typed text. Two
+  quick presses of Escape both arrive. One limit is left: a reply that is split
+  right after its own ESC byte, for longer than the 10 ms timeout, is still read
+  as keys.
+- Alt with an arrow, navigation or function key works in terminals that send it
+  as Escape plus the key.
 - `dart_tui dev` keeps reloading after `lib/` or `bin/` is replaced, for example
   by a tool that swaps the directory. On macOS it often stopped until you
   started it again.
