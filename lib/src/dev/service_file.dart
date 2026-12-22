@@ -23,9 +23,10 @@ String serviceFilePath(String root) =>
 /// What a service file says. [uri] is null while the app starts.
 typedef ServiceFile = ({String session, Uri? uri});
 
-/// Reads the service file of the project in [root]; null when there is none
-/// or it is not valid. Only a loopback URI counts: the file never names
-/// another machine, so one that does was not written by `dart_tui dev`.
+/// Reads the service file of the project in [root]; null when there is none,
+/// it is not valid, or Windows keeps it locked. Only a loopback URI counts:
+/// the file never names another machine, so one that does was not written by
+/// `dart_tui dev`.
 ServiceFile? readServiceFile(String root) {
   final file = File(serviceFilePath(root));
   final clock = Stopwatch()..start();
@@ -50,7 +51,8 @@ ServiceFile? readServiceFile(String root) {
       // While `dart_tui dev` renames over the file, Windows locks it
       // (ERROR_SHARING_VIOLATION, 32): 3 to 12 ms as a rule, 60 ms at times.
       // This blocks the inspector's screen, so it gives up after about 50 ms,
-      // the last sleep included. The callers read again.
+      // the last sleep included. `dart_tui devtools` reads again after a miss;
+      // [ServiceFileWriter.close] does not.
       if (Platform.isWindows &&
           error.osError?.errorCode == 32 &&
           clock.elapsedMilliseconds < 35) {

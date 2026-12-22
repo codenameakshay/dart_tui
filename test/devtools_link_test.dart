@@ -826,7 +826,7 @@ void main() {
       final app = await fakeApp();
       const ServiceFile starting = (session: 's', uri: null);
       final ServiceFile running = (session: 's', uri: app.uri);
-      // The first check misses once, and so does the link, twice.
+      // The first check misses once. The link misses once, then twice in a row.
       final script = [null, running, null, starting, null, null, running];
       final code = run([], readFile: scripted(script));
       await until(() => out.text.contains('# connected: App\n'),
