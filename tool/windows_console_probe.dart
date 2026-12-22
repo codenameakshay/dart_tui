@@ -52,6 +52,18 @@ Future<void> main(List<String> args) async {
       log('sync2:${promptInputSync('STEP3')}');
       await Program().run(EventModel());
       log('sync3:${promptConfirmSync('STEP5')}');
+    case 'hidden':
+      final plain = [withPlainMode()];
+      final logger = Logger(environment: const {'ACCESSIBLE': '1'});
+      for (final kind in rest) {
+        log('$kind:${switch (kind) {
+          'async' => await promptInput('ASYNC:', hidden: true, options: plain),
+          'sync' => promptInputSync('SYNC:', hidden: true, options: plain),
+          'logger' => await logger.prompt('LOGGER:', hidden: true),
+          'logger-sync' => logger.promptSync('LOGGERSYNC:', hidden: true),
+          _ => throw ArgumentError(kind),
+        }}');
+      }
     case 'end':
       final program = Program();
       if (rest[0] == 'kill') {

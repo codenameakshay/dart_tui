@@ -400,6 +400,43 @@ class _ProgramTests:
         app.finish(CONTROL_C_EXIT)
         self.assertEqual(app.lines(), [])
 
+    def test_hidden_plain_prompts_turn_the_echo_back_on(self) -> None:
+        for kind in ("async", "sync"):
+            for keys, value in [(["pw", "enter"], "pw"),
+                                (["ctrl+z", "enter"], "null")]:
+                with self.subTest(kind=kind, keys=keys):
+                    app = self.start("hidden", kind)
+                    app.wait_screen(f"{kind.upper()}:")
+                    self.assertFalse(
+                        app.console.modes()["input"] & wc.ECHO_INPUT)
+                    app.console.type(*keys)
+                    app.finish()  # also compares the modes
+                    self.assertTrue(
+                        app.console.modes()["input"] & wc.ECHO_INPUT)
+                    self.assertEqual(app.lines(), [f"{kind}:{value}"])
+                    self.assertNotIn("pw", app.console.text())
+
+    @unittest.skipUnless(HOST == "conpty", "needs a real Ctrl+C signal")
+    def test_cmd_shows_typed_text_after_ctrl_c_in_a_hidden_prompt(self) -> None:
+        # Ctrl+C ends the app with the echo off. The shell turns it on again.
+        command = build("tool/windows_console_probe.dart", self.runtime)
+        for kind in ("async", "sync"):
+            with self.subTest(kind=kind):
+                app = App(self)
+                app.run(["cmd", "/d", "/k", "prompt SHELL$G"])
+                app.wait_screen("SHELL>")
+                app.console.type(subprocess.list2cmdline(
+                    [*command, str(app.log), "hidden", kind]), "enter")
+                app.wait_screen(f"{kind.upper()}:")
+                app.console.type("ctrl+c")
+                app.wait("the shell's prompt again",
+                         lambda: app.console.text().count("SHELL>") == 2)
+                app.console.type("rem typed")
+                app.wait_screen("SHELL>rem typed")
+                self.assertEqual(app.lines(), [])
+                app.console.type("enter", "exit 0", "enter")
+                self.assertEqual(app.console.wait_exit(), 0)
+
     def test_half_typed_line_does_not_block_the_end(self) -> None:
         app = self.start("cooked-quit")
         app.wait("a start", app.lines)
@@ -696,11 +733,25 @@ class _DevTests:
                 app.finish()
                 self.assertIn("SHELL_HISTORY", app.console.text())
 
-    def test_app_that_calls_exit(self) -> None:
-        app = self.start()
-        app.wait_screen("VIEW-ONE count=0")
-        app.console.type("e")
-        app.finish(7)
+    def test_app_that_calls_exit_gives_the_shell_its_screen_back(self) -> None:
+        # exit() skips the app's own restore; dev puts the console back.
+        for options, rows in [
+            ("", ["SHELL_HISTORY", "VIEW-ONE count=0 a", "PROMPT>"]),
+            ("withAltScreen()", ["SHELL_HISTORY", "PROMPT>"]),
+        ]:
+            with self.subTest(options=options):
+                app = self.start(options)
+                app.wait_screen("VIEW-ONE count=0")
+                if options:
+                    self.assertNotIn("SHELL_HISTORY", app.console.text())
+                app.console.type("e")
+                app.finish(7)  # also the modes and the cursor
+                self.assertTrue(app.console.modes()["input"] & wc.ECHO_INPUT)
+                self.assertEqual(
+                    app.console.screen()["cursor"], (0, len(rows) - 1))
+                # What a shell writes next goes below the old lines.
+                app.console.write("PROMPT>")
+                self.assertEqual(app.console.text().rstrip().split("\n"), rows)
 
     def test_app_that_throws(self) -> None:
         app = self.start()
