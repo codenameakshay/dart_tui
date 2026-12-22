@@ -149,4 +149,27 @@ void main() {
       }
     }
   });
+
+  test('empty queries match with score 0 on empty and non-empty text', () {
+    expect(FuzzyText('').match(const []), 0);
+    expect(FuzzyText('abc').match(const []), 0);
+    expect(FuzzyText('').matchWordStart(const []), 0);
+    expect(FuzzyText('abc').matchWordStart(const []), 0);
+  });
+
+  test('very long titles and queries match without OOM', () {
+    final exactMarks = <int>{};
+    final exactScore = FuzzyText('a' * 100000)
+        .match(List.filled(100000, 'a'), marks: exactMarks);
+    expect(exactScore, 16 * 100000 + 14 + 11 * 99999);
+    expect(exactMarks, hasLength(100000));
+
+    final gapMarks = <int>{};
+    final gapScore = FuzzyText('a${'x' * 10000}${'a' * 90000}')
+        .match(List.filled(90001, 'a'), marks: gapMarks);
+    expect(gapScore, isNotNull);
+    expect(gapMarks, hasLength(90001));
+    expect(gapMarks.contains(0), isTrue);
+    expect(gapMarks.contains(100000), isTrue);
+  });
 }

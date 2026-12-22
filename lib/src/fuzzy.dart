@@ -54,6 +54,7 @@ final class FuzzyText {
   static const _gapOpen = 3;
   static const _gapNext = 1;
   static const _never = -1 << 30;
+  static const _dpLimit = 1000000;
 
   /// The score of the best way to find [query] here, or null when it is not a
   /// subsequence. Higher is better. The matched positions, in grapheme
@@ -62,6 +63,7 @@ final class FuzzyText {
     final (n, m) = (_folded.length, query.length);
     if (m == 0) return 0;
     if (!isSubsequence(_folded, query)) return null;
+    if (m == n || n > _dpLimit ~/ m) return _scoreGreedy(query, marks);
 
     // scores[j]: the best score with the query so far ending at position j.
     var scores = Int32List(n);
@@ -108,10 +110,32 @@ final class FuzzyText {
     return previous[end];
   }
 
+  int _scoreGreedy(List<String> query, Set<int>? marks) {
+    var score = 0;
+    var last = -1;
+    for (var i = 0, j = 0; i < query.length; i++, j++) {
+      while (_folded[j] != query[i]) {
+        j++;
+      }
+      final bonus = _bonus[j];
+      if (i == 0) {
+        score += _hit + bonus;
+      } else if (j == last + 1) {
+        score += _hit + math.max(_run, bonus);
+      } else {
+        score += _hit + bonus - _gapOpen - (j - last - 2) * _gapNext;
+      }
+      marks?.add(j);
+      last = j;
+    }
+    return score;
+  }
+
   /// The score when a word here starts with [query], or null. It is just below
   /// that of the same match in the middle of a [match]ed text.
   int? matchWordStart(List<String> query) {
     final m = query.length;
+    if (m == 0) return 0;
     for (var j = 0; j + m <= _folded.length; j++) {
       if (_bonus[j] == 0) continue;
       var i = 0;
