@@ -24,6 +24,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 if os.name != "nt":
     raise SystemExit("the Windows console tests need Windows")
@@ -42,8 +43,9 @@ if __name__ == "__main__":  # before the classes: skips depend on it
 CONTROL_C_EXIT = 0xC000013A
 # The shell's settings must not change what the app does.
 ENVIRONMENT = dict.fromkeys(
-    ("CI", "NO_COLOR", "FORCE_COLOR", "TERM", "ACCESSIBLE",
-     "DART_TUI_ACCESSIBLE"))
+    ("CI", "NO_COLOR", "FORCE_COLOR", "CLICOLOR_FORCE", "TERM", "COLORTERM",
+     "TERM_PROGRAM", "ACCESSIBLE", "DART_TUI_ACCESSIBLE",
+     *(("WT_SESSION",) if HOST != "wt" else ())))
 CHILD = [sys.executable, "-I", str(ROOT / "tool" / "windows_console.py"),
          "--child"]
 
@@ -303,13 +305,17 @@ class _ProgramTests:
     def test_colours_of_a_console(self) -> None:
         # A console sets no TERM, so the build of Windows decides.
         command = build("tool/windows_console_probe.dart", self.runtime)
+        caller = {"COLORTERM": "truecolor", "TERM_PROGRAM": "vscode"}
+        if HOST != "wt":
+            caller["WT_SESSION"] = "from-caller"
         for env, profile in [
             ({}, "trueColor"), ({"TERM": "xterm"},
                                 "trueColor" if HOST == "wt" else "ansi"),
             ({"NO_COLOR": "1"}, "noColor"),
         ]:
             with self.subTest(env=env):
-                app = App(self)
+                with mock.patch.dict(os.environ, caller):
+                    app = App(self)
                 app.run([*command, str(app.log), "colour"], **env)
                 app.finish()
                 self.assertEqual(app.lines(), [f"profile:{profile}"])
@@ -317,7 +323,12 @@ class _ProgramTests:
                 self.assertNotIn("[", app.console.text())
 
     def test_output_to_a_file_has_no_colours(self) -> None:
-        app = App(self)
+        caller = {"CLICOLOR_FORCE": "1", "COLORTERM": "truecolor",
+                  "TERM_PROGRAM": "vscode"}
+        if HOST != "wt":
+            caller["WT_SESSION"] = "from-caller"
+        with mock.patch.dict(os.environ, caller):
+            app = App(self)
         command = build("tool/windows_console_probe.dart", self.runtime)
         probe = [Path(command[0]).name, os.path.relpath(
             command[-1], app.log.parent)] if len(command) == 2 else [
