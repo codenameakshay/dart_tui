@@ -155,6 +155,29 @@ void main() {
     }
   });
 
+  test('Canvas gives a mark no cell of its own', () {
+    String paint(String text) => (Canvas(6, 1)..paint(0, 0, text)).render();
+    // Alone, each of these marks measures one cell or two.
+    for (final (letter, mark) in [
+      ('ก', '\u0e31'),
+      ('क', '\u094d'),
+      ('か', '\u3099'),
+    ]) {
+      final blanks = ' ' * (5 - getWidth(letter));
+      expect(paint('$letter\u200b${mark}b'), '$letter${mark}b$blanks');
+      expect(stripAnsi(paint('$letter\x1b[31m${mark}b')),
+          '$letter${mark}b$blanks');
+      for (var x = 0; x < 6; x++) {
+        final canvas = Canvas(6, 1)
+          ..paint(0, 0, letter)
+          ..paint(x, 0, '${mark}b');
+        expect(getWidth(canvas.render()), 6, reason: '$letter $x');
+      }
+    }
+    // The letter after a virama keeps its cells.
+    expect(stripAnsi(paint('न\x1b[31m\u094dदीb')), '${_wide}b  ');
+  });
+
   test('tables, charts and inputs line up', () {
     final table = TableModel(
       columns: const [

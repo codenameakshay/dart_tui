@@ -169,9 +169,13 @@ final class Canvas {
         if (row == height - 1 && col >= width && last < 0) return;
         continue;
       }
+      // Whether an escape sequence, or a character that is dropped, may have
+      // split the next grapheme from the one before it.
+      var isSplit = true;
       for (final char in text.substring(i, end).characters) {
         if (char == '\t') {
           last = -1;
+          isSplit = true;
           if (col >= width) break;
           final stop = col + 8 - (col - layer.x) % 8;
           for (; col < stop && col < width; col++) {
@@ -180,10 +184,14 @@ final class Canvas {
           continue;
         }
         final cells = graphemeWidth(char);
-        if (cells == 0) {
+        // A mark such as U+0E31 has a cell only when measured alone: in a row
+        // it joins what is on its left.
+        if (cells == 0 || isSplit && _marksRe.hasMatch(char)) {
           if (last >= 0) grid.combine(last, char);
+          isSplit = true;
           continue;
         }
+        isSplit = false;
         if (col >= width) {
           last = -1;
           break;
@@ -207,6 +215,8 @@ final class Canvas {
     }
   }
 }
+
+final _marksRe = RegExp(r'^[\p{Mn}\p{Me}\u200c\u200d]+$', unicode: true);
 
 String _stripTrailingZwj(String char) {
   var end = char.length;
