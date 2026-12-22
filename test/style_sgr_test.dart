@@ -251,6 +251,107 @@ void main() {
     });
   });
 
+  group('a 16-colour slot belongs to its colour', () {
+    const slot = CompleteColor(ansi: 8);
+    const grey = RgbColor(166, 173, 200), red = RgbColor(255, 0, 0);
+    const adaptive = AdaptiveColor(light: red, dark: red);
+    String at(ColorProfile profile, Style style) =>
+        style.withProfile(profile).render('x').replaceAll('\x1b[0m', '');
+    String at16(Style style) => at(ColorProfile.ansi, style);
+
+    test('a new colour drops it, for the text and the background', () {
+      for (final old in const [
+        Style(foregroundRgb: grey, foregroundComplete: slot),
+        Style(foreground256: 146, foregroundComplete: slot),
+        Style(
+            adaptiveForeground: AdaptiveColor(light: grey, dark: grey),
+            foregroundComplete: slot),
+      ]) {
+        expect(at16(old), '\x1b[90mx');
+        expect(at16(old.withAdaptiveForeground(adaptive)), '\x1b[91mx');
+        for (final next in [
+          old.foregroundColorRgb(255, 0, 0),
+          old.foregroundColor256(196),
+          old.copyWith(foregroundRgb: red),
+          old.withAdaptiveForeground(adaptive),
+        ]) {
+          expect(next.foregroundComplete, isNull);
+        }
+      }
+      for (final old in const [
+        Style(backgroundRgb: grey, backgroundComplete: slot),
+        Style(background256: 146, backgroundComplete: slot),
+        Style(
+            adaptiveBackground: AdaptiveColor(light: grey, dark: grey),
+            backgroundComplete: slot),
+      ]) {
+        expect(at16(old), '\x1b[100mx');
+        expect(at16(old.withAdaptiveBackground(adaptive)), '\x1b[101mx');
+        for (final next in [
+          old.backgroundColorRgb(255, 0, 0),
+          old.backgroundColor256(196),
+          old.copyWith(backgroundRgb: red),
+          old.withAdaptiveBackground(adaptive),
+        ]) {
+          expect(next.backgroundComplete, isNull);
+        }
+      }
+      const rgb = Style(foregroundRgb: grey, foregroundComplete: slot);
+      expect(at16(rgb.foregroundColorRgb(255, 0, 0)), '\x1b[91mx');
+      const index = Style(foreground256: 146, foregroundComplete: slot);
+      expect(at16(index.foregroundColor256(196)), '\x1b[91mx');
+    });
+
+    test('it stays when there was no colour to replace', () {
+      final style = const Style()
+          .withForegroundComplete(const CompleteColor(ansi: 4))
+          .foregroundColorRgb(255, 0, 0);
+      expect(at16(style), '\x1b[34mx');
+      expect(at(ColorProfile.trueColor, style), '\x1b[38;2;255;0;0mx');
+      final behind = const Style()
+          .withBackgroundComplete(const CompleteColor(ansi: 4))
+          .backgroundColorRgb(255, 0, 0);
+      expect(at16(behind), '\x1b[44mx');
+    });
+
+    test('a CompleteColor for more than 16 colours stays', () {
+      for (final complete in const [
+        CompleteColor(trueColor: grey, ansi: 8),
+        CompleteColor(ansi256: 146, ansi: 8),
+      ]) {
+        final style = Style(foregroundRgb: grey, foregroundComplete: complete)
+            .foregroundColorRgb(255, 0, 0);
+        expect(style.foregroundComplete, same(complete));
+        final behind = Style(backgroundRgb: grey, backgroundComplete: complete)
+            .backgroundColorRgb(255, 0, 0);
+        expect(behind.backgroundComplete, same(complete));
+      }
+    });
+
+    test('other changes keep it, and text and background are apart', () {
+      const style = Style(
+          foregroundRgb: grey,
+          foregroundComplete: slot,
+          backgroundRgb: grey,
+          backgroundComplete: CompleteColor(ansi: 4));
+      for (final next in [
+        style.bold(),
+        style.withWidth(3),
+        style.withBorderForeground(red),
+        style.copyWith(isItalic: true),
+      ]) {
+        expect(next.foregroundComplete, same(slot));
+        expect(next.backgroundComplete, same(style.backgroundComplete));
+      }
+      final text = style.foregroundColorRgb(255, 0, 0);
+      expect(text.foregroundComplete, isNull);
+      expect(text.backgroundComplete, same(style.backgroundComplete));
+      final given =
+          style.copyWith(foregroundRgb: red, foregroundComplete: slot);
+      expect(given.foregroundComplete, same(slot));
+    });
+  });
+
   group('styles that skip spaces', () {
     const close = '\x1b[0m';
     for (final (name, style, open, off) in [

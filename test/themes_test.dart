@@ -622,6 +622,66 @@ void main() {
     }
   });
 
+  test('a default style with another colour shows it at 16 colours', () {
+    Style.defaultProfile = ColorProfile.ansi;
+    const red = RgbColor(255, 0, 0);
+    final description = HelpStyles.defaults.description;
+    expect(description.foregroundComplete, isNotNull);
+    expect(description.foregroundColorRgb(255, 0, 0).render('x'),
+        '\x1b[91mx\x1b[0m');
+    // An RGB colour wins over a 256-colour one, in every profile. So this is
+    // the old colour, but without its slot.
+    expect(description.foregroundColor256(196).render('x'),
+        Style(foregroundRgb: description.foregroundRgb).render('x'));
+
+    void check(String name, Style style) {
+      if (style.foregroundRgb != null) {
+        expect(
+            _cellsOf(style
+                    .copyWith(foregroundRgb: red)
+                    .withBorder(Border.none)
+                    .render('x'))
+                .single
+                .foreground,
+            red,
+            reason: name);
+      }
+      if (style.backgroundRgb != null) {
+        expect(
+            _cellsOf(style
+                    .copyWith(backgroundRgb: red)
+                    .withBorder(Border.none)
+                    .render('x'))
+                .single
+                .background,
+            red,
+            reason: name);
+      }
+    }
+
+    for (final dark in [true, false]) {
+      _defaults(dark: dark).forEach((name, styles) {
+        for (final style in styles) {
+          check(name, style);
+        }
+      });
+    }
+    for (final theme in Theme.builtIn) {
+      for (final style in [
+        theme.base,
+        theme.muted,
+        theme.accent,
+        theme.success,
+        theme.warning,
+        theme.error,
+        theme.border,
+        theme.focusBorder,
+      ]) {
+        check(theme.name, style);
+      }
+    }
+  });
+
   test('default styles name slots for 16 colours only', () {
     for (final dark in [true, false]) {
       _defaults(dark: dark).forEach((name, styles) {
