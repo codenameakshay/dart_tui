@@ -581,7 +581,7 @@ final class Program {
   bool _endedInAltScreen = false;
 
   /// The pictures this run sent to the terminal and did not remove.
-  final Set<int> _imageIds = {};
+  (int, Set<int>) _imageIds = (0, const {});
   bool _terminalReleased = false;
   int _runs = 0;
   late final int _inspectId = ++_lastProgramId;
@@ -1032,9 +1032,12 @@ final class Program {
           // A picture shows through the cells of the view, so without a
           // renderer (as in tests) it is not sent. Nor is it while something
           // else has the terminal: it would go to the wrong screen.
-          if (!_disableRenderer && !_terminalReleased) {
+          if (!plainOutput && !_disableRenderer && !_terminalReleased) {
             control(msg.sequence);
-            msg.keeps ? _imageIds.add(msg.id) : _imageIds.remove(msg.id);
+            final ids = _imageIds.$1 == runId
+                ? _imageIds.$2
+                : (_imageIds = (runId, <int>{})).$2;
+            msg.keeps ? ids.add(msg.id) : ids.remove(msg.id);
           }
           return false;
         case ClearScreenMsg():
@@ -1472,15 +1475,16 @@ final class Program {
     _endedInAltScreen = _renderer?.altScreenActive ?? false;
     // Each screen has its own pictures, so they go before the screen does. An
     // inline program leaves its last view, with the pictures, on the screen.
+    final (imageRun, imageIds) = _imageIds;
+    _imageIds = (0, const {});
     try {
-      if (_endedInAltScreen) {
-        _imageIds.map(kittyDelete).forEach(_output.write);
+      if (_endedInAltScreen && imageRun == _runs) {
+        imageIds.map(kittyDelete).forEach(_output.write);
       }
     } catch (_) {
       // The terminal must still be restored below, which reports an output
       // that is closed for good.
     }
-    _imageIds.clear();
     _renderer?.close();
     _renderer = null;
     unawaited(_sigSub?.cancel());

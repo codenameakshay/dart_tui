@@ -10,9 +10,10 @@ import 'png_bytes.dart';
 
 /// Runs commands and keeps the messages it gets. A [_Do] runs its command.
 final class _App extends Model {
-  _App({this.start, this.altScreen = true});
+  _App({this.start, this.altScreen = true, this.onView});
   final Cmd? start;
   final bool altScreen;
+  final void Function()? onView;
   final List<Msg> seen = [];
 
   @override
@@ -25,7 +26,10 @@ final class _App extends Model {
   }
 
   @override
-  View view() => View(content: 'text', altScreen: altScreen);
+  View view() {
+    onView?.call();
+    return View(content: 'text', altScreen: altScreen);
+  }
 }
 
 final class _Do extends Msg {
@@ -152,6 +156,39 @@ void main() {
       await runWith(image().init());
       expect(count(out.text, '\x1b_Ga=T'), 1);
       expect(count(out.text, '\x1b_Ga=d'), 1);
+    });
+
+    test('a second run started during a quitting render does not keep old ids',
+        () async {
+      final out = CaptureSink();
+      final program = Program(options: options(out));
+      final ready = Completer<void>();
+      Future<Model>? second;
+      var quitting = false;
+      final first = program.run(_App(
+        start: sequence([
+          image().init(),
+          () => _Do(() {
+                ready.complete();
+                return null;
+              }),
+        ]),
+        onView: () {
+          if (quitting && second == null) {
+            expect(count(out.text, '\x1b_Ga=T'), 1);
+            out.clear();
+            second = program.run(_App(start: quit));
+          }
+        },
+      ));
+      await ready.future;
+      quitting = true;
+      program
+        ..send(_Do(null))
+        ..send(QuitMsg());
+      await first;
+      await second!;
+      expect(out.text, isNot(contains('\x1b_G')));
     });
 
     test('two programs one after the other do not share pictures', () async {
