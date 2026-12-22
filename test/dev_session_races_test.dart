@@ -216,10 +216,10 @@ Future<
 }) async {
   final root = Directory.systemTemp.createTempSync('dart_tui_dev_banner');
   addTearDown(() => root.deleteSync(recursive: true));
-  final lib = Directory('${root.path}/lib')..createSync();
+  final lib = Directory(p.join(root.path, 'lib'))..createSync();
   final events = StreamController<FileSystemEvent>();
-  void save() =>
-      events.add(FileSystemModifyEvent('${lib.path}/a.dart', false, true));
+  void save() => events
+      .add(FileSystemModifyEvent(p.join(lib.path, 'a.dart'), false, true));
   final processes = <_FakeProcess>[];
   final services = <_FakeVmService>[];
   final running = IOOverrides.runWithIOOverrides(
@@ -271,9 +271,10 @@ void main() {
       () async {
     final root = Directory.systemTemp.createTempSync('dart_tui_dev_race');
     addTearDown(() => root.deleteSync(recursive: true));
-    final lib = Directory('${root.path}/lib')..createSync();
-    Directory('${root.path}/bin').createSync();
-    final source = File('${lib.path}/source.dart')..writeAsStringSync('one');
+    final lib = Directory(p.join(root.path, 'lib'))..createSync();
+    Directory(p.join(root.path, 'bin')).createSync();
+    final source = File(p.join(lib.path, 'source.dart'))
+      ..writeAsStringSync('one');
     final processes = <_FakeProcess>[];
     final services = <_FakeVmService>[];
 
@@ -344,9 +345,10 @@ void main() {
     test('a timeout in $stage during reload restarts the app', () async {
       final root = Directory.systemTemp.createTempSync('dart_tui_dev_hang');
       addTearDown(() => root.deleteSync(recursive: true));
-      final lib = Directory('${root.path}/lib')..createSync();
-      Directory('${root.path}/bin').createSync();
-      final source = File('${lib.path}/source.dart')..writeAsStringSync('one');
+      final lib = Directory(p.join(root.path, 'lib'))..createSync();
+      Directory(p.join(root.path, 'bin')).createSync();
+      final source = File(p.join(lib.path, 'source.dart'))
+        ..writeAsStringSync('one');
       final processes = <_FakeProcess>[];
       final services = <_FakeVmService>[];
 
@@ -402,8 +404,9 @@ void main() {
     final root =
         Directory.systemTemp.createTempSync('dart_tui_dev_banner_hang');
     addTearDown(() => root.deleteSync(recursive: true));
-    final lib = Directory('${root.path}/lib')..createSync();
-    final source = File('${lib.path}/source.dart')..writeAsStringSync('one');
+    final lib = Directory(p.join(root.path, 'lib'))..createSync();
+    final source = File(p.join(lib.path, 'source.dart'))
+      ..writeAsStringSync('one');
     final processes = <_FakeProcess>[];
     final services = <_FakeVmService>[];
     final running = DevSession(
@@ -465,9 +468,10 @@ void main() {
     final root =
         Directory.systemTemp.createTempSync('dart_tui_dev_reload_race');
     addTearDown(() => root.deleteSync(recursive: true));
-    final lib = Directory('${root.path}/lib')..createSync();
-    Directory('${root.path}/bin').createSync();
-    final source = File('${lib.path}/source.dart')..writeAsStringSync('one');
+    final lib = Directory(p.join(root.path, 'lib'))..createSync();
+    Directory(p.join(root.path, 'bin')).createSync();
+    final source = File(p.join(lib.path, 'source.dart'))
+      ..writeAsStringSync('one');
     final child = _FakeProcess();
     final serviceReady = Completer<_FakeVmService>();
     late _FakeVmService service;
@@ -523,9 +527,9 @@ void main() {
     test('saves in $name/ reload after its watcher ended', () async {
       final root = Directory.systemTemp.createTempSync('dart_tui_dev_ended');
       addTearDown(() => root.deleteSync(recursive: true));
-      Directory('${root.path}/lib').createSync();
-      Directory('${root.path}/bin').createSync();
-      final source = File('${root.path}/$name/source.dart')
+      Directory(p.join(root.path, 'lib')).createSync();
+      Directory(p.join(root.path, 'bin')).createSync();
+      final source = File(p.join(root.path, name, 'source.dart'))
         ..writeAsStringSync('one');
       final events = StreamController<FileSystemEvent>();
       final child = _FakeProcess();
@@ -573,7 +577,7 @@ void main() {
   test('a watcher that failed is not tried again and again', () async {
     final root = Directory.systemTemp.createTempSync('dart_tui_dev_failed');
     addTearDown(() => root.deleteSync(recursive: true));
-    Directory('${root.path}/lib').createSync();
+    Directory(p.join(root.path, 'lib')).createSync();
     final child = _FakeProcess();
     var watches = 0;
     final running = IOOverrides.runWithIOOverrides(
@@ -636,8 +640,8 @@ void main() {
       () async {
     final root = Directory.systemTemp.createTempSync('dart_tui_dev_subs');
     addTearDown(() => root.deleteSync(recursive: true));
-    final lib = Directory('${root.path}/lib')..createSync();
-    Directory('${root.path}/bin').createSync();
+    final lib = Directory(p.join(root.path, 'lib'))..createSync();
+    Directory(p.join(root.path, 'bin')).createSync();
     final child = _FakeProcess();
     final rootEvents = StreamController<FileSystemEvent>.broadcast();
     final cancelStarted = Completer<void>();
@@ -710,10 +714,10 @@ void main() {
   test('a reload covers the changes reported before it reads', () async {
     final root = Directory.systemTemp.createTempSync('dart_tui_dev_covered');
     addTearDown(() => root.deleteSync(recursive: true));
-    final lib = Directory('${root.path}/lib')..createSync();
+    final lib = Directory(p.join(root.path, 'lib'))..createSync();
     final events = StreamController<FileSystemEvent>();
-    void save() =>
-        events.add(FileSystemModifyEvent('${lib.path}/a.dart', false, true));
+    void save() => events
+        .add(FileSystemModifyEvent(p.join(lib.path, 'a.dart'), false, true));
     final child = _FakeProcess();
     final service = await _FakeVmService.start(1, holdReload: true);
     final running = IOOverrides.runWithIOOverrides(
@@ -758,9 +762,10 @@ void main() {
         () async {
       final root = Directory.systemTemp.createTempSync('dart_tui_dev_stale');
       addTearDown(() => root.deleteSync(recursive: true));
-      final lib = Directory('${root.path}/lib')..createSync();
-      Directory('${root.path}/bin').createSync();
-      final source = File('${lib.path}/source.dart')..writeAsStringSync('one');
+      final lib = Directory(p.join(root.path, 'lib'))..createSync();
+      Directory(p.join(root.path, 'bin')).createSync();
+      final source = File(p.join(lib.path, 'source.dart'))
+        ..writeAsStringSync('one');
       final serviceReady = Completer<_FakeVmService>();
       final signals = StreamController<ProcessSignal>.broadcast();
       final child = _FakeProcess();
@@ -838,8 +843,8 @@ void main() {
     () async {
       final root = Directory.systemTemp.createTempSync('dart_tui_dev_signal');
       addTearDown(() => root.deleteSync(recursive: true));
-      Directory('${root.path}/lib').createSync();
-      Directory('${root.path}/bin').createSync();
+      Directory(p.join(root.path, 'lib')).createSync();
+      Directory(p.join(root.path, 'bin')).createSync();
       final starting = Completer<Process>();
       final started = Completer<void>();
       final signals = StreamController<ProcessSignal>.broadcast();
