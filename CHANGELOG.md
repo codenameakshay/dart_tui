@@ -87,10 +87,11 @@ No public signature changed, but these change what you see:
 ### Known limits
 
 - The default colours of `ModalModel`, `DialogModel`, `ToastModel`,
-  `ScrollbarModel` and `SplitPaneModel` are made for dark terminals: on white,
-  titles, buttons and most borders are pale (about 2:1), so pass your own styles
-  on a light one. `CommandPaletteStyles.light` and `StatusBarStyles.light` are
-  ready-made.
+  `CommandPaletteModel`, `ScrollbarModel` and `SplitPaneModel` are made for dark
+  terminals: on white, text, titles, unfocused buttons, borders and dragged
+  handles are pale (1.3:1 to 2.3:1). Pass `CommandPaletteStyles.light` (and
+  `StatusBarStyles.light` for a light status bar), or your own styles for the
+  others.
 
 ## 3.4.0 - 2026-12-22
 
