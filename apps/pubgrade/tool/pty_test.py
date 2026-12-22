@@ -261,13 +261,13 @@ class PubgradeTest(unittest.TestCase):
             end = time.monotonic() + TIMEOUT
             while not self.downloads():
                 self.assertLess(time.monotonic(), end)
-                time.sleep(0.05)
+                app._read(0.05)
             app.key(keys)
             if keys == "\x1b":
                 app.wait("0 selected")
                 while self.downloads():
                     self.assertLess(time.monotonic(), end)
-                    time.sleep(0.05)
+                    app._read(0.05)
                 app.key("q")
             self.assertEqual(app.finish(), 130)
             self.assertEqual(self.downloads(), "")

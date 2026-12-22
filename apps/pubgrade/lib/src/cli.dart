@@ -240,56 +240,84 @@ final class _ChangelogCommand extends _Command {
   String get invocation => '$appName changelog <package>[@target]';
 
   @override
-  Future<int> run() {
+  Future<int> run() async {
     final json = argResults!.flag('json');
     final rest = argResults!.rest;
     if (rest.length != 1) usageException('Name one package.');
-    return guarded(() async {
-      final project = Project.load(directory);
-      final report = await readReport(project, _run);
-      final Map<Candidate, Target> picked;
-      try {
-        picked = pickByName(report, rest);
-      } on FormatException catch (e) {
-        throw AppError(ExitCode.usage, e.message);
-      }
-      final candidate = picked.keys.single;
-      final target = candidate.versionFor(picked.values.single)!;
-      final changelog = await readChangelog(project, candidate, target, _run,
-          cancel: Cancel());
-      final link = packageLink(project, candidate.name, target);
-      if (json) {
-        _writeJson(logger, 'changelog', {
-          'name': candidate.name,
-          'from': '${candidate.current}',
-          'to': '$target',
-          'notice': changelog.notice,
-          'link': link,
-          'sections': [
-            for (final section in changelog.sections)
-              {
-                'version': section.version?.toString(),
-                'breakingVersion': section.isBreakingStep,
-                'mentionsBreaking': section.saysBreaking,
-                'text': section.text,
-              },
-          ],
-        });
+    final cancel = Cancel();
+    int? signal;
+    void stop(int s) {
+      signal ??= 128 + s;
+      cancel.request();
+    }
+
+    final signals = [
+      io.ProcessSignal.sigint.watch().listen((_) => stop(2)),
+      if (!io.Platform.isWindows) ...[
+        io.ProcessSignal.sigterm.watch().listen((_) => stop(15)),
+        io.ProcessSignal.sighup.watch().listen((_) => stop(1)),
+      ],
+    ];
+    try {
+      final code = await guarded(() async {
+        final project = Project.load(directory);
+        final report = await readReport(project, _run, cancel: cancel);
+        final Map<Candidate, Target> picked;
+        try {
+          picked = pickByName(report, rest);
+        } on FormatException catch (e) {
+          throw AppError(ExitCode.usage, e.message);
+        }
+        final candidate = picked.keys.single;
+        final target = candidate.versionFor(picked.values.single)!;
+        final changelog = await readChangelog(project, candidate, target, _run,
+            cancel: cancel);
+        final link = packageLink(project, candidate.name, target);
+        if (json) {
+          _writeJson(logger, 'changelog', {
+            'name': candidate.name,
+            'from': '${candidate.current}',
+            'to': '$target',
+            'notice': changelog.notice,
+            'link': link,
+            'sections': [
+              for (final section in changelog.sections)
+                {
+                  'version': section.version?.toString(),
+                  'breakingVersion': section.isBreakingStep,
+                  'mentionsBreaking': section.saysBreaking,
+                  'text': section.text,
+                },
+            ],
+          });
+          return ExitCode.success;
+        }
+        if (changelog.notice case final notice?) logger.warn(notice);
+        if (changelog.sections.isEmpty && link.isNotEmpty) logger.info(link);
+        for (final section in changelog.sections) {
+          logger.info(
+              '${renderMarkdown(withoutNoisyLinks(section.text), plain: true)}\n');
+        }
         return ExitCode.success;
+      },
+          onError: json
+              ? (error) {
+                  final cancelled = error.exitCode == ExitCode.cancelled;
+                  _writeJson(logger, cancelled ? 'cancelled' : 'error', {
+                    'error': {
+                      'code':
+                          cancelled ? signal ?? error.exitCode : error.exitCode,
+                      'message': error.message,
+                    },
+                  });
+                }
+              : null);
+      return code == ExitCode.cancelled ? signal ?? code : code;
+    } finally {
+      for (final sub in signals) {
+        await sub.cancel();
       }
-      if (changelog.notice case final notice?) logger.warn(notice);
-      if (changelog.sections.isEmpty) logger.info(link);
-      for (final section in changelog.sections) {
-        logger.info(
-            '${renderMarkdown(withoutNoisyLinks(section.text), plain: true)}\n');
-      }
-      return ExitCode.success;
-    },
-        onError: json
-            ? (error) => _writeJson(logger, 'error', {
-                  'error': {'code': error.exitCode, 'message': error.message},
-                })
-            : null);
+    }
   }
 }
 

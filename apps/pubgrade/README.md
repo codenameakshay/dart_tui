@@ -104,7 +104,7 @@ pubgrade changelog http --json        # what changed since the version in use?
 
 The JSON has a `status`: `report`, `dry-run`, `nothing`, `upgraded`,
 `rolled-back`, `failed`, `cancelled` or `error`; for `pubgrade changelog` it is
-`changelog` or `error`.
+`changelog`, `cancelled` or `error`.
 
 | Exit code | Meaning |
 | --- | --- |

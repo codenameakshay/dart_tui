@@ -92,10 +92,12 @@ enum _Stage {
 
 /// An answer for the changelog screen; [cancel] tells which question it is to.
 final class _ChangelogRead extends Msg {
-  _ChangelogRead(this.cancel, this.result, this.error);
+  _ChangelogRead(this.cancel, this.result, this.error,
+      {this.downloaded = false});
   final Cancel cancel;
   final Changelog? result;
   final AppError? error;
+  final bool downloaded;
 }
 
 final class _Loaded extends Msg {
@@ -195,8 +197,9 @@ final class UpgraderModel extends Model {
   int _readingIndex = 0;
   Changelog? _changelog;
   AppError? _changelogError;
+  String _changelogLink = '';
   Cancel? _changelogCancel;
-  Future<void>? _changelogLoad;
+  final _changelogLoads = <Future<void>>{};
   _Stage _changelogFrom = _Stage.pick;
   final _changelogs = <(Candidate, Version), Changelog>{};
 
@@ -219,7 +222,7 @@ final class UpgraderModel extends Model {
     _loadCancel.request();
     _changelogCancel?.request();
     await _load;
-    await _changelogLoad;
+    await Future.wait([..._changelogLoads]);
     final upgrade = _upgrade;
     if (upgrade == null) return;
     if (_rollback case final rollback?) {
@@ -328,6 +331,13 @@ final class UpgraderModel extends Model {
       case _ChangelogRead():
         // Not an answer to a package the user has left.
         if (!identical(msg.cancel, _changelogCancel)) return null;
+        if (msg.result case final result?) {
+          final candidate = _reading[_readingIndex];
+          _changelogs[(candidate, _versionOf(candidate))] = result;
+          if (msg.downloaded) _serverIsSlow = false;
+        } else if (msg.error?.exitCode == ExitCode.unavailable) {
+          _serverIsSlow = true;
+        }
         _showChangelog(msg.result, msg.error);
       case ModalClosedMsg(id: 'keep', value: true) when _stage == _Stage.failed:
         _upgrade!.keep();
@@ -418,6 +428,7 @@ final class UpgraderModel extends Model {
             ], 0);
           case 'esc' || 'backspace':
             _stage = _Stage.pick;
+            _text = ViewportModel(softWrap: false);
           case 'q':
             return _interrupt();
           default:
@@ -742,26 +753,41 @@ final class UpgraderModel extends Model {
     }
     _changelog = null;
     _changelogError = null;
+    _changelogLink = '';
     _breakingRows = const [];
+    _jump = null;
+    _text = ViewportModel(softWrap: false);
     _outside.run(() {
-      final before = _changelogLoad;
       final load = () async {
         Changelog? result;
         AppError? error;
+        var downloaded = false;
         try {
-          result = await readChangelog(project, candidate, target, _run,
-              cancel: cancel, limit: _changelogLimit);
-          _changelogs[(candidate, target)] = result;
-          _serverIsSlow = false;
+          result = await readChangelog(
+            project,
+            candidate,
+            target,
+            (exe, args,
+                {required workingDirectory, environment, onLine, cancel}) {
+              downloaded = true;
+              return _run(exe, args,
+                  workingDirectory: workingDirectory,
+                  environment: environment,
+                  onLine: onLine,
+                  cancel: cancel);
+            },
+            cancel: cancel,
+            limit: _changelogLimit,
+          );
         } on AppError catch (e) {
           error = e;
-          if (e.exitCode == ExitCode.unavailable) _serverIsSlow = true;
         } on Object catch (e) {
           error = AppError(ExitCode.unavailable, '$e');
         }
-        _send(_ChangelogRead(cancel, result, error));
+        _send(_ChangelogRead(cancel, result, error, downloaded: downloaded));
       }();
-      _changelogLoad = Future.wait([if (before != null) before, load]);
+      _changelogLoads.add(load);
+      unawaited(load.whenComplete(() => _changelogLoads.remove(load)));
     });
     return _spinner.tick();
   }
@@ -774,15 +800,21 @@ final class UpgraderModel extends Model {
       case 'esc' || 'q' || 'c' || 'backspace':
         _changelogCancel?.request();
         _changelogCancel = null;
+        _breakingRows = const [];
+        _jump = null;
         _stage = _changelogFrom;
-        if (_stage == _Stage.review) _showText(_plan!.diff);
+        if (_stage == _Stage.review) {
+          _showText(_plan!.diff);
+        } else {
+          _text = ViewportModel(softWrap: false);
+        }
       case 'tab' when count > 1:
         return _openChangelogs(_reading, (_readingIndex + 1) % count);
       case 'shift+tab' when count > 1:
         return _openChangelogs(_reading, (_readingIndex - 1) % count);
       case 'r' when _changelogError != null:
         return _openChangelogs(_reading, _readingIndex);
-      case 'n' when _changelog != null:
+      case 'n' when _changelog != null && _changelog!.sections.isNotEmpty:
         if (_breakingRows.isEmpty) {
           _status = 'No breaking change is marked here. That is no proof.';
           break;
@@ -805,6 +837,10 @@ final class UpgraderModel extends Model {
   void _showChangelog(Changelog? changelog, AppError? error) {
     _changelog = changelog;
     _changelogError = error;
+    final candidate = _reading[_readingIndex];
+    _changelogLink = changelog == null || changelog.sections.isEmpty
+        ? packageLink(project, candidate.name, _versionOf(candidate))
+        : '';
     _jump = null;
     _text = ViewportModel(softWrap: false);
     _layoutChangelog();
@@ -839,6 +875,7 @@ final class UpgraderModel extends Model {
     }
     final marked = marks.toSet();
     final before = _text;
+    _jump = null;
     _breakingRows = marks;
     _text = ViewportModel(
       content: rows.join('\n'),
@@ -1150,7 +1187,8 @@ final class UpgraderModel extends Model {
     final target = _versionOf(candidate);
     final changelog = _changelog;
     final sections = changelog?.sections ?? const [];
-    final link = packageLink(project, candidate.name, target);
+    final link = _changelogLink;
+    final fetched = target > candidate.current ? target : candidate.current;
     final versions = sections.where((s) => s.version != null).length;
     final breaking =
         sections.where((s) => s.isBreakingStep || s.saysBreaking).length;
@@ -1163,7 +1201,7 @@ final class UpgraderModel extends Model {
       }}',
       switch (changelog) {
         _ when _isReading => _lines([
-            '$_spin Downloading ${candidate.name} $target to read its '
+            '$_spin Downloading ${candidate.name} $fetched to read its '
                 'changelog. Your project does not change.',
             if (_serverIsSlow)
               'The last download failed, so this one stops after '

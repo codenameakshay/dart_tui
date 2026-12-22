@@ -515,6 +515,9 @@ dev_dependencies:
       ['--json', '--no-such-flag', '-C', root],
       ['--json', 'extra_arg', '-C', root],
       ['--json', '--all', '-p', 'http', '-C', root],
+      ['changelog', '--json', '-C', root],
+      ['changelog', 'a', 'b', '--json', '-C', root],
+      ['changelog', '--json', '--no-such-flag', '-C', root],
     ]) {
       final result = await runCli(args, FakeTools(sampleOutdated()).run);
       expect(result.code, ExitCode.usage, reason: '$args');
@@ -523,6 +526,38 @@ dev_dependencies:
       expect((json['error']! as Map)['code'], ExitCode.usage);
       expect(result.err, isEmpty);
     }
+    final noPubspec = await runCli(
+        ['changelog', 'http', '--json', '-C', makeProject({})],
+        FakeTools([]).run);
+    expect(noPubspec.code, ExitCode.noPubspec);
+    expect(jsonOf(noPubspec)['status'], 'error');
+    expect(noPubspec.err, isEmpty);
+  });
+
+  test('changelog omits the link line when no valid server URL exists',
+      () async {
+    final root = makeProject({
+      'pubspec.yaml': 'name: x\ndependencies:\n'
+          '  alpha:\n    hosted: "https:///bad"\n    version: ^1.0.0\n',
+      'cache/alpha-2.0.0/pubspec.yaml': '',
+    });
+    Directory(p.join(root, '.dart_tool')).createSync();
+    File(p.join(root, '.dart_tool', 'package_config.json'))
+        .writeAsStringSync(jsonEncode({
+      'packages': [
+        {
+          'name': 'alpha',
+          'rootUri': '${p.toUri(p.join(root, 'cache/alpha-1.0.0'))}',
+        },
+      ],
+    }));
+    final result = await runCli(
+      ['changelog', 'alpha', '-C', root],
+      FakeTools([pub('alpha', '1.0.0', resolvable: '2.0.0')]).run,
+    );
+    expect(result.code, 0);
+    expect(result.out, isEmpty);
+    expect(result.err, contains('alpha 2.0.0 has no changelog.'));
   });
 
   test('restore rejects unexpected positional arguments', () async {

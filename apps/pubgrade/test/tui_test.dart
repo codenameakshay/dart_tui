@@ -229,6 +229,32 @@ void main() {
     expect(snapshot(root), before);
   });
 
+  test('resize and external quit while the keep dialog is open never keep',
+      () async {
+    start(FakeTools(sampleOutdated(), onGet: (_, __) async => (1, 'no')).run);
+    final before = snapshot(root);
+    await loaded();
+    for (final key in ['a', 'enter', 'enter']) {
+      await t.press(key);
+    }
+    await t.waitFor((s) => s.contains('failed: get packages'));
+    await t.press('k');
+    expect(t.screen, contains('Keep the changes?'));
+    for (final (w, h) in [(40, 10), (1, 1), (100, 24)]) {
+      await t.resize(w, h);
+    }
+    await t.press('enter'); // Back still has focus after resize.
+    expect(t.isRunning, isTrue);
+    expect(t.screen, isNot(contains('Keep the changes?')));
+    expect(Backup.find(root), isNotNull);
+
+    await t.press('k');
+    expect(t.screen, contains('Keep the changes?'));
+    await t.quit(timeout: const Duration(seconds: 10));
+    expect(snapshot(root), before);
+    expect(Backup.find(root), isNull);
+  });
+
   test('? explains the app, and the keys behind it do nothing', () async {
     start(FakeTools(sampleOutdated()).run);
     await loaded();
@@ -396,6 +422,8 @@ void main() {
       expect(t.screen, contains('That is no proof.'));
       await t.press('tab');
       await t.waitFor((s) => s.contains('old_thing 1.0.4 has no changelog.'));
+      await t.press('n');
+      expect(t.screen, isNot(contains('That is no proof.')));
       await t.press('esc');
       await t.press('G');
       await t.press('c');
@@ -442,6 +470,116 @@ void main() {
           expect(getWidth(line), lessThanOrEqualTo(width));
         }
       }
+    });
+
+    test('local cache hit and stale errors do not corrupt the retry limit',
+        () async {
+      final lateFail = Completer<void>();
+      start(tools((name, cancel, write) async {
+        if (name == 'http') return (69, 'Got socket error');
+        if (name == 'pinned_thing') {
+          await lateFail.future;
+          throw AppError(ExitCode.unavailable, 'late failure');
+        }
+        if (name == 'yaml') {
+          write('## 3.1.4\nfix\n');
+          return (0, '');
+        }
+        await cancel.future;
+        return (ExitCode.cancelled, '');
+      }));
+      // Put old_thing 1.0.4 in the local cache beside 1.0.0 (no download).
+      Directory(p.join(root, '.dart_tool')).createSync(recursive: true);
+      final cache = p.join(root, '.local_cache');
+      File(p.join(cache, 'old_thing-1.0.4', 'pubspec.yaml'))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync('');
+      File(p.join(cache, 'old_thing-1.0.4', 'CHANGELOG.md'))
+          .writeAsStringSync('## 1.0.4\ncached\n');
+      File(p.join(root, '.dart_tool', 'package_config.json'))
+          .writeAsStringSync(jsonEncode({
+        'packages': [
+          {
+            'name': 'old_thing',
+            'rootUri': '${p.toUri(p.join(cache, 'old_thing-1.0.0'))}',
+          },
+        ],
+      }));
+
+      await toHttp();
+      await t.waitFor((s) => s.contains('Got socket error'));
+      // Visiting locally-cached old_thing needs no network, so it must not
+      // reset the shorter timeout for subsequent downloads.
+      await t.press('tab');
+      await t.waitFor((s) => s.contains('cached'));
+      await t.press('tab'); // pinned_thing (uncached)
+      await t.waitFor((s) => s.contains('stops after 15 seconds'));
+      // Tab to yaml, which succeeds over the network (clears _serverIsSlow).
+      await t.press('tab');
+      await t.waitFor((s) => s.contains('fix'));
+      // Late error from abandoned pinned_thing must not re-enable slow mode.
+      lateFail.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await t.press('tab'); // lints (uncached, hangs)
+      await t.waitFor((s) => s.contains('Downloading lints 6.1.0'));
+      expect(t.screen, isNot(contains('stops after 15 seconds')));
+      await t.press('esc');
+    });
+
+    test('n after a resize jumps from the new layout, not a stale row',
+        () async {
+      final body = '## 1.7.0\n\n'
+          '${'word ' * 45}\n\n'
+          '- **BREAKING**: middle change\n'
+          '- **BREAKING**: last change\n\n'
+          '${[for (var i = 0; i < 12; i++) 'filler $i  '].join('\n')}\n';
+      start(
+        tools((_, __, write) async {
+          write(body);
+          return (0, '');
+        }),
+        width: 30,
+        height: 40,
+      );
+      await toHttp();
+      await t.waitFor((s) => s.contains('middle change'));
+      // At width 30, height 40 the whole doc fits (yOffset stays 0) and
+      // "middle change" sits past row 10.
+      await t.press('n');
+      // Resize wider and shorter: "middle change" moves above row 10 while
+      // yOffset stays 0; pressing n must land on it rather than wrapping to 0.
+      await t.resize(100, 10);
+      await t.press('n');
+      expect(t.screen.split('\n')[2], contains('middle change'));
+    });
+
+    test('close waits for every overlapping download to finish', () async {
+      final finishFirst = Completer<void>();
+      final finishSecond = Completer<void>();
+      start(tools((name, cancel, write) async {
+        await cancel.future;
+        await (name == 'http' ? finishFirst : finishSecond).future;
+        return (ExitCode.cancelled, '');
+      }));
+      await toHttp();
+      await t.waitFor((s) => s.contains('Downloading http 1.7.0'));
+      await t.press('tab');
+      await t.waitFor((s) => s.contains('Downloading old_thing 1.0.4'));
+      await t.press('ctrl+c');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(adds.every((a) => a.$2.requested), isTrue);
+      var finished = false;
+      final done = end().then((e) {
+        finished = true;
+        return e;
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(finished, isFalse);
+      finishFirst.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(finished, isFalse);
+      finishSecond.complete();
+      expect((await done).exitCode, ExitCode.cancelled);
     });
   });
 

@@ -287,6 +287,38 @@ void main() {
     expect((await at(app, ['changelog'])).exitCode, ExitCode.usage);
   });
 
+  test('SIGTERM during changelog --json stops pub and prints JSON', () async {
+    final root = await project({
+      'pubspec.yaml':
+          pubspec.replaceFirst('  steady: any\n', '  slow: ^1.0.0\n'),
+    });
+    final before = snapshot(root);
+    final process = await Process.start(
+      app,
+      ['changelog', 'slow', '--json'],
+      workingDirectory: root,
+      environment: environment(),
+    );
+    final stdout = process.stdout.transform(utf8.decoder).join();
+    final stderr = process.stderr.transform(utf8.decoder).join();
+    Future<bool> downloading() async {
+      final ps = await Process.run('ps', ['-A', '-o', 'command=']);
+      return '${ps.stdout}'.contains('cache add slow --version 2.0.0');
+    }
+
+    while (!await downloading()) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    process.kill(ProcessSignal.sigterm);
+    expect(await process.exitCode, 143);
+    expect(await stderr, isEmpty);
+    final json = jsonDecode(await stdout) as Map<String, Object?>;
+    expect(json['status'], 'cancelled');
+    expect((json['error']! as Map)['code'], 143);
+    expect(await downloading(), isFalse);
+    expect(snapshot(root), before);
+  }, testOn: '!windows');
+
   test('a second run while an upgrade is active reports busy, not unfinished',
       () async {
     final root = await project({
