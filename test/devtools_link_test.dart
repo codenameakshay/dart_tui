@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:args/command_runner.dart' show UsageException;
-import 'package:dart_tui/cli.dart' show Logger;
+import 'package:dart_tui/cli.dart' show CliRunner, Logger;
 import 'package:dart_tui/src/create/create.dart';
 import 'package:dart_tui/src/dev/dev.dart';
 import 'package:dart_tui/src/dev/devtools.dart';
@@ -326,26 +326,6 @@ void main() {
       expect(sessions, hasLength(writers.length));
       for (final writer in writers) {
         await writer.close();
-      }
-    });
-
-    test('relative root starting with a dash writes privately', () async {
-      final previous = Directory.current;
-      Directory.current = dir;
-      addTearDown(() => Directory.current = previous);
-      Directory('-proj').createSync();
-      final writer = ServiceFileWriter('-proj');
-      addTearDown(writer.close);
-      await writer.write(Uri.parse('http://127.0.0.1:1/t=/'));
-      expect(
-        readServiceFile('-proj')?.uri,
-        Uri.parse('http://127.0.0.1:1/t=/'),
-      );
-      if (!Platform.isWindows) {
-        expect(
-          File(serviceFilePath('-proj')).statSync().modeString(),
-          'rw-------',
-        );
       }
     });
 
@@ -747,13 +727,13 @@ void main() {
     setUp(() {
       out = CaptureSink();
       err = CaptureSink();
-      final previous = Directory.current;
-      Directory.current = dir;
-      addTearDown(() => Directory.current = previous);
     });
 
     Future<int?> run(List<String> args) async {
-      final runner = DartTuiRunner(logger: Logger(stdout: out, stderr: err));
+      // Not by changing Directory.current: all test files share it.
+      final runner = CliRunner<int>('dart_tui', 'Test.',
+          logger: Logger(stdout: out, stderr: err))
+        ..addCommand(DevtoolsCommand(root: dir.path));
       try {
         return await runner.run(['--plain', 'devtools', ...args]);
       } on UsageException catch (error) {

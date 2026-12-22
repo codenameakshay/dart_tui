@@ -82,7 +82,7 @@ final class ServiceFileWriter {
         ..writeAsStringSync(
             jsonEncode({'session': _session, 'uri': uri?.toString()}));
       if (!Platform.isWindows) {
-        final chmod = await Process.run('chmod', ['--', '600', next.path]);
+        final chmod = await Process.run('chmod', ['600', next.path]);
         if (chmod.exitCode != 0) return;
       }
       if (!_closed) next.renameSync(file.path);

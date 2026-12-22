@@ -19,7 +19,8 @@ import 'service_file.dart';
 
 /// `dart_tui devtools [uri]`.
 class DevtoolsCommand extends CliCommand<int> {
-  DevtoolsCommand() {
+  /// Looks for the app in [root], by default the current directory.
+  DevtoolsCommand({String? root}) : _root = root {
     argParser.addFlag(
       'raw',
       negatable: false,
@@ -27,6 +28,8 @@ class DevtoolsCommand extends CliCommand<int> {
           'messages and errors, and the model. They can hold passwords.',
     );
   }
+
+  final String? _root;
 
   @override
   String get name => 'devtools';
@@ -63,11 +66,11 @@ class DevtoolsCommand extends CliCommand<int> {
       usageException('"$given" is not a VM service URI. It looks like '
           'http://127.0.0.1:8181/token=/');
     }
-    final root = Directory.current.path;
+    final root = _root ?? Directory.current.path;
     if (uri == null && readServiceFile(root) == null) {
       logger
         ..err('No running app found here '
-            '(${p.relative(serviceFilePath(root))} is missing).')
+            '(${p.relative(serviceFilePath(root), from: root)} is missing).')
         ..err('')
         ..err('Start the app in this directory with:')
         ..err('')
@@ -121,7 +124,7 @@ class DevtoolsCommand extends CliCommand<int> {
     } else {
       logger
         ..err('The app does not answer. '
-            '${p.relative(serviceFilePath(link.root))} is left from a '
+            '${p.relative(serviceFilePath(link.root), from: link.root)} is left from a '
             'dart_tui dev that was killed.')
         ..err('Start it again: dart_tui dev');
     }
