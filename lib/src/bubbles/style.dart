@@ -513,7 +513,10 @@ final class Style {
     required Object? old,
     required Object? next,
   }) {
-    final isOnlySlot = complete?.trueColor == null && complete?.ansi256 == null;
+    final isOnlySlot = complete != null &&
+        complete.ansi != null &&
+        complete.trueColor == null &&
+        complete.ansi256 == null;
     return isOnlySlot && old != null && next != null ? null : complete;
   }
 
@@ -917,18 +920,28 @@ final class Style {
   String _buildBorderTitleEdge(int innerWidth, String outerOpen, String bOpen) {
     // Title too long — truncate it
     final title = _truncateVisible(borderTitle, innerWidth);
-    // A reset in the title also ends the border's colour: the mark in front is
-    // gone then, and what is left is a style that the title keeps open.
-    const mark = '\x1b[39;59m';
-    final state = AnsiStateTracker()..accept(mark);
+    // A reset in the title also ends the border's colour, and what is left in
+    // [state] after it is a style that the title keeps open.
+    const mark = '\x1b[39m';
+    final state = AnsiStateTracker();
+    var hasReset = false;
     if (bOpen.isNotEmpty && title.contains('\x1b')) {
       for (final token in tokenizeAnsi(title)) {
-        if (token.isControl) state.accept(token.value);
+        final code = token.value;
+        if (token.isControl &&
+            code.startsWith('\x1b[') &&
+            _sgrCode.hasMatch(code)) {
+          if (!hasReset) {
+            state
+              ..accept(_sgrReset)
+              ..accept(mark);
+          }
+          state.accept(code);
+          hasReset = hasReset || !state.sgrOpenSequence.startsWith(mark);
+        }
       }
     }
-    final left = state.sgrOpenSequence;
-    final hasReset = !left.startsWith(mark);
-    final close = hasReset && left.isNotEmpty ? _sgrReset : '';
+    final close = hasReset && state.sgrOpenSequence.isNotEmpty ? _sgrReset : '';
     // Without a border colour, a title that leaves its style open gives it to
     // the edge.
     final isEnded = outerOpen.isEmpty
