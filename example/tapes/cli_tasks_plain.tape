@@ -9,7 +9,13 @@ Set Height 620
 Set Theme "Dracula"
 Set PlaybackSpeed 1.0
 
+Hide
+Type "export COLORTERM=truecolor && clear"
+Enter
+Sleep 1s
+Show
+
 Type "dart run tool/bin/cli_tasks.dill | cat"
 Enter
-Wait+Screen@20s /tasks/
+Wait+Screen@30s /[0-9]+ tasks/
 Sleep 3s

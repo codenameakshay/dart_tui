@@ -20,7 +20,14 @@ with tests that pass. In CI or from an agent, give everything as flags:
 [Get started in one minute](https://dart-tui.vercel.app/guides/get-started).
 Then run `dart_tui dev` instead of `dart run`: it reloads your code when you
 save and keeps the app's state. See
-[Hot reload](https://dart-tui.vercel.app/guides/hot-reload).
+[Hot reload](https://dart-tui.vercel.app/guides/hot-reload). Run
+`dart_tui devtools` in a second terminal to watch the app's messages, commands
+and frames. See
+[Inspect a running app](https://dart-tui.vercel.app/guides/devtools).
+
+Not sure dart_tui is the right package? See
+[Choosing a Dart terminal package](https://dart-tui.vercel.app/guides/choosing-a-dart-terminal-package).
+For versions, platforms and releases, see [MAINTENANCE.md](MAINTENANCE.md).
 
 ![showcase](https://dart-tui.vercel.app/gifs/showcase.gif)
 
@@ -30,7 +37,9 @@ save and keeps the app's state. See
 
 - **Model–Update–View** — same architecture as Elm and Bubble Tea; pure, testable state
 - **Async commands** (`Cmd`) for timers, HTTP, subprocesses, and any async work
-- **17 ready-made components** — spinners, progress bars, text inputs, tables, trees, multi-select, list with fuzzy filter, tabbed views, in-line cursor, and more — plus huh-style forms
+- **20 ready-made components** — spinners, progress bars, text inputs, tables, trees, multi-select, list with fuzzy filter, tabbed views, charts, in-line cursor, and more — plus huh-style forms
+- **Rows and columns** — `Layout` splits the screen into fixed, percent and fill sizes, and tells you which part was clicked
+- **Hot reload and an inspector** — `dart_tui dev` keeps the app's state when you save; `dart_tui devtools` shows its messages, commands and frames
 - **One-shot helpers** — `promptSelect` / `promptConfirm` / `promptInput`, plus gum-style `filter`, `spin`, and `pager`
 - **Spring animation** — harmonica-style damped-spring easing for smooth progress, scroll, and cursor motion
 - **Readline editing keys** — emacs bindings in text input & area (`ctrl+a/e/b/f/w`, `alt`-word motion, `ctrl+w`)
@@ -52,7 +61,7 @@ save and keeps the app's state. See
 ```yaml
 # pubspec.yaml
 dependencies:
-  dart_tui: ^3.3.0
+  dart_tui: ^3.4.0
 ```
 
 ```bash
@@ -313,6 +322,7 @@ Border.rounded.sidesOnly
 getWidth('hello')          // → 5  (visible terminal columns)
 getWidth('\x1b[31mhi\x1b[0m') // → 2  (ANSI stripped before counting)
 getHeight('line1\nline2')  // → 2
+getWidth('✓')              // → 1  (emoji such as ✅ are 2)
 
 truncate('hello world', 5)     // → 'hello'   (drop right)
 truncateLeft('hello world', 5) // → 'world'   (drop left)
@@ -380,6 +390,29 @@ return newView(canvas.render());
 ```
 
 ![canvas](https://dart-tui.vercel.app/gifs/canvas.gif)
+
+---
+
+## Layout
+
+Rows and columns that split the screen. A size is `fixed`, `percent` or `fill` (weighted), with an optional `min` and `max`, and rows and columns take a `gap`.
+
+```dart
+Layout get screen => Layout.column([
+      Layout(header, size: const LayoutSize.fixed(1)),
+      Layout.row(gap: 1, [
+        Layout(list, id: 'list', size: const LayoutSize.percent(30, min: 20)),
+        Layout(detail, id: 'detail'), // fill, the default
+      ]),
+    ]);
+
+@override
+View view() => newView(screen.render(width, height));
+```
+
+`header`, `list` and `detail` are functions that take a width and a height and return a string. Keep `width` and `height` from the last `WindowSizeMsg`. For a mouse click, `screen.rects(width, height)['list']` is the rectangle of that pane. See the [guide](https://dart-tui.vercel.app/guides/text-and-layout) for the rounding rules and for what happens when space is short.
+
+![layout](https://dart-tui.vercel.app/gifs/layout.gif)
 
 ---
 
@@ -488,6 +521,28 @@ TableModel(
 
 ![table](https://dart-tui.vercel.app/gifs/table.gif)
 
+### Charts
+
+`SparklineModel`, `BarChartModel` and `LineChartModel` draw lists of numbers. Each one is `width` x `height` cells (empty when either is 0 or less).
+
+```dart
+LineChartModel(
+  series: [
+    ChartSeries('web', [12, 18, 9, 22]),
+    ChartSeries('api', [5, 7, 6, 11]),
+  ],
+  width: 60,
+  height: 12,
+  xLabels: ['09:00', '12:00'],
+)
+SparklineModel(values: [3, 5, 9, 4, 7], width: 20)
+BarChartModel(bars: [ChartBar('api', 42), ChartBar('web', 17)], width: 30, height: 2)
+```
+
+Each has `plainText()` for logs and screen readers. Pass `glyphs: ChartGlyphs.ascii` for a terminal without block or braille characters.
+
+![dashboard](https://dart-tui.vercel.app/gifs/dashboard.gif)
+
 ### Tree
 
 Hierarchical expandable list with Unicode box-drawing connectors. Navigate with `↑↓ / jk`, toggle with `Enter / Space`, expand/collapse with `→l / ←h`.
@@ -552,6 +607,8 @@ Scrollable content pane with soft-wrap; useful for long text, logs, or file cont
 ```dart
 ViewportModel(content: longText, height: 20, softWrap: true)
 ```
+
+`resize(width, height)` keeps the content and the text at the top.
 
 ![pager](https://dart-tui.vercel.app/gifs/pager.gif)
 
@@ -646,7 +703,7 @@ On an interactive terminal, an answered sync prompt collapses to one line. Esc c
 
 Arrow navigation wraps only at the ends of interactive `promptSelectSync`, `Logger.chooseOne` and `Logger.chooseOneSync` prompts. `promptSelect`, `promptMultiSelect` and `promptMultiSelectSync` stop at the ends. Sync prompts return `null` for Esc. On a terminal, Ctrl+C in a sync prompt restores the terminal and exits with code 130.
 
-Sync prompts read only the process stdin and run no Cmds. Use the async prompts in new code. Windows raw mode is checked by CI unit tests only, not in an interactive console.
+Sync prompts read only the process stdin and run no Cmds. Use the async prompts in new code. On Windows, CI runs the prompts in a real console (ConPTY).
 
 ### CLI logger (mason_logger-shaped)
 
@@ -670,6 +727,8 @@ if (await logger.confirm('Create $name?', defaultValue: true)) {
 ```
 
 On a terminal, Esc or Ctrl+C exits with code 130. When input ends in plain mode, every prompt returns its default. To stay synchronous like mason_logger, use the twins `promptSync`, `promptAnySync`, `confirmSync`, `chooseOneSync` and `chooseAnySync`: the migration is a rename with no `await`. See the [migration guide](https://dart-tui.vercel.app/guides/migrating-from-mason-logger) for every difference from mason_logger, and for how interact and prompts calls map to dart_tui.
+
+`logger.isPlain` is true when its prompts ask line by line: without a terminal (pipes, CI), with `ACCESSIBLE=1`, `TERM=dumb` or `--plain`. Use it to choose between line questions and a full screen.
 
 ![cli_logger](https://dart-tui.vercel.app/gifs/cli_logger.gif)
 
@@ -802,7 +861,14 @@ Field types: `Field.input`, `.password`, `.text` (multiline), `.file`, `.select`
 
 ## Examples
 
-60 single-file runnable examples:
+**[pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade)** is the largest example: a complete app that upgrades the dependencies of a Dart or Flutter project, shows the pubspec diff, runs your tests, and rolls back when something breaks. It is not on pub.dev. Run it from a checkout of this repository:
+
+```bash
+dart pub global activate --source path apps/pubgrade
+pubgrade    # in the folder with your pubspec.yaml
+```
+
+There are also 67 single-file examples and two small apps:
 
 | Example | What it shows |
 |---------|---------------|
@@ -820,6 +886,8 @@ Field types: `Field.input`, `.password`, `.text` (multiline), `.file`, `.select`
 | `table.dart` | City data table |
 | `tree.dart` | Expandable language/framework tree |
 | `cursor_model.dart` | **CursorModel** — blinking block/underline/bar cursor |
+| `layout.dart` | **Layout** — rows and columns that reflow, with click to focus |
+| `dashboard.dart` | **Charts** — sparklines, a line chart and bar charts, live |
 | `spinner.dart` | Animated spinner |
 | `spinners.dart` | All built-in spinner styles |
 | `progress_bar.dart` | Interactive progress bar |
@@ -845,6 +913,13 @@ Field types: `Field.input`, `.password`, `.text` (multiline), `.file`, `.select`
 | `exec_cmd.dart` | External editor via execProcess |
 | `http.dart` | HTTP fetch with spinner |
 | `file_log.dart` | **FileLog** — write diagnostics to a file, not the UI |
+| `hot_reload.dart` | A counter to change while `dart_tui dev` runs it |
+| `devtools.dart` | A login form to watch with `dart_tui devtools` |
+| `sync_prompts.dart` | Prompts in code that is not async |
+| `cli_logger.dart` | `Logger` prompts and progress |
+| `cli_tasks.dart` | `Logger.tasks`, a live task list |
+| `cli_app/notes.dart` | A notes CLI with `CliRunner`, completions and tests |
+| `gmail/main.dart` | A two-pane mail reader with `Layout`. It needs the `gws` CLI |
 | `form.dart` | **Forms** — huh-style fields, validation, wizard, dynamic pages |
 | `result.dart` | OutcomeModel returning a value |
 | `isbn_form.dart` | Validated TextInputModel |
@@ -954,7 +1029,7 @@ For first-visible-frame startup, use `make bench-startup-pty`.
 ### Re-recording GIFs
 
 ```bash
-make gifs          # builds all kernels, then records all 60 GIFs
+make gifs          # builds all kernels, then records every GIF
 make gif EXAMPLE=showcase   # record one
 ```
 
