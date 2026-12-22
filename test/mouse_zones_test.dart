@@ -36,16 +36,6 @@ String _linked(String frame) {
       .join('|');
 }
 
-/// #56 makes [Canvas] keep links, and so zones, per cell.
-final bool _canvasKeepsLinks =
-    stripAnsi((Canvas(4, 1)..paint(0, 0, _link.render('abcd'))).render()) ==
-        'abcd';
-
-/// Whether word wrap still lets a style run into the padding and the border.
-final bool _wrapBleeds = const Style(wordWrap: true, width: 2)
-    .render('a ${_bold.render('b c')}')
-    .contains('\x1b[1mb \x1b[0m');
-
 final class _Buttons extends Model {
   _Buttons([this.clicked = '']);
 
@@ -123,7 +113,7 @@ void main() {
             .render(line)),
         '.......\n...gg..\n.ggg...\n.......',
       );
-    }, skip: _wrapBleeds ? 'word wrap leaves styles open at the wrap' : false);
+    });
 
     test('joinHorizontal and joinVertical', () {
       final two = markZone('a', 'one\ntwo');
@@ -192,7 +182,7 @@ void main() {
           .render();
       expect(stripAnsi(wide), ' #本');
       expect(_map(wide), 'w.ww');
-    }, skip: _canvasKeepsLinks ? false : 'needs the Canvas of PR #56');
+    });
   });
 
   test('one id in several places, and zones next to each other', () {

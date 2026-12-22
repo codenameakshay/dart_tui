@@ -17,7 +17,7 @@ import { TerminalFrame } from "@/components/terminal-frame";
 import { InstallPill } from "@/components/install-pill";
 import { ComponentCard } from "@/components/component-card";
 import { CodeBlock } from "@/components/code-block";
-import { getEntries, componentsList } from "@/content";
+import { getEntries } from "@/content";
 import { siteConfig } from "@/lib/utils";
 
 const features = [
@@ -28,8 +28,8 @@ const features = [
   },
   {
     icon: Boxes,
-    title: "20 components",
-    desc: "Spinners, tables, trees, lists, inputs, charts and more, plus forms.",
+    title: "27 components",
+    desc: "Spinners, tables, trees, lists, inputs, charts, modals, split panes and more, plus forms.",
   },
   {
     icon: Palette,
@@ -256,7 +256,7 @@ export default function HomePage() {
               href="/components"
               className="inline-flex items-center gap-1.5 text-sm font-medium text-mauve transition-colors hover:text-mauve/80"
             >
-              View all {componentsList.length}
+              View the component pages
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>

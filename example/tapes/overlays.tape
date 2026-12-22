@@ -11,9 +11,9 @@ Set Theme "Dracula"
 Set PlaybackSpeed 1.0
 
 Hide
-Type "dart run tool/bin/overlays.dill"
+Type "export COLORTERM=truecolor; clear; dart run tool/bin/overlays.dill"
 Enter
-Wait+Screen /d delete/
+Sleep 6s
 Show
 Sleep 1s
 Down@300ms 3
