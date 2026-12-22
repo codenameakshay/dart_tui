@@ -158,7 +158,8 @@ void main() {
     for (final key in ['a', 'enter', 't', 'enter']) {
       await t.press(key);
     }
-    await t.waitFor((s) => s.contains('Actual: 41'));
+    await t.waitFor((s) => s.contains('failed: run the tests'));
+    expect(t.screen, contains('Actual: 41'));
     await t.press('k');
     expect((await end()).exitCode, ExitCode.failedKept);
     expect(pubspec(), contains('http: ^1.7.0'));
@@ -281,5 +282,98 @@ void main() {
     expect(clock.elapsedMilliseconds / 200, lessThan(16));
     await t.press('G');
     expect(t.screen, contains('› [ ] package_1999'));
+  });
+
+  test('rollback failure in TUI returns io exit code without double rollback',
+      () async {
+    start(
+      FakeTools(sampleOutdated(), onGet: (root, _) async {
+        Process.runSync('chmod', ['444', p.join(root, 'pubspec.yaml')]);
+        return (1, 'pub get failed');
+      }).run,
+    );
+    addTearDown(
+        () => Process.runSync('chmod', ['644', p.join(root, 'pubspec.yaml')]));
+    await loaded();
+    for (final key in ['a', 'enter', 'enter']) {
+      await t.press(key);
+    }
+    await t.waitFor((s) => s.contains('r roll back'));
+    await t.press('r');
+    final ending = await end();
+    expect(ending.exitCode, ExitCode.io);
+    expect(ending.message, contains('Rolling back failed.'));
+  }, testOn: '!windows');
+
+  test('pre-backup I/O failure in TUI returns exit code 74', () async {
+    start(
+      FakeTools(sampleOutdated()).run,
+      files: {'pubspec.yaml': samplePubspec, '.dart_tool/keep': ''},
+    );
+    final dt = Directory(p.join(root, '.dart_tool'));
+    addTearDown(() => Process.runSync('chmod', ['755', dt.path]));
+    await loaded();
+    Process.runSync('chmod', ['555', dt.path]);
+    for (final key in ['a', 'enter', 'enter']) {
+      await t.press(key);
+    }
+    final ending = await end();
+    expect(ending.exitCode, ExitCode.io);
+  }, testOn: '!windows');
+
+  test(
+      'b while filtered shows notice even if an off-filter package is selected',
+      () async {
+    start(FakeTools(sampleOutdated()).run);
+    await loaded();
+    await t.press('space'); // select collection
+    await t.press('/');
+    await t.type('lints');
+    await t.press('enter');
+    await t.press('b');
+    expect(t.screen, contains('There is no non-breaking upgrade here.'));
+  });
+
+  test('runUpgrader returns immediately when cancel is already requested',
+      () async {
+    final dir = makeProject({'pubspec.yaml': samplePubspec});
+    var called = false;
+    final ending = await runUpgrader(
+      Project.load(dir),
+      (_, __, {required workingDirectory, onLine, cancel}) async {
+        called = true;
+        return ToolResult(0, '', []);
+      },
+      cancel: Cancel()..request(),
+    );
+    expect(ending.exitCode, ExitCode.cancelled);
+    expect(called, isFalse);
+  });
+
+  test('quit during active rollback still reports stopped, not nothing changed',
+      () async {
+    final finishCancel = Completer<void>();
+    start(
+      FakeTools(sampleOutdated(), onGet: (root, cancel) async {
+        File(p.join(root, 'pubspec.lock')).writeAsStringSync('half');
+        await cancel!.future;
+        await finishCancel.future;
+        return (ExitCode.cancelled, '');
+      }).run,
+    );
+    final before = snapshot(root);
+    await loaded();
+    for (final key in ['a', 'enter', 'enter']) {
+      await t.press(key);
+    }
+    await t.waitFor((s) => s.contains('stop and roll back'));
+    await t.press('ctrl+c');
+    await t.waitFor((s) => s.contains('Stopping…'));
+    finishCancel.complete();
+    final ending =
+        (await t.quit(timeout: const Duration(seconds: 10))).value! as Ending;
+    expect(ending.exitCode, ExitCode.cancelled);
+    expect(ending.message, contains('as they were'));
+    expect(snapshot(root), before);
   });
 }

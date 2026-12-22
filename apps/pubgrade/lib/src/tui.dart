@@ -34,9 +34,22 @@ Future<Ending> runUpgrader(
   Project project,
   RunTool run, {
   bool runTests = false,
+  ColorProfile? colorProfile,
+  Cancel? cancel,
   void Function(Program program)? onProgram,
 }) async {
-  final program = Program(options: [withAltScreen()]);
+  if (cancel?.requested ?? false) {
+    return (
+      exitCode: ExitCode.cancelled,
+      message: 'Cancelled. Nothing was changed.',
+      upgrade: null,
+    );
+  }
+  final program = Program(options: [
+    withAltScreen(),
+    if (colorProfile != null) withColorProfile(colorProfile),
+    if (cancel != null) withContext(() => cancel.future),
+  ]);
   onProgram?.call(program);
   final model = UpgraderModel(
     project,
@@ -130,12 +143,17 @@ final class UpgraderModel extends Model {
   int _cursor = 0;
   final _selected = <Candidate>{};
   final _targets = <Candidate, Target>{};
-  var _filter = TextInputModel(placeholder: 'type to filter');
+  var _filter = TextInputModel(
+    placeholder: 'type to filter',
+    styles: const InputStyles(placeholder: _dim),
+  );
   bool _filtering = false;
 
   Plan? _plan;
   Upgrade? _upgrade;
   ApplyStatus? _result;
+  Future<Object?>? _rollback;
+  bool _rolledBack = false;
   var _text = ViewportModel(softWrap: false);
   final _log = <String>[];
 
@@ -152,6 +170,25 @@ final class UpgraderModel extends Model {
     await _load;
     final upgrade = _upgrade;
     if (upgrade == null) return;
+    if (_rollback case final rollback?) {
+      final error = await rollback;
+      if (error != null) {
+        ending = (
+          exitCode: ExitCode.io,
+          message: 'Rolling back failed. $error',
+          upgrade: null,
+        );
+      } else if (_rolledBack &&
+          ending.upgrade == null &&
+          ending.exitCode == ExitCode.cancelled) {
+        ending = (
+          exitCode: ExitCode.cancelled,
+          message: 'Stopped. Your files are as they were.',
+          upgrade: null,
+        );
+      }
+      return;
+    }
     if (_result == null) upgrade.cancel();
     await upgrade.run();
     if (!upgrade.isOpen) return;
@@ -171,6 +208,7 @@ final class UpgraderModel extends Model {
   }
 
   Cmd? _startLoading() {
+    _loadCancel.request();
     _stage = _Stage.loading;
     _loadCancel = Cancel();
     _loadClock
@@ -181,13 +219,24 @@ final class UpgraderModel extends Model {
     final cancel = _loadCancel;
     _outside.run(() {
       _load = () async {
+        final git = uncommittedPubspecs(project, _run, cancel: cancel);
         try {
-          final git = uncommittedPubspecs(project, _run);
           final report = await readReport(project, _run,
               cancel: cancel, onLine: (line) => _lastLine = line);
-          _send(_Loaded(report, await git));
+          final uncommitted = await git;
+          if (!cancel.requested) _send(_Loaded(report, uncommitted));
         } on AppError catch (e) {
-          if (!cancel.requested) _send(_LoadFailed(e));
+          final wasCancelled = cancel.requested;
+          cancel.request();
+          await git;
+          if (!wasCancelled) _send(_LoadFailed(e));
+        } on Object catch (e) {
+          final wasCancelled = cancel.requested;
+          cancel.request();
+          await git;
+          if (!wasCancelled) {
+            _send(_LoadFailed(AppError(ExitCode.unavailable, '$e')));
+          }
         }
       }();
     });
@@ -357,8 +406,9 @@ final class UpgraderModel extends Model {
         final all = _pickable();
         _pickOnly(all.keys.every(_selected.contains) ? const {} : all);
       case 'b':
-        _pickOnly(_pickable(safe: true), retarget: true);
-        if (_selected.isEmpty) {
+        final safe = _pickable(safe: true);
+        _pickOnly(safe, retarget: true);
+        if (safe.isEmpty) {
           _status = 'There is no non-breaking upgrade here.';
         }
       case 't':
@@ -526,7 +576,8 @@ final class UpgraderModel extends Model {
       case ApplyStatus.failed:
         if (!upgrade.isOpen) {
           // It failed before it changed anything.
-          return _quit(ExitCode.busy, upgrade.output.join('\n'));
+          return _quit(
+              upgrade.errorCode ?? ExitCode.busy, upgrade.output.join('\n'));
         }
         _stage = _Stage.failed;
         _showText(upgrade.output.join('\n'),
@@ -536,12 +587,23 @@ final class UpgraderModel extends Model {
   }
 
   Cmd? _rollBack() {
+    final wasBusy = _isBusy;
     _stage = _Stage.rollingBack;
     final upgrade = _upgrade!;
-    _outside.run(() => unawaited(upgrade.rollBack().then(
-        (_) => _send(_RolledBack(null)),
-        onError: (Object e) => _send(_RolledBack(e)))));
-    return _spinner.tick();
+    _outside.run(() {
+      _rollback ??= () async {
+        try {
+          await upgrade.rollBack();
+          _rolledBack = true;
+          _send(_RolledBack(null));
+          return null;
+        } on Object catch (e) {
+          _send(_RolledBack(e));
+          return e;
+        }
+      }();
+    });
+    return wasBusy ? null : _spinner.tick();
   }
 
   // ── The scrolling text of the review and failure screens ──────────────────

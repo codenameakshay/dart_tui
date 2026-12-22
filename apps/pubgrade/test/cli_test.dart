@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:pubgrade/src/backup.dart';
+import 'package:pubgrade/src/cli.dart';
 import 'package:pubgrade/src/errors.dart';
 import 'package:pubgrade/src/tools.dart';
 import 'package:test/test.dart';
@@ -473,5 +474,77 @@ dev_dependencies:
     expect(result.exitCode, ExitCode.cancelled);
     await Future<void>.delayed(const Duration(milliseconds: 2300));
     expect(File(p.join(root, 'late.txt')).existsSync(), isFalse);
+  }, testOn: '!windows');
+
+  test(
+      'withDefaultCommand keeps upgrade for package/dir names matching commands',
+      () {
+    expect(withDefaultCommand(['-p', 'restore']), ['upgrade', '-p', 'restore']);
+    expect(withDefaultCommand(['-C', 'help']), ['upgrade', '-C', 'help']);
+    expect(withDefaultCommand(['--all', '--help']),
+        ['upgrade', '--all', '--help']);
+    expect(withDefaultCommand(['--plain', '-p', 'restore']),
+        ['--plain', 'upgrade', '-p', 'restore']);
+    expect(withDefaultCommand(['--plain', 'restore']), ['--plain', 'restore']);
+    expect(withDefaultCommand(['--help']), ['--help']);
+  });
+
+  test('--all --safe and --safe --latest are rejected with code 64', () async {
+    final root = makeProject({'pubspec.yaml': samplePubspec});
+    for (final args in [
+      ['--all', '--safe', '--json', '-C', root],
+      ['--safe', '--latest', '--json', '-C', root],
+    ]) {
+      final result = await runCli(args, FakeTools(sampleOutdated()).run);
+      expect(result.code, ExitCode.usage, reason: '$args');
+      final json = jsonOf(result);
+      expect(json['status'], 'error');
+      expect((json['error']! as Map)['code'], ExitCode.usage);
+      expect(result.err, isEmpty);
+    }
+  });
+
+  test('--json prints one JSON object on flag and usage errors', () async {
+    final root = makeProject({'pubspec.yaml': samplePubspec});
+    for (final args in [
+      ['--json', '--no-such-flag', '-C', root],
+      ['--json', 'extra_arg', '-C', root],
+      ['--json', '--all', '-p', 'http', '-C', root],
+    ]) {
+      final result = await runCli(args, FakeTools(sampleOutdated()).run);
+      expect(result.code, ExitCode.usage, reason: '$args');
+      final json = jsonOf(result);
+      expect(json['status'], 'error');
+      expect((json['error']! as Map)['code'], ExitCode.usage);
+      expect(result.err, isEmpty);
+    }
+  });
+
+  test('restore rejects unexpected positional arguments', () async {
+    final root = makeProject({'pubspec.yaml': samplePubspec});
+    Backup.create(root, ['pubspec.yaml']);
+    File(p.join(root, 'pubspec.yaml')).writeAsStringSync('name: edited\n');
+    await expectLater(
+      () => runCli(['restore', 'discard', '-C', root], FakeTools([]).run),
+      throwsA(isA<Exception>()),
+    );
+    // The file was not overwritten by a mis-typed `restore discard`.
+    expect(File(p.join(root, 'pubspec.yaml')).readAsStringSync(),
+        'name: edited\n');
+    expect(Backup.find(root), isNotNull);
+  });
+
+  test('read-only .dart_tool returns exit code 74, not 75', () async {
+    final root =
+        makeProject({'pubspec.yaml': samplePubspec, '.dart_tool/keep': ''});
+    final dt = Directory(p.join(root, '.dart_tool'));
+    Process.runSync('chmod', ['555', dt.path]);
+    addTearDown(() => Process.runSync('chmod', ['755', dt.path]));
+    final result = await runCli(
+        ['--all', '--json', '-C', root], FakeTools(sampleOutdated()).run);
+    expect(result.code, ExitCode.io);
+    final json = jsonOf(result);
+    expect(json['status'], 'error');
+    expect((json['error']! as Map)['code'], ExitCode.io);
   }, testOn: '!windows');
 }

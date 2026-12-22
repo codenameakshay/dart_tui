@@ -190,7 +190,8 @@ class PubgradeTest(unittest.TestCase):
         app.key("\r")
         app.wait("apply")
         app.key("\r")
-        app.wait("Actual: 41")
+        app.wait("r roll back")
+        self.assertIn("Actual: 41", app.text())
         self.assertNotEqual(self.sums(root), before)
         app.key("r")
         self.assertEqual(app.finish(), 1)
@@ -287,6 +288,41 @@ class PubgradeTest(unittest.TestCase):
         self.assertIn(b"alpha: ^2.0.0 # keep me\r\n",
                       (root / "pubspec.yaml").read_bytes())
         self.assertNotIn(b"\x1b[?1049h", app.output)
+
+    def test_plain_mode_ctrl_c_exits(self):
+        root = self.project()
+        before = self.sums(root)
+        app = self.start(root, "--plain")
+        app.wait("Enter numbers")
+        time.sleep(0.2)
+        app.key("\x03")
+        self.assertEqual(app.finish(), 130)
+        self.assertEqual(self.sums(root), before)
+        self.assert_usable(app)
+
+    def test_no_color_disables_tui_colors(self):
+        root = self.project()
+        app = self.start(root, "--no-color")
+        app.wait("0 selected")
+        raw = app.output
+        app.key("q")
+        self.assertEqual(app.finish(), 130)
+        self.assertNotRegex(
+            raw, rb"\x1b\[(?:[0-9;]*;)?(?:38|48|3[0-7]|4[0-7]|9[0-7]|10[0-7])(?:;[0-9;]*)*m")
+        self.assert_usable(app)
+
+    def test_concurrent_interactive_run_reports_busy(self):
+        root, before, first = self.in_the_middle()
+        try:
+            second = self.start(root)
+            self.assertEqual(second.finish(), 75)
+            self.assertIn("Another pubgrade is changing", second.text())
+            self.assertNotIn("did not finish", second.text())
+        finally:
+            first.key("\x03")
+            self.assertEqual(first.finish(), 130)
+        self.assertEqual(self.sums(root), before)
+        self.assert_usable(first)
 
 
 if __name__ == "__main__":

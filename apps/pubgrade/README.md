@@ -50,9 +50,9 @@ them one by one. The comment on the same line shows up in the details.
 
 ## In CI, scripts and AI agents
 
-Without a terminal, or with any of the flags below, pubgrade asks nothing.
-Without a flag that says what to upgrade, it prints a report and changes
-nothing.
+Without a terminal, or with `--all`, `--safe`, `--package`, `--dry-run` or
+`--json`, pubgrade asks nothing. Without a flag that says what to upgrade, it
+prints a report and changes nothing.
 
 ```sh
 pubgrade --json                       # what can be upgraded?

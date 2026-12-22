@@ -203,6 +203,66 @@ void main() {
       expect(Backup.find(root), isNull);
     }, testOn: '!windows');
   }
+
+  test('--json outputs one JSON object on unknown flags and on SIGTERM',
+      () async {
+    final root = await project({
+      'pubspec.yaml':
+          pubspec.replaceFirst('  steady: any\n', '  slow: ^1.0.0\n'),
+    });
+    final badFlag = await run(root, app, ['--json', '--no-such-flag']);
+    expect(badFlag.exitCode, ExitCode.usage);
+    expect(badFlag.stderr, isEmpty);
+    final badJson = jsonOf(badFlag);
+    expect(badJson['status'], 'error');
+    expect((badJson['error']! as Map)['code'], ExitCode.usage);
+
+    if (!Platform.isWindows) {
+      final before = snapshot(root);
+      final process = await Process.start(app, ['--json', '-p', 'slow@latest'],
+          workingDirectory: root, environment: environment());
+      final stdout = process.stdout.transform(utf8.decoder).join();
+      final stderr = process.stderr.transform(utf8.decoder).join();
+      final tool = File(p.join(root, '.dart_tool/pubgrade/backup/tool.json'));
+      while (!tool.existsSync() || tool.lengthSync() == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      process.kill(ProcessSignal.sigterm);
+      expect(await process.exitCode, 143);
+      expect(await stderr, isEmpty);
+      final json = jsonDecode(await stdout) as Map<String, Object?>;
+      expect(json['status'], 'cancelled');
+      expect((json['error']! as Map)['code'], 143);
+      expect(snapshot(root), before);
+    }
+  });
+
+  test('a second run while an upgrade is active reports busy, not unfinished',
+      () async {
+    final root = await project({
+      'pubspec.yaml':
+          pubspec.replaceFirst('  steady: any\n', '  slow: ^1.0.0\n'),
+    });
+    final before = snapshot(root);
+    final first = await Process.start(app, ['-p', 'slow@latest'],
+        workingDirectory: root, environment: environment());
+    first.stdout.listen((_) {});
+    first.stderr.listen((_) {});
+    final tool = File(p.join(root, '.dart_tool/pubgrade/backup/tool.json'));
+    while (!tool.existsSync() || tool.lengthSync() == 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    try {
+      final second = await run(root, app, ['--all']);
+      expect(second.exitCode, ExitCode.busy);
+      expect(second.stderr, contains('Another pubgrade is changing'));
+      expect(second.stderr, isNot(contains('did not finish')));
+    } finally {
+      first.kill(ProcessSignal.sigterm);
+      await first.exitCode;
+    }
+    expect(snapshot(root), before);
+  }, testOn: '!windows');
 }
 
 bool _dartIsOlderThan(int major, int minor) {

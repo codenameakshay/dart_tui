@@ -3,7 +3,8 @@ import 'dart:convert';
 import 'dart:io' as io;
 
 import 'package:dart_tui/cli.dart';
-import 'package:dart_tui/dart_tui.dart' show Program, getWidth;
+import 'package:dart_tui/dart_tui.dart'
+    show ColorProfile, Program, Style, detectColorProfile, getWidth;
 
 import 'apply.dart';
 import 'backup.dart';
@@ -23,11 +24,31 @@ Future<Never> runApp(List<String> args) =>
 /// [args] with `upgrade` in front, unless they name a command or ask for help
 /// or the version: `pubgrade --all` means `pubgrade upgrade --all`.
 List<String> withDefaultCommand(List<String> args) {
-  const own = {
-    ...{'upgrade', 'restore', 'help', 'completion', '__complete'},
-    ...{'-h', '--help', '--version'},
+  const globals = {
+    '-v',
+    '--verbose',
+    '-q',
+    '--quiet',
+    '--color',
+    '--no-color',
+    '--plain',
   };
-  return args.any(own.contains) ? args : ['upgrade', ...args];
+  const own = {
+    'upgrade',
+    'restore',
+    'help',
+    'completion',
+    '__complete',
+    '-h',
+    '--help',
+    '--version',
+  };
+  var i = 0;
+  while (i < args.length && globals.contains(args[i])) {
+    i++;
+  }
+  if (i < args.length && own.contains(args[i])) return args;
+  return [...args.take(i), 'upgrade', ...args.skip(i)];
 }
 
 /// The command runner. Tests pass their own [logger] and [run], and
@@ -37,17 +58,89 @@ CliRunner<int> createRunner({
   RunTool run = runTool,
   bool? isTerminal,
 }) =>
-    CliRunner<int>(
-      appName,
-      'Upgrade the dependencies of a Dart or Flutter project: pick packages, '
-      'preview the pubspec diff, apply, test, and roll back when something '
-      'breaks.\n\n'
-      'Without a command it runs "upgrade".',
-      version: _version,
+    _Runner(
       logger: logger,
-    )
-      ..addCommand(_UpgradeCommand(run, isTerminal))
-      ..addCommand(_RestoreCommand());
+      run: run,
+      isTerminal: isTerminal,
+    );
+
+bool _wantsJson(List<String> args) {
+  final beforeSep = args.takeWhile((arg) => arg != '--').toList();
+  if (!beforeSep.contains('--json')) return false;
+  if (beforeSep.any(const {'-h', '--help', '--version'}.contains)) {
+    return false;
+  }
+  const globals = {
+    '-v',
+    '--verbose',
+    '-q',
+    '--quiet',
+    '--color',
+    '--no-color',
+    '--plain',
+  };
+  final first = beforeSep.where((a) => !globals.contains(a)).firstOrNull;
+  return first == 'upgrade';
+}
+
+void _writeJson(Logger logger, String status, Map<String, Object?> data) =>
+    logger.write('${const JsonEncoder.withIndent('  ').convert({
+          'version': 1,
+          'status': status,
+          ...data
+        })}\n');
+
+final class _Runner extends CliRunner<int> {
+  _Runner({
+    super.logger,
+    required RunTool run,
+    bool? isTerminal,
+  }) : super(
+          appName,
+          'Upgrade the dependencies of a Dart or Flutter project: pick packages, '
+          'preview the pubspec diff, apply, test, and roll back when something '
+          'breaks.\n\n'
+          'Without a command it runs "upgrade".',
+          version: _version,
+        ) {
+    addCommand(_UpgradeCommand(run, isTerminal));
+    addCommand(_RestoreCommand());
+  }
+
+  @override
+  Future<int?> run(Iterable<String> args) async {
+    final list = args.toList();
+    if (!_wantsJson(list)) return super.run(list);
+    try {
+      return await super.run(list);
+    } on UsageException catch (e) {
+      _writeJson(logger, 'error', {
+        'error': {'code': ExitCode.usage, 'message': e.message},
+      });
+      return ExitCode.usage;
+    } on Object catch (e) {
+      _writeJson(logger, 'error', {
+        'error': {'code': 70, 'message': '$e'},
+      });
+      return 70;
+    }
+  }
+
+  @override
+  Future<Never> runAndExit(Iterable<String> args) async {
+    final list = args.toList();
+    if (!_wantsJson(list)) return super.runAndExit(list);
+    final code = await run(list) ?? ExitCode.success;
+    io.exitCode = code;
+    logger.flush();
+    for (final sink in [io.stdout, io.stderr]) {
+      try {
+        await sink.flush();
+      } catch (_) {}
+    }
+    io.exit(code);
+  }
+}
 
 abstract class _Command extends CliCommand<int> {
   _Command() {
@@ -90,15 +183,20 @@ final class _RestoreCommand extends _Command {
       'Put the files back after an upgrade that did not finish.';
 
   @override
-  Future<int> run() => guarded(() async {
-        final backup = Backup.findFor(directory);
-        if (backup == null) {
-          logger.info('There is nothing to restore.');
-        } else {
-          await _finish(logger, backup, discard: argResults!.flag('discard'));
-        }
-        return ExitCode.success;
-      });
+  Future<int> run() {
+    if (argResults!.rest.isNotEmpty) {
+      usageException('Unknown argument "${argResults!.rest.first}".');
+    }
+    return guarded(() async {
+      final backup = Backup.findFor(directory);
+      if (backup == null) {
+        logger.info('There is nothing to restore.');
+      } else {
+        await _finish(logger, backup, discard: argResults!.flag('discard'));
+      }
+      return ExitCode.success;
+    });
+  }
 }
 
 /// Restores [backup], or with [discard] only forgets it.
@@ -197,6 +295,7 @@ final class _UpgradeCommand extends _Command {
 
   /// 128 + the signal that asked the app to stop.
   int? _signal;
+  _PromptMode _promptMode = _PromptMode.none;
 
   @override
   Future<int> run() async {
@@ -205,12 +304,15 @@ final class _UpgradeCommand extends _Command {
       usageException('Unknown argument "${args.rest.first}". '
           'Use --package ${args.rest.first} to upgrade one package.');
     }
-    final selects = args.flag('all') ||
-        args.flag('safe') ||
-        args.multiOption('package').isNotEmpty;
-    if (args.multiOption('package').isNotEmpty &&
-        (args.flag('all') || args.flag('safe'))) {
+    final all = args.flag('all');
+    final safe = args.flag('safe');
+    final hasPackages = args.multiOption('package').isNotEmpty;
+    final selects = all || safe || hasPackages;
+    if ([all, safe, hasPackages].where((on) => on).length > 1) {
       usageException('Use --package, --all or --safe, not two of them.');
+    }
+    if (safe && args.flag('latest')) {
+      usageException('Use --safe or --latest, not both.');
     }
     final terminal =
         _isTerminal ?? io.stdin.hasTerminal && io.stdout.hasTerminal;
@@ -223,6 +325,16 @@ final class _UpgradeCommand extends _Command {
       _signal ??= 128 + signal;
       cancel.request();
       program?.quit();
+      // Plain prompts block on stdin and do not watch signals; SIGHUP is also
+      // not watched by dart_tui's interactive prompt Program. No files have
+      // been changed while waiting at a prompt.
+      if (_promptMode == _PromptMode.plain ||
+          (_promptMode == _PromptMode.tui && signal == 1)) {
+        try {
+          if (signal == 2) io.stderr.writeln();
+        } catch (_) {}
+        io.exit(128 + signal);
+      }
     }
 
     final signals = [
@@ -236,6 +348,9 @@ final class _UpgradeCommand extends _Command {
       final code = await guarded(
         () async {
           if (Backup.findFor(directory) case final backup?) {
+            // If another pubgrade holds the lock, it is still running — not
+            // an unfinished crash to recover from.
+            ProjectLock.acquire(backup.root).release();
             if (!interactive) {
               throw AppError(ExitCode.busy, unfinishedMessage);
             }
@@ -243,18 +358,23 @@ final class _UpgradeCommand extends _Command {
           }
           final project = Project.load(directory);
           if (interactive && !_asksPlainly) {
-            return _fullScreen(project, (p) => program = p);
+            return _fullScreen(project, cancel, (p) => program = p);
           }
           return _lineByLine(project, cancel,
               selects: selects, asks: interactive);
         },
         onError: _json
-            ? (error) => _printJson('error', {
+            ? (error) {
+                final cancelled = error.exitCode == ExitCode.cancelled;
+                final code =
+                    cancelled ? (_signal ?? error.exitCode) : error.exitCode;
+                _printJson(cancelled ? 'cancelled' : 'error', {
                   'error': {
-                    'code': error.exitCode,
+                    'code': code,
                     'message': error.message,
                   },
-                })
+                });
+              }
             : null,
       );
       return code == ExitCode.cancelled ? _signal ?? code : code;
@@ -262,6 +382,18 @@ final class _UpgradeCommand extends _Command {
       for (final signal in signals) {
         await signal.cancel();
       }
+    }
+  }
+
+  Future<T> _prompt<T>(Future<T> Function() ask, {required bool plain}) async {
+    if (_signal != null) {
+      throw AppError(ExitCode.cancelled, 'Cancelled. Nothing was changed.');
+    }
+    _promptMode = plain ? _PromptMode.plain : _PromptMode.tui;
+    try {
+      return await ask();
+    } finally {
+      _promptMode = _PromptMode.none;
     }
   }
 
@@ -287,17 +419,30 @@ final class _UpgradeCommand extends _Command {
     const restore = 'Restore the files';
     const keep = 'Keep the files as they are now';
     const later = 'Decide later';
-    final answer = await logger.chooseOne(question,
-        choices: const [restore, keep, later], defaultValue: restore);
+    final answer = await _prompt(
+      () => logger.chooseOne(question,
+          choices: const [restore, keep, later], defaultValue: restore),
+      plain: _asksPlainly,
+    );
     if (answer == later) return false;
     await _finish(logger, backup, discard: answer == keep);
     return true;
   }
 
   Future<int> _fullScreen(
-      Project project, void Function(Program) onProgram) async {
-    final ending = await runUpgrader(project, _run,
-        runTests: argResults!.flag('test'), onProgram: onProgram);
+    Project project,
+    Cancel cancel,
+    void Function(Program) onProgram,
+  ) async {
+    final ending = await runUpgrader(
+      project,
+      _run,
+      runTests: argResults!.flag('test'),
+      colorProfile:
+          globalResults!.wasParsed('color') ? Style.defaultProfile : null,
+      cancel: cancel,
+      onProgram: onProgram,
+    );
     if (ending.upgrade case final upgrade?) {
       _printSuccess(upgrade.plan);
     } else if (ending.exitCode == ExitCode.success) {
@@ -372,7 +517,8 @@ final class _UpgradeCommand extends _Command {
       return ExitCode.success;
     }
 
-    final uncommitted = await uncommittedPubspecs(project, _run);
+    final uncommitted =
+        await uncommittedPubspecs(project, _run, cancel: cancel);
     json['uncommitted'] = uncommitted;
     if (!_json) {
       if (uncommitted.isNotEmpty) {
@@ -398,7 +544,9 @@ final class _UpgradeCommand extends _Command {
           : logger.info('Dry run: nothing was changed.');
       return ExitCode.success;
     }
-    if (asks && !await logger.confirm('Apply these changes?')) {
+    if (asks &&
+        !await _prompt(() => logger.confirm('Apply these changes?'),
+            plain: true)) {
       logger.info('Nothing was changed.');
       return ExitCode.success;
     }
@@ -411,16 +559,19 @@ final class _UpgradeCommand extends _Command {
         latest && candidate.versionFor(Target.latest) != null
             ? Target.latest
             : candidate.bestTarget;
-    final chosen = await logger.chooseAny<Candidate>(
-      'Which packages do you want to upgrade?',
-      choices: report.candidates,
-      display: (candidate) {
-        final version = candidate.versionFor(targetOf(candidate))!;
-        return '${candidate.name} ${candidate.current} to $version '
-            '(${candidate.change(version)}'
-            '${candidate.isPinned ? ', pinned' : ''}'
-            '${candidate.isHeldBack ? ', held back' : ''})';
-      },
+    final chosen = await _prompt(
+      () => logger.chooseAny<Candidate>(
+        'Which packages do you want to upgrade?',
+        choices: report.candidates,
+        display: (candidate) {
+          final version = candidate.versionFor(targetOf(candidate))!;
+          return '${candidate.name} ${candidate.current} to $version '
+              '(${candidate.change(version)}'
+              '${candidate.isPinned ? ', pinned' : ''}'
+              '${candidate.isHeldBack ? ', held back' : ''})';
+        },
+      ),
+      plain: true,
     );
     return {for (final candidate in chosen) candidate: targetOf(candidate)};
   }
@@ -469,11 +620,15 @@ final class _UpgradeCommand extends _Command {
     }
     final (exitCode, name, message) = switch (status) {
       _ when cancelled => (
-          ExitCode.cancelled,
+          _signal ?? ExitCode.cancelled,
           'cancelled',
           'Stopped. Your files are as they were.'
         ),
-      _ when !changed => (ExitCode.busy, 'error', 'Nothing was changed.'),
+      _ when !changed => (
+          upgrade.errorCode ?? ExitCode.busy,
+          'error',
+          'Nothing was changed.'
+        ),
       _ when keeps => (
           ExitCode.failedKept,
           'failed',
@@ -518,9 +673,7 @@ final class _UpgradeCommand extends _Command {
 
   bool get _usesColor => globalResults!.wasParsed('color')
       ? globalResults!.flag('color')
-      : io.stdout.hasTerminal &&
-          !_asksPlainly &&
-          (io.Platform.environment['NO_COLOR'] ?? '').isEmpty;
+      : !_asksPlainly && detectColorProfile() != ColorProfile.noColor;
 
   void _printSuccess(Plan plan) {
     final installed = plan.installed();
@@ -631,12 +784,10 @@ final class _UpgradeCommand extends _Command {
       };
 
   void _printJson(String status, Map<String, Object?> data) =>
-      logger.write('${const JsonEncoder.withIndent('  ').convert({
-            'version': 1,
-            'status': status,
-            ...data
-          })}\n');
+      _writeJson(logger, status, data);
 }
+
+enum _PromptMode { none, plain, tui }
 
 String _ago(DateTime time) {
   final age = DateTime.now().difference(time);
