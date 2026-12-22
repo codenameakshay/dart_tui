@@ -52,12 +52,13 @@ class DevtoolsPtyTest(unittest.TestCase):
         self.assertEqual(
             stat.S_IMODE(self.service_file.stat().st_mode), 0o600)
 
-        # What the user types stays hidden.
+        # What the user types stays hidden. A busy machine can need
+        # milliseconds or more for an update, so any unit is fine.
         app.send(b"+")
         app.wait_screen(r"count=1")
-        inspector.wait_screen(r"\d µs  KeyPressMsg \[hidden\]")
+        inspector.wait_screen(r"\d [µm]?s  KeyPressMsg \[hidden\]")
         inspector.send(b"3")
-        inspector.wait_screen(r"µs +view \d+ µs · \d+ B")
+        inspector.wait_screen(r"\d [µm]?s +view [\d.]+ [µm]?s · \d+ B")
         inspector.send(b"1")
 
         # A restart: a new process and address, the same history.
