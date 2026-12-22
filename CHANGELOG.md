@@ -22,8 +22,8 @@ upgrade.
   `formStyles` and so on, and also `modalStyles`, `dialogStyles`, `toastStyles`,
   `commandPaletteStyles`, `statusBarStyles`, `scrollbarStyles` and
   `splitPaneStyles`. This makes the parts from 3.5.0 readable on light terminals.
-  Their defaults did not change. `theme.paint(view)` sets the terminal's own
-  colours while a full-screen app runs, and `theme.pane()` is a bordered box.
+  `theme.paint(view)` sets the terminal's own colours while a full-screen app
+  runs, and `theme.pane()` is a bordered box.
 - **`withStyles`** changes the styles of a component while it runs and keeps the
   rest: cursor, filter, scroll position, open nodes, a spinner's ticks, toasts
   with their timers, a drag, and an open modal. An open modal keeps its
@@ -77,6 +77,18 @@ No existing call breaks, but these change what you see:
   goes for backgrounds and border colours. If you want the parent's colour, do
   not set one in the child. A child whose `CompleteColor` has no value for the
   terminal gets no colour there, and no longer the parent's: give it that value.
+- **Muted text is easier to read.** The default styles and the Catppuccin, Nord
+  and Dracula themes no longer draw coloured text faint as well, which many
+  terminals show at half brightness. Descriptions, placeholders, inactive tabs
+  and status lines look brighter, and Nord's muted colour is now `#7B88A1`.
+  Without colour, a placeholder or a disabled command is still faint. For the old
+  look, add `.dim()` to a style, for example
+  `HelpStyles(description: HelpStyles.defaults.description.dim())`, and give the
+  other fields too. For Nord, make a `Theme` with
+  `muted: Style(foregroundRgb: RgbColor(76, 86, 106), isDim: true)`.
+- **The classic Windows console gets true colour** from Windows 10 build 14931,
+  and 256 colours from build 10586. It had 16, because it does not set `TERM`.
+  Images show there as half blocks now.
 - **Tree labels all have the terminal's own text colour.** Labels without children
   were a light grey that is hard to read on white. Set `TreeStyles.label` for the
   old colour.
@@ -106,7 +118,11 @@ No existing call breaks, but these change what you see:
   the cursor, errors stay after a resize, and a file field no longer stays on
   "Loading..." after opening a directory.
 - In terminals with 16 colours, chart series and the status colours of the dark
-  themes keep their hue instead of turning white or grey.
+  themes keep their hue instead of turning white or grey. Muted text in the
+  default styles and in Catppuccin has another colour than normal text, and the
+  selected row of the default command palette is blue, not light grey on grey.
+- A border title with a style of its own no longer ends the colour of the border
+  after it.
 - A toast that is cut to one line keeps an adaptive or per-profile border colour.
 - `truncateLeft` never returns more cells than you ask for:
   `truncateLeft('你好世界', 3)` returned four.
@@ -122,8 +138,9 @@ No existing call breaks, but these change what you see:
 - `Theme.auto` learns the background after the first frame. In a terminal that
   does not answer, `COLORFGBG` decides, and without it the background counts as
   dark.
-- Nord, Dracula and Catppuccin Mocha keep their known colours, and some of them
-  have a low contrast: muted text in Nord is 1.7:1.
+- Nord, Dracula and Catppuccin Mocha keep their known colours, except for muted
+  text in Nord. Some have a low contrast: muted text is 3.5:1 in Nord and 3.0:1
+  in Dracula.
 - A PNG that is damaged inside its pixel data can leave an empty area in Ghostty
   and kitty.
 

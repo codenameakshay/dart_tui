@@ -606,7 +606,7 @@ View view() => theme.paint(
       { type: "heading", text: "Limits" },
       {
         type: "prose",
-        md: "- `Theme.auto` learns the background after the first frame. In a terminal that does not answer, `COLORFGBG` decides, and without it the background counts as dark.\n- A program asks once. To notice a later change, send `requestBackgroundColor()` again, for example when the window gets the focus, but not while another theme is painted.\n- Themes do not set the colours of markdown yet. It follows light and dark on its own.\n- Nord, Dracula and Catppuccin Mocha keep their known colours. Some of them have a low contrast, such as muted text in Nord.\n- The file picker has no styles. It uses the terminal's text colour.",
+        md: "- `Theme.auto` learns the background after the first frame. In a terminal that does not answer, `COLORFGBG` decides, and without it the background counts as dark.\n- A program asks once. To notice a later change, send `requestBackgroundColor()` again, for example when the window gets the focus, but not while another theme is painted.\n- Themes do not set the colours of markdown yet. It follows light and dark on its own.\n- Nord, Dracula and Catppuccin Mocha keep their known colours, except for muted text in Nord. Some of them have a low contrast, such as muted text in Dracula.\n- The file picker has no styles. It uses the terminal's text colour.",
       },
     ],
     related: ["styling", "colors-and-gradients", "colour-and-terminals"],
@@ -690,6 +690,7 @@ final banner = gradientBackground('  Welcome!  ', [
           ["`COLORTERM=truecolor` or `24bit`", "`trueColor`"],
           ["kitty, Ghostty, WezTerm, Alacritty, iTerm2, VS Code, Windows Terminal (`WT_SESSION`)", "`trueColor`"],
           ["`TERM` ending in `256color`, tmux, screen, Apple Terminal", "`ansi256`"],
+          ["Windows console without `TERM` and `COLORTERM`", "`trueColor` from Windows 10 build 14931, `ansi256` from 10586"],
           ["Anything else", "`ansi`"],
         ],
       },
