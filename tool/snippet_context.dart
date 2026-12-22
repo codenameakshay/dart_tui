@@ -83,7 +83,7 @@ late ViewportModel text;
 late CursorModel cursor;
 late ImageModel image;
 late ListModel listModel;
-late Layout layout;
+late CellLayout layout;
 late MouseZones screen;
 late Theme theme;
 const keys = AppKeys();

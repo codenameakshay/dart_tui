@@ -28,17 +28,17 @@ final class LayoutDemo extends Model {
   final String focus;
 
   /// The whole screen. `view` draws it, and `update` asks it where a click was.
-  Layout get screen => Layout.column([
-        Layout(_header, size: const LayoutSize.fixed(1)),
-        Layout.row([
-          Layout.column(size: LayoutSize.fixed(max(1, width - narrower)), [
-            Layout.row(
+  CellLayout get screen => CellLayout.column([
+        CellLayout(_header, size: const LayoutSize.fixed(1)),
+        CellLayout.row([
+          CellLayout.column(size: LayoutSize.fixed(max(1, width - narrower)), [
+            CellLayout.row(
               size: LayoutSize.fixed(max(1, height - 2 - shorter)),
               gap: 1,
               [
                 _pane('sidebar', 'percent(25, min: 14)',
                     const LayoutSize.percent(25, min: 14)),
-                Layout.column(size: const LayoutSize.fill(min: 12), [
+                CellLayout.column(size: const LayoutSize.fill(min: 12), [
                   _pane('main', 'fill(weight: 2)',
                       const LayoutSize.fill(weight: 2)),
                   _pane('log', 'fill(min: 3)', const LayoutSize.fill(min: 3)),
@@ -48,10 +48,10 @@ final class LayoutDemo extends Model {
             ),
           ]),
         ]),
-        Layout(_help, size: const LayoutSize.fixed(1)),
+        CellLayout(_help, size: const LayoutSize.fixed(1)),
       ]);
 
-  Layout _pane(String name, String rule, LayoutSize size) => Layout(
+  CellLayout _pane(String name, String rule, LayoutSize size) => CellLayout(
         id: name,
         size: size,
         (w, h) => Style(

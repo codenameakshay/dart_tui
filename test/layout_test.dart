@@ -22,9 +22,9 @@ void expectExact(String frame, int width, int height, {String? reason}) {
 }
 
 /// A child that fills its area with [char].
-Layout pane(String char,
+CellLayout pane(String char,
         {LayoutSize size = const LayoutSize.fill(), Object? id}) =>
-    Layout(
+    CellLayout(
       (w, h) => List.filled(h, char * w).join('\n'),
       size: size,
       id: id ?? char,
@@ -317,12 +317,13 @@ void main() {
     });
   });
 
-  group('Layout', () {
-    final screen = Layout.column(id: 'all', [
+  group('CellLayout', () {
+    final screen = CellLayout.column(id: 'all', [
       pane('h', size: const LayoutSize.fixed(1)),
-      Layout.row(id: 'body', gap: 1, [
+      CellLayout.row(id: 'body', gap: 1, [
         pane('a', size: const LayoutSize.percent(25)),
-        Layout.column([pane('b'), pane('c', size: const LayoutSize.fixed(1))]),
+        CellLayout.column(
+            [pane('b'), pane('c', size: const LayoutSize.fixed(1))]),
       ]),
     ]);
 
@@ -369,9 +370,9 @@ void main() {
 
     test('a child gets its exact size, and is not built without cells', () {
       final built = <(int, int)>[];
-      final layout = Layout.row([
+      final layout = CellLayout.row([
         pane('x', size: const LayoutSize.fixed(5)),
-        Layout(id: 'late', (w, h) {
+        CellLayout(id: 'late', (w, h) {
           built.add((w, h));
           return '';
         }),
@@ -385,18 +386,18 @@ void main() {
     });
 
     test('rects builds nothing, and rejects a repeated id', () {
-      final layout = Layout.row([
-        Layout(id: 1, (_, __) => fail('built')),
-        Layout((_, __) => fail('built')),
+      final layout = CellLayout.row([
+        CellLayout(id: 1, (_, __) => fail('built')),
+        CellLayout((_, __) => fail('built')),
       ]);
       expect(layout.rects(9, 2), const {1: CellRect(0, 0, 5, 2)});
-      expect(() => Layout.row([pane('a'), pane('a')]).rects(9, 2),
+      expect(() => CellLayout.row([pane('a'), pane('a')]).rects(9, 2),
           throwsArgumentError);
     });
 
     test('no children gives a blank area; no size gives nothing', () {
-      expect(const Layout.row([]).render(3, 2), '   \n   ');
-      expect(const Layout.column([]).render(3, 2), '   \n   ');
+      expect(const CellLayout.row([]).render(3, 2), '   \n   ');
+      expect(const CellLayout.column([]).render(3, 2), '   \n   ');
       expect(screen.render(0, 5), '');
       expect(screen.render(5, -1), '');
     });
@@ -404,7 +405,7 @@ void main() {
 
   group('child output', () {
     String fit(String content, int w, int h) =>
-        Layout((_, __) => content).render(w, h);
+        CellLayout((_, __) => content).render(w, h);
 
     test('is padded and clipped', () {
       expect(fit('ab', 4, 2), 'ab  \n    ');
@@ -424,9 +425,9 @@ void main() {
           '\x1b[31mabc\x1b[0m\n\x1b[31mgh\x1b[0m ');
       // The reset is past the edge, so line 2 is plain.
       expect(fit('\x1b[31mabcdef\x1b[0m\ngh', 3, 2), '\x1b[31mabc\x1b[0m\ngh ');
-      final row = Layout.row([
-        Layout((_, __) => '\x1b[1;44mopen'),
-        Layout((_, __) => 'plain'),
+      final row = CellLayout.row([
+        CellLayout((_, __) => '\x1b[1;44mopen'),
+        CellLayout((_, __) => 'plain'),
       ]);
       expect(row.render(12, 1), '\x1b[1;44mopen\x1b[0m  plain ');
     });
@@ -442,18 +443,18 @@ void main() {
       expect(fit('ab\r\ncd\r\n', 3, 2), 'ab \ncd ');
       expect(fit('a\bb\x07\x9bc', 4, 1), 'abc ');
       // A sequence cut off at the end must not swallow the next child.
-      final row = Layout.row([
-        Layout((_, __) => 'ab\x1b[3'),
-        Layout((_, __) => 'mm'),
+      final row = CellLayout.row([
+        CellLayout((_, __) => 'ab\x1b[3'),
+        CellLayout((_, __) => 'mm'),
       ]);
       expect(row.render(8, 1), 'ab[3mm  ');
       // A truncated SS3 (\x1bO) must not swallow padding or the next child.
       final ss3 = fit('a\x1bO', 3, 1);
       expectExact(ss3, 3, 1);
       expect(ss3, 'a  ');
-      final ss3Row = Layout.row([
-        Layout((_, __) => 'a\x1bO', size: const LayoutSize.fixed(1)),
-        Layout((_, __) => 'xy'),
+      final ss3Row = CellLayout.row([
+        CellLayout((_, __) => 'a\x1bO', size: const LayoutSize.fixed(1)),
+        CellLayout((_, __) => 'xy'),
       ]).render(3, 1);
       expectExact(ss3Row, 3, 1);
       expect(ss3Row, 'axy');
@@ -486,9 +487,9 @@ void main() {
     });
 
     test('an emoji joiner at the edge does not merge the neighbours', () {
-      final row = Layout.row([
-        Layout((_, __) => '👩\u200d'),
-        Layout((_, __) => '💻'),
+      final row = CellLayout.row([
+        CellLayout((_, __) => '👩\u200d'),
+        CellLayout((_, __) => '💻'),
       ]);
       expect(row.render(4, 1), '👩💻');
     });
@@ -507,11 +508,11 @@ void main() {
                 parts[random.nextInt(parts.length)],
             ].join();
         final contents = [text(), text(), text()];
-        final layout = Layout.row(gap: random.nextInt(3), [
-          Layout((_, __) => contents[0]),
-          Layout.column([
-            Layout((_, __) => contents[1]),
-            Layout((_, __) => contents[2]),
+        final layout = CellLayout.row(gap: random.nextInt(3), [
+          CellLayout((_, __) => contents[0]),
+          CellLayout.column([
+            CellLayout((_, __) => contents[1]),
+            CellLayout((_, __) => contents[2]),
           ]),
         ]);
         final w = 1 + random.nextInt(20);

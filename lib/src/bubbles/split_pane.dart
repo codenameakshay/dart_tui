@@ -30,11 +30,11 @@ final class SplitPaneStyles {
 
 /// Two panes with a divider that moves with the keys or the mouse.
 ///
-/// It keeps the [ratio]; [layout] puts the panes into a [Layout]. Before a
+/// It keeps the [ratio]; [layout] puts the panes into a [CellLayout]. Before a
 /// message, tell it where it is on the screen:
 ///
 /// ```dart
-/// Layout get screen => split.layout(Layout(files), Layout(preview));
+/// CellLayout get screen => split.layout(CellLayout(files), CellLayout(preview));
 ///
 /// (Model, Cmd?) update(Msg msg) {
 ///   final rects = screen.rects(width, height);
@@ -120,7 +120,7 @@ final class SplitPaneModel extends Model implements KeyMap {
         styles = styles ?? from.styles,
         isDragging = isDragging ?? from.isDragging;
 
-  /// The key of the whole split in [Layout.rects]. Default `'split'`.
+  /// The key of the whole split in [CellLayout.rects]. Default `'split'`.
   final Object id;
 
   /// The part of the size the first pane gets, from 0 to 1. Default 0.5.
@@ -185,27 +185,27 @@ final class SplitPaneModel extends Model implements KeyMap {
 
   /// [first] and [second] with the divider between them.
   ///
-  /// The split decides the size of both panes: leaving a child's [Layout.size]
+  /// The split decides the size of both panes: leaving a child's [CellLayout.size]
   /// at the default fills its pane, while a non-default size shrinks it inside
   /// its pane along the split axis. [size] (default: fill) is the size of the
   /// whole split in the row or column it is in.
-  Layout layout(
-    Layout first,
-    Layout second, {
+  CellLayout layout(
+    CellLayout first,
+    CellLayout second, {
     LayoutSize size = const LayoutSize.fill(),
   }) {
     final [a, line, b] = _sizes;
-    Layout wrap(Layout pane, LayoutSize paneSize) => stacked
-        ? Layout.column([pane], size: paneSize)
-        : Layout.row([pane], size: paneSize);
+    CellLayout wrap(CellLayout pane, LayoutSize paneSize) => stacked
+        ? CellLayout.column([pane], size: paneSize)
+        : CellLayout.row([pane], size: paneSize);
     final parts = [
       wrap(first, a),
-      Layout(_drawDivider, size: line),
+      CellLayout(_drawDivider, size: line),
       wrap(second, b),
     ];
     return stacked
-        ? Layout.column(parts, size: size, id: id)
-        : Layout.row(parts, size: size, id: id);
+        ? CellLayout.column(parts, size: size, id: id)
+        : CellLayout.row(parts, size: size, id: id);
   }
 
   String _drawDivider(int width, int height) {
@@ -281,7 +281,7 @@ final class SplitPaneModel extends Model implements KeyMap {
   /// panes with [layout].
   @override
   View view() {
-    final empty = Layout((w, h) => '');
+    final empty = CellLayout((w, h) => '');
     return newView(layout(empty, empty).render(rect.width, rect.height));
   }
 }

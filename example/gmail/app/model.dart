@@ -74,15 +74,15 @@ final class AppModel extends Model {
   final SpinnerModel spinner;
 
   // ── Layout ────────────────────────────────────────────────────────────────
-  Layout get _screen => Layout.column([
-        Layout(_header, size: const LayoutSize.fixed(2)),
-        Layout.row([
-          Layout(_list,
+  CellLayout get _screen => CellLayout.column([
+        CellLayout(_header, size: const LayoutSize.fixed(2)),
+        CellLayout.row([
+          CellLayout(_list,
               id: FocusPane.list,
               size: const LayoutSize.percent(42, min: 36, max: 60)),
-          Layout(_message, id: FocusPane.viewport),
+          CellLayout(_message, id: FocusPane.viewport),
         ]),
-        Layout(_statusBar, size: const LayoutSize.fixed(1)),
+        CellLayout(_statusBar, size: const LayoutSize.fixed(1)),
       ]);
 
   // ── Derived data ──────────────────────────────────────────────────────────

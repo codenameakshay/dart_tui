@@ -416,25 +416,25 @@ case ModalClosedMsg(
     isNew: true,
     tagline: "Split panes, a scrollbar, a status bar and clickable zones.",
     description:
-      "Build the frame of a full-screen app from four parts. `SplitPaneModel.layout` puts two panes into a `Layout` with a divider to drag. `ScrollbarModel.follow` keeps a scrollbar in step with a viewport. `StatusBarModel` renders one full-width row and decides what gives way in a small window. `markZone` makes any text clickable, and `MouseZones` tells you which one was clicked.",
+      "Build the frame of a full-screen app from four parts. `SplitPaneModel.layout` puts two panes into a `CellLayout` with a divider to drag. `ScrollbarModel.follow` keeps a scrollbar in step with a viewport. `StatusBarModel` renders one full-width row and decides what gives way in a small window. `markZone` makes any text clickable, and `MouseZones` tells you which one was clicked.",
     gif: "app_chrome.gif",
     snippets: [
       {
         label: "Layout",
         lang: "dart",
-        code: `Layout get layout => Layout.column([
+        code: `CellLayout get layout => CellLayout.column([
       split.layout(
-        Layout(files),
-        Layout.row([
-          Layout(id: 'text', (w, h) => text.view().content),
-          Layout(
+        CellLayout(files),
+        CellLayout.row([
+          CellLayout(id: 'text', (w, h) => text.view().content),
+          CellLayout(
             id: 'bar',
             size: const LayoutSize.fixed(1),
             (w, h) => scrollbar.follow(text).render(h),
           ),
         ]),
       ),
-      Layout(
+      CellLayout(
         size: const LayoutSize.fixed(1),
         (w, h) => StatusBarModel(
           left: markZone('menu', '[ Menu ]'),
@@ -481,7 +481,7 @@ return (
       },
       {
         type: "prose",
-        md: "For clicks on whole panes, `Layout.rects` is enough. Zones are for a part inside a pane: a button in a line of styled text, or a row in a scrolled list. A part that is clipped, scrolled away or covered cannot be clicked.",
+        md: "For clicks on whole panes, `CellLayout.rects` is enough. Zones are for a part inside a pane: a button in a line of styled text, or a row in a scrolled list. A part that is clipped, scrolled away or covered cannot be clicked.",
       },
     ],
     related: ["text-and-layout", "viewport", "overlays"],

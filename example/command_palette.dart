@@ -408,14 +408,14 @@ final class GitModel extends Model {
   @override
   View view() {
     final (width, height) = size;
-    final screen = Layout.column([
-      Layout(_tabs, size: const LayoutSize.fixed(1)),
-      Layout.row(size: const LayoutSize.fill(), gap: 1, [
-        Layout(_list, size: const LayoutSize.fill(weight: 4)),
+    final screen = CellLayout.column([
+      CellLayout(_tabs, size: const LayoutSize.fixed(1)),
+      CellLayout.row(size: const LayoutSize.fill(), gap: 1, [
+        CellLayout(_list, size: const LayoutSize.fill(weight: 4)),
         if (showDiff && width >= 60)
-          Layout(_diff, size: const LayoutSize.fill(weight: 5)),
+          CellLayout(_diff, size: const LayoutSize.fill(weight: 5)),
       ]),
-      Layout(_help, size: const LayoutSize.fixed(1)),
+      CellLayout(_help, size: const LayoutSize.fixed(1)),
     ]);
     return toasts.over(modal.over(newView(screen.render(width, height))));
   }

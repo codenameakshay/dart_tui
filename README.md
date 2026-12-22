@@ -43,7 +43,7 @@ For versions, platforms and releases, see [MAINTENANCE.md](MAINTENANCE.md).
 - **Themes** — one theme styles the components; light, dark, high-contrast, or following the terminal
 - **Markdown and code** — `renderMarkdown()` for READMEs and changelogs, `highlightCode()` for Dart, JSON, YAML, shell and diffs
 - **Images** — PNGs as real pictures in Ghostty (tested) and kitty, as half blocks in other 256-colour terminals, and as alt text elsewhere
-- **Rows and columns** — `Layout` splits the screen into fixed, percent and fill sizes, and tells you which part was clicked
+- **Rows and columns** — `CellLayout` splits the screen into fixed, percent and fill sizes, and tells you which part was clicked
 - **Hot reload and an inspector** — `dart_tui dev` keeps the app's state when you save; `dart_tui devtools` shows its messages, commands and frames
 - **One-shot helpers** — `promptSelect` / `promptConfirm` / `promptInput`, plus gum-style `filter`, `spin`, `pager` and `format`
 - **Spring animation** — harmonica-style damped-spring easing for smooth progress, scroll, and cursor motion
@@ -413,11 +413,11 @@ return newView(canvas.render());
 Rows and columns that split the screen. A size is `fixed`, `percent` or `fill` (weighted), with an optional `min` and `max`, and rows and columns take a `gap`.
 
 ```dart
-Layout get screen => Layout.column([
-      Layout(header, size: const LayoutSize.fixed(1)),
-      Layout.row(gap: 1, [
-        Layout(list, id: 'list', size: const LayoutSize.percent(30, min: 20)),
-        Layout(detail, id: 'detail'), // fill, the default
+CellLayout get screen => CellLayout.column([
+      CellLayout(header, size: const LayoutSize.fixed(1)),
+      CellLayout.row(gap: 1, [
+        CellLayout(list, id: 'list', size: const LayoutSize.percent(30, min: 20)),
+        CellLayout(detail, id: 'detail'), // fill, the default
       ]),
     ]);
 
@@ -608,22 +608,22 @@ case ModalClosedMsg(id: 'palette', value: PaletteCommand<Action>(value: final ac
 
 ### Split panes, scrollbar, status bar
 
-Four parts for the frame of a full-screen app. They build on [`Layout`](#layout).
+Four parts for the frame of a full-screen app. They build on [`CellLayout`](#layout).
 
 ```dart
-Layout get layout => Layout.column([
+CellLayout get layout => CellLayout.column([
       split.layout(
-        Layout(files),
-        Layout.row([
-          Layout(id: 'text', (w, h) => text.view().content),
-          Layout(
+        CellLayout(files),
+        CellLayout.row([
+          CellLayout(id: 'text', (w, h) => text.view().content),
+          CellLayout(
             id: 'bar',
             size: const LayoutSize.fixed(1),
             (w, h) => scrollbar.follow(text).render(h),
           ),
         ]),
       ),
-      Layout(
+      CellLayout(
         size: const LayoutSize.fixed(1),
         (w, h) => StatusBarModel(
           left: markZone('menu', '[ Menu ]'),
@@ -1107,7 +1107,7 @@ There are also 75 single-file examples and two small apps. (`example/` has one m
 | `cli_logger.dart` | `Logger` prompts and progress |
 | `cli_tasks.dart` | `Logger.tasks`, a live task list |
 | `cli_app/notes.dart` | A notes CLI with `CliRunner`, completions and tests |
-| `gmail/main.dart` | A two-pane mail reader with `Layout`. It needs the `gws` CLI |
+| `gmail/main.dart` | A two-pane mail reader with `CellLayout`. It needs the `gws` CLI |
 | `form.dart` | **Forms** — huh-style fields, validation, wizard, dynamic pages |
 | `result.dart` | OutcomeModel returning a value |
 | `isbn_form.dart` | Validated TextInputModel |

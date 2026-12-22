@@ -869,8 +869,8 @@ final class Form extends Model implements OutcomeModel<FormValues> {
         for (final (n, i) in row.indexed)
           draw(i, columns[n].size, columns[n].start).lines,
       ];
-      lines.addAll(Layout.row(gap: _columnGap, [
-        for (final cell in cells) Layout((_, __) => cell.join('\n')),
+      lines.addAll(CellLayout.row(gap: _columnGap, [
+        for (final cell in cells) CellLayout((_, __) => cell.join('\n')),
       ])
           .render(_width, cells.map((c) => c.length).reduce(math.max))
           .split('\n'));
