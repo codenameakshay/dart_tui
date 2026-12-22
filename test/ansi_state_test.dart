@@ -193,8 +193,16 @@ void main() {
       expect(reduced('\x1b[48;5m\x1b[4m'), '[4m');
     });
 
+    test('reads colour modes as numbers', () {
+      expect(reduced('\x1b[38;05;196m\x1b[1m'), '[38;05;196;1m');
+      expect(reduced('\x1b[48;02;1;2;3m\x1b[4m'), '[48;02;1;2;3;4m');
+    });
+
     test('keeps the order of codes it does not know', () {
       expect(reduced('\x1b[10m\x1b[11m\x1b[10m'), '[11;10m');
+      expect(reduced('\x1b[51m\x1b[54m\x1b[51m'), '[54;51m');
+      // Nothing to undo, so the first place stays.
+      expect(reduced('\x1b[10m\x1b[1m\x1b[10m'), '[10;1m');
     });
 
     test('means the same as the sequences it replaces', () {

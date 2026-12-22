@@ -156,12 +156,14 @@ final class AnsiStateTracker {
       for (var i = 0; i < parts.length;) {
         final code = int.tryParse(parts[i].split(':').first) ?? 0;
         var end = i + 1;
-        if ((code == 38 || code == 48 || code == 58) && parts[i] == '$code') {
-          final mode = end < parts.length ? parts[end] : '';
-          end = i + (mode == '2' ? 5 : (mode == '5' ? 3 : 2));
+        if ((code == 38 || code == 48 || code == 58) &&
+            !parts[i].contains(':')) {
+          // As a number: scripts also write it as 38;05;196.
+          final mode = end < parts.length ? int.tryParse(parts[end]) : null;
+          end = i + (mode == 2 ? 5 : (mode == 5 ? 3 : 2));
           // Without all its operands it sets nothing, and would take the next
           // code for one.
-          if (end > parts.length || (mode != '2' && mode != '5')) {
+          if (end > parts.length || (mode != 2 && mode != 5)) {
             i = end;
             continue;
           }
@@ -189,12 +191,16 @@ final class AnsiStateTracker {
             active[5] = value;
           case 21:
             active[4] = value;
-          case >= 10 && <= 20 || >= 60 && <= 89:
-            // Fonts and the like, where a later code can undo another one.
-            active
-              ..remove(code)
-              ..[code] = value;
           default:
+            // A font or frame code can undo another one, so it moves behind
+            // those that came after it.
+            if (_isFontOrFrame(code) &&
+                active.keys
+                    .skipWhile((other) => other != code)
+                    .skip(1)
+                    .any(_isFontOrFrame)) {
+              active.remove(code);
+            }
             active[code] = value;
         }
       }
@@ -213,6 +219,14 @@ final class AnsiStateTracker {
 
   String get openSequence => '$hyperlinkOpenSequence$sgrOpenSequence';
 }
+
+/// Whether [code] is one of the rare SGR codes for fonts, frames and the like.
+bool _isFontOrFrame(int code) =>
+    code >= 10 && code <= 20 ||
+    code == 26 ||
+    code >= 50 && code <= 52 ||
+    code == 54 ||
+    code >= 60 && code <= 89;
 
 final _sgrPattern = RegExp('\x1b\\[([0-9;:]*)m');
 
