@@ -547,7 +547,7 @@ Each has `plainText()` for logs and screen readers. Pass `glyphs: ChartGlyphs.as
 
 ### Modals, dialogs and toasts
 
-`ModalModel` shows any model in a box over your app. While it is open, keys, pastes and mouse events go only to its content; ticks, resizes and command results still reach the app. The answer comes back as a message.
+`ModalModel` shows any model in a box over your app. While it is open, keys, pastes and mouse events go to its content (except `ctrl+c`, which still reaches the app, and `Esc`, which closes it); ticks, resizes and command results still reach the app. The answer comes back as a message.
 
 ```dart
 @override
@@ -566,10 +566,10 @@ Each has `plainText()` for logs and screen readers. Pass `glyphs: ChartGlyphs.as
 }
 
 @override
-View view() => toasts.over(modal.over(newView(body)));
+View view() => modal.over(newView(body));
 ```
 
-`toasts.show('Saved', level: ToastLevel.success)` adds a message that goes away on its own. `DialogModel.run()` asks outside a full-screen app, also in plain mode. See the [guide](https://dart-tui.vercel.app/blocks/overlays).
+`toasts.show('Saved', level: ToastLevel.success)` returns a toast model and expiry command; forward messages to `toasts.update(msg)` and draw `toasts.over(...)` last. `DialogModel.run()` asks outside a full-screen app, also in plain mode. See the [guide](https://dart-tui.vercel.app/blocks/overlays).
 
 ![overlays](https://dart-tui.vercel.app/gifs/overlays.gif)
 
@@ -627,7 +627,7 @@ View view() => screen.view(); // the frame without the marks
 // In update: screen.at(mouse.x, mouse.y) == 'menu'
 ```
 
-`SplitPaneModel` moves its divider with Shift+arrows or the mouse, `ScrollbarModel` can be dragged, and `StatusBarModel` decides what gives way when space is short. Dragging needs `withMouseCellMotion()`. See `example/app_chrome.dart` for the whole app and the [guide](https://dart-tui.vercel.app/blocks/app-chrome).
+`SplitPaneModel` moves its divider with Shift+arrows or the mouse, `ScrollbarModel` can be dragged, and `StatusBarModel` decides what gives way when space is short. Mouse clicks and drags need `withMouseCellMotion()` (or `withMouseAllMotion()`) and `withAltScreen()`. See `example/app_chrome.dart` for the whole app and the [guide](https://dart-tui.vercel.app/blocks/app-chrome).
 
 ![app_chrome](https://dart-tui.vercel.app/gifs/app_chrome.gif)
 

@@ -356,7 +356,7 @@ dart run example/layout.dart
 
 ### overlays
 
-A confirm dialog, a text field in a modal, and toasts over a file list. Press `d` to delete, `n` for a new file, `q` to quit.
+A confirm dialog, a single-field form in a modal, and toasts over a file list. Press `d` to delete, `n` for a new file, `q` to quit.
 
 ![overlays](https://dart-tui.vercel.app/gifs/overlays.gif)
 

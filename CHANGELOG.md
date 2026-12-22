@@ -12,7 +12,7 @@ with a coloured border keeps its style: read **Changed** before you upgrade.
 - **`ModalModel`** shows any model in a box over the app and keeps the keyboard
   and mouse to it. Ticks, resizes and command results still reach the app. Esc
   closes it. A model with an outcome, such as a dialog or a `Form`, closes it
-  with its value, which arrives as `ModalClosedMsg(id, value)`. That message
+  with its value, which arrives as `ModalClosedMsg({id, value})`. That message
   comes before any message of a command that the content returns with its
   outcome. If the app quits on it, such a command is cut off: to finish a save,
   quit after the message of the save. See `example/overlays.dart`.
@@ -31,11 +31,11 @@ with a coloured border keeps its style: read **Changed** before you upgrade.
 - **`ScrollbarModel`** is a scrollbar for a viewport or any list, vertical or
   horizontal, that you can drag.
 - **`StatusBarModel`** is one row with a left, centre and right part and key
-  hints, always exactly as wide as asked.
+  hints, as wide as asked (empty at 0 or less).
 - **`markZone` and `MouseZones`** make parts of a frame clickable, by id: a button
   in a line of text, or a row in a scrolled list.
-- **`ViewportModel.wordWrap`** breaks long lines at spaces, and cuts only words
-  that are longer than the row. It is off by default.
+- **`ViewportModel.wordWrap`** breaks long lines at ASCII spaces when `softWrap`
+  is on, and cuts only words that are longer than the row. It is off by default.
 - `ViewportModel.totalColumns`, `visibleColumns` and `scrollToColumn`.
 - `Style.borderForegroundComplete` and `Style.adaptiveBorderForeground`: border
   colours per colour profile, and for light or dark backgrounds.
@@ -64,7 +64,7 @@ No public signature changed, but these change what you see:
 
 - `Canvas` keeps hyperlinks, wide characters, combining marks and underline
   styles intact where layers overlap, and each row is exactly as wide as the
-  canvas. A layer that starts below the canvas is clipped.
+  canvas.
 - `Style.render`: the right border keeps the style of the box when the text
   inside ends with a reset, or is cut or wrapped inside a style. With a
   background, this was a gap in the box.
