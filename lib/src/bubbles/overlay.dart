@@ -623,13 +623,13 @@ final class DialogModel<T extends Object> extends Model
   T? get outcome => _picked ? buttons[focused].$2 : null;
 
   /// Asks the question in its own inline [Program]. Returns the value of the
-  /// picked button, or `null` on Esc or Ctrl+C.
+  /// picked button, or `null` on Esc, Ctrl+C or the end of the input.
   ///
   /// In plain mode (see [withPlainMode]) it writes the title, the text and
   /// the numbered buttons, then reads a number; empty input picks the focused
-  /// button. The end of input returns `null`.
+  /// button.
   Future<T?> run({List<ProgramOption> options = const []}) async {
-    final program = Program(options: options);
+    final program = Program(options: [endsWithInput(), ...options]);
     final plain = PlainSession.open(program);
     if (plain != null) {
       return plain.run((io) async {

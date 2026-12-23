@@ -18,10 +18,10 @@ import 'view.dart';
 /// run on [Program] and accept `options` for headless tests (such as
 /// `withInput` and `withoutRenderer`); [format] prints markdown directly.
 
-/// Interactive fuzzy filter over [choices]. Type to narrow, `Enter` to pick the
-/// highlighted entry, `Esc`/`Ctrl+C` to cancel. Returns the chosen string, or
-/// `null` if cancelled, if [choices] is empty, or if `Enter` is pressed when no
-/// entry matches the typed text.
+/// Interactive fuzzy filter over [choices]. Type to narrow and press `Enter`
+/// to pick the highlighted entry; `Esc`, `Ctrl+C` and the end of the input
+/// cancel. Returns the chosen string, or `null` if cancelled, if [choices] is
+/// empty, or if `Enter` is pressed when no entry matches the typed text.
 ///
 /// ```dart
 /// final branch = await filter(['main', 'dev', 'docs'], title: 'Branch');
@@ -109,9 +109,9 @@ Future<T> spin<T>(
 }
 
 /// Show [content] in a scrollable pager. Scroll with the usual viewport keys;
-/// press `q`, `Esc` or `Ctrl+C` to exit. Completes when the user quits.
-/// [width] and [height] are the viewport's size in terminal cells (default 80
-/// by 20).
+/// press `q`, `Esc` or `Ctrl+C` to exit. Completes when the user quits or at
+/// the end of the input. [width] and [height] are the viewport's size in
+/// terminal cells (default 80 by 20).
 ///
 /// ```dart
 /// await pager(File('CHANGELOG.md').readAsStringSync(), height: 30);

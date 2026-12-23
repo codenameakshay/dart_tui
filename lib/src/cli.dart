@@ -120,10 +120,11 @@ abstract interface class _Live {
 /// calling isolate. Do not let another isolate read stdin or change terminal
 /// mode at the same time (see [promptSelectSync]).
 ///
-/// Cancelling a prompt (Esc or Ctrl+C in the TUI) exits the process with
-/// code 130, as `mason_logger` does on Ctrl+C. When input ends in plain
-/// mode, the prompt returns its default instead. The blocking twins throw a
-/// [StateError] when this logger was given its own `stdin` stream.
+/// Cancelling a prompt (Esc, Ctrl+C or the end of the input in the TUI)
+/// exits the process with code 130, as `mason_logger` does on Ctrl+C. When
+/// input ends in plain mode, the prompt returns its default instead. The
+/// blocking twins throw a [StateError] when this logger was given its own
+/// `stdin` stream.
 ///
 /// The constructor's `stdout`, `stderr`, `stdin` and `environment` replace
 /// the real ones, for tests. A custom `stdin` is listened to once per prompt,

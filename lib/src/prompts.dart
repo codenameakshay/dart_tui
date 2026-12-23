@@ -15,8 +15,8 @@ import 'view.dart';
 /// Prompt helpers built on [Program] + [OutcomeModel] (optional sugar).
 ///
 /// Each one works without a terminal too: in plain mode (see [withPlainMode])
-/// it asks a plain line question and writes no escape codes. In plain mode the
-/// end of input cancels, like Esc.
+/// it asks a plain line question and writes no escape codes. In both modes,
+/// the end of the input cancels, like Esc.
 
 /// Internal Logger zone key. `true` enables compact answered frames (and
 /// cursor wrap in [promptSelect]) for interactive async prompts; a
@@ -44,7 +44,8 @@ String _answered(String title, String answer) {
 }
 
 /// Single-choice list; returns the selected string, or `null` if cancelled.
-/// Esc, Ctrl+C and the end of the input cancel. Empty [choices] returns `null` without asking.
+/// Esc, Ctrl+C and the end of the input cancel. Empty [choices] returns `null`
+/// without asking.
 ///
 /// ```dart
 /// final color = await promptSelect(['red', 'green'], title: 'Color?');
@@ -101,12 +102,13 @@ Future<String?> promptSelect(
 ///
 /// In interactive mode, `Space` (or `x`) toggles the cursor's choice, `a`
 /// checks all of them (or clears them when all are checked), `Enter`
-/// confirms, and Esc or Ctrl+C returns `null`. The 0-based indexes in
-/// [initial] start checked; out-of-range indexes are ignored.
+/// confirms, and Esc, Ctrl+C or the end of the input returns `null`. The
+/// 0-based indexes in [initial] start checked; out-of-range indexes are
+/// ignored.
 ///
 /// In plain mode it writes [title] (when non-empty) and the numbered choices,
 /// then reads comma-separated numbers; empty input keeps [initial], and the
-/// end of input returns `null`.
+/// end of the input returns `null`.
 Future<List<String>?> promptMultiSelect(
   List<String> choices, {
   List<ProgramOption> options = const [],
@@ -144,8 +146,8 @@ Future<List<String>?> promptMultiSelect(
   return picks == null ? null : pick(picks);
 }
 
-/// Yes / no; returns `null` on cancel (Esc, Ctrl+C or the end of the input). Enter returns [defaultValue] (false by
-/// default).
+/// Yes / no; returns `null` on cancel (Esc, Ctrl+C or the end of the input).
+/// Enter returns [defaultValue] (false by default).
 ///
 /// ```dart
 /// if (await promptConfirm('Publish now?') ?? false) {

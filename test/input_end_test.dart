@@ -22,12 +22,25 @@ void main() {
     expect(await promptInput('Name?', options: input('Ada')), isNull);
     expect(await filter(['a', 'b'], options: input('b')), isNull);
     await pager('text', options: input(''));
+    expect(
+      await DialogModel(
+        title: 'Delete?',
+        buttons: const [('Yes', true), ('No', false)],
+      ).run(options: input('')),
+      isNull,
+    );
   }, timeout: const Timeout(Duration(seconds: 10)));
 
   test('keys that came before it still count', () async {
     expect(await promptSelect(['a', 'b'], options: input('\x1b[B\r')), 'b');
     expect(await promptInput('Name?', options: input('Ada\r')), 'Ada');
     expect(await filter(['a', 'b'], options: input('b\r')), 'b');
+    final dialog = DialogModel(
+      title: 'Delete?',
+      buttons: const [('Yes', true), ('No', false)],
+    );
+    expect(await dialog.run(options: input('\r')), isTrue);
+    expect(await dialog.run(options: input('\x1b[C\r')), isFalse);
   }, timeout: const Timeout(Duration(seconds: 10)));
 
   test('a Logger prompt exits with 130, as after Esc', () async {
