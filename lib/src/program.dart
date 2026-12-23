@@ -1101,8 +1101,11 @@ final class Program {
     // exit. A custom input or output keeps the terminal behaviour.
     final plainOutput = (_plain ??
         (usesSharedStdin && identical(_output, stdout) && !stdoutIsTerminal()));
+    // TuiTester has no terminal: a query must not reach the one of the tests.
+    final muted =
+        plainOutput || _testHook != null && identical(_output, stdout);
     void control(String sequence) {
-      if (!plainOutput) _output.write(sequence);
+      if (!muted) _output.write(sequence);
     }
 
     // Process one message: update model / fire side-effects.

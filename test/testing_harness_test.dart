@@ -289,4 +289,43 @@ void main() {
     sink.clear();
     expect(sink.text, '');
   });
+
+  test('terminal queries do not reach the stdout of the tests', () async {
+    final out = _CountingStdout();
+    await IOOverrides.runZoned(() async {
+      final t = TuiTester(_Queries());
+      await t.waitFor((screen) => screen == 'dark');
+      await t.quit();
+    }, stdout: () => out);
+    expect(out.text.toString(), isEmpty);
+
+    // An app that writes somewhere else keeps its output.
+    final own = CaptureSink();
+    final t = TuiTester(_Queries(), options: [withOutput(own)]);
+    await t.waitFor((screen) => screen == 'dark');
+    await t.quit();
+    expect(own.text, contains('\x1b]11;?'));
+  });
+}
+
+final class _Queries extends Model {
+  _Queries([this.text = '']);
+  final String text;
+  @override
+  Cmd? init() => batch([requestBackgroundColor, setClipboard('x')]);
+  @override
+  (Model, Cmd?) update(Msg msg) =>
+      (msg is BackgroundColorMsg ? _Queries('dark') : this, null);
+  @override
+  View view() => newView(text);
+}
+
+class _CountingStdout implements Stdout {
+  final text = StringBuffer();
+  @override
+  bool get hasTerminal => false;
+  @override
+  void write(Object? object) => text.write(object);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
