@@ -382,8 +382,8 @@ final class ViewportModel extends Model {
   /// Returns a viewport scrolled left by [columns] cells, to no less than the
   /// left edge. A negative count is treated as 0. It does nothing with
   /// [softWrap].
-  ViewportModel scrollLeft(int columns) =>
-      _withXOffset(xOffset - columns.clamp(0, _maxXOffset));
+  ViewportModel scrollLeft(int columns) => _withXOffset(
+      xOffset.clamp(0, _maxXOffset) - columns.clamp(0, _maxXOffset));
 
   /// Returns a viewport scrolled right by [columns] cells, clamped so the view
   /// stops at the end of the longest line. A negative count is treated as 0. It
@@ -451,7 +451,7 @@ final class ViewportModel extends Model {
     String query, {
     bool caseSensitive = false,
   }) {
-    if (query.isEmpty || content.isEmpty) return clearHighlights();
+    if (query.isEmpty) return clearHighlights();
     final ranges = _literalMatches(_logicalLines, query, caseSensitive);
     if (ranges.isEmpty) {
       return _copy(

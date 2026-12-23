@@ -207,4 +207,22 @@ void main() {
       expect(vp.view().content, '1 fghij');
     });
   });
+
+  test('a search on empty content is kept, as one without a match is', () {
+    final view =
+        ViewportModel(content: '').withSearch('x', caseSensitive: true);
+    expect(view.searchQuery, 'x');
+    expect(view.searchCaseSensitive, isTrue);
+    expect(view.highlights, isEmpty);
+  });
+
+  test('scrollLeft starts from what is shown', () {
+    final view = ViewportModel(
+        content: '0123456789',
+        width: 4,
+        height: 1,
+        softWrap: false,
+        xOffset: 99);
+    expect(view.scrollLeft(1).xOffset, 5);
+  });
 }
