@@ -408,20 +408,20 @@ final class TextInputModel extends Model {
       case 'ctrl+e':
         return (moveToEnd(), null);
       case 'ctrl+b':
-        if (cursorPos == 0) return (this, null);
-        return (copyWith(cursorPos: cursorPos - 1), null);
+        if (pos == 0) return (this, null);
+        return (copyWith(cursorPos: pos - 1), null);
       case 'ctrl+f':
-        if (cursorPos >= chars.length) return (this, null);
-        return (copyWith(cursorPos: cursorPos + 1), null);
+        if (pos >= chars.length) return (this, null);
+        return (copyWith(cursorPos: pos + 1), null);
       case 'alt+left': // Alt+B / ⌥←
-        return (copyWith(cursorPos: _wordStartBefore(chars, cursorPos)), null);
+        return (copyWith(cursorPos: _wordStartBefore(chars, pos)), null);
       case 'alt+right': // Alt+F / ⌥→
-        return (copyWith(cursorPos: _wordEndAfter(chars, cursorPos)), null);
+        return (copyWith(cursorPos: _wordEndAfter(chars, pos)), null);
       case 'ctrl+w':
       case 'alt+backspace':
-        final start = _wordStartBefore(chars, cursorPos);
-        if (start == cursorPos) return (this, null);
-        final next = [...chars.sublist(0, start), ...chars.sublist(cursorPos)];
+        final start = _wordStartBefore(chars, pos);
+        if (start == pos) return (this, null);
+        final next = [...chars.sublist(0, start), ...chars.sublist(pos)];
         return (copyWith(value: next.join(), cursorPos: start), null);
 
       case 'down':
@@ -466,10 +466,9 @@ final class TextInputModel extends Model {
   /// with [InputStyles.suggestion], in normal echo mode only. An unfocused
   /// empty field draws the label and the placeholder with
   /// [InputStyles.placeholder]. When focused, the terminal cursor sits after
-  /// the label and the first [cursorPos] graphemes, measured with their own
-  /// widths. With [EchoMode.password] that measure still uses the hidden
-  /// characters, not the bullets, so the cursor lands too far right after wide
-  /// characters.
+  /// the label and the first [cursorPos] graphemes, as they are drawn: after
+  /// the bullets with [EchoMode.password], and right after the label with
+  /// [EchoMode.none].
   @override
   View view() {
     final chars = _graphemes;
@@ -504,8 +503,12 @@ final class TextInputModel extends Model {
       // Calculate cursor position in cells, not characters
       final prefixWidth = textWidth(label.isEmpty ? '' : '$label ');
       var cursorX = prefixWidth;
-      for (var i = 0; i < cursorPos; i++) {
-        cursorX += graphemeWidth(chars[i]);
+      for (final char in chars.take(cursorColumn)) {
+        cursorX += switch (echoMode) {
+          EchoMode.normal => graphemeWidth(char),
+          EchoMode.password => 1, // A bullet.
+          EchoMode.none => 0,
+        };
       }
       view.cursor = Cursor(x: cursorX, y: 0, shape: CursorShape.bar);
     }
