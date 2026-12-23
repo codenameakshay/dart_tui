@@ -135,7 +135,8 @@ final class ExecMsg extends Msg {
   final Map<String, String>? env;
 
   /// Makes the message that `update` gets when the process has ended, from its
-  /// exit code. Null, or a null result, sends nothing.
+  /// exit code. The code is 127 when it was not found and 126 when running it
+  /// was not allowed. Null, or a null result, sends nothing.
   final Msg? Function(int exitCode)? onExit;
 
   /// Whether the process gets the real stdin, stdout and stderr. When false,

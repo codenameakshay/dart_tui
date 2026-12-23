@@ -748,8 +748,8 @@ final class Program {
   /// after `quit`, `interrupt`, a signal, [kill] or a failing command, mouse
   /// handler or input. To know why it ended, keep that in the model.
   ///
-  /// Throws what `init`, `update`, `view`, a [withFilter] filter or
-  /// [execProcess] throws, after the terminal is restored. Throws a
+  /// Throws what `init`, `update`, `view`, a [withFilter] filter or the
+  /// `onExit` of [execProcess] throws, after the terminal is restored. Throws a
   /// [StateError] when the program is already running, or when it would read
   /// stdin outside the main isolate (see [withInput]).
   Future<Model> run(Model initial) async {
@@ -1278,28 +1278,33 @@ final class Program {
             if (!current()) return false;
             await releaseTerminal(resetRenderer: true);
             if (!current()) return false;
-            if (msg.inheritStdio) {
-              final process = await Process.start(
-                msg.cmd,
-                msg.args,
-                environment: msg.env,
-                mode: ProcessStartMode.inheritStdio,
-              );
-              final exitCode = await process.exitCode;
-              if (msg.onExit != null && current()) {
-                final followUp = msg.onExit!(exitCode);
-                if (followUp != null) enqueue(followUp, from ?? cause);
+            int exitCode;
+            try {
+              if (msg.inheritStdio) {
+                final process = await Process.start(
+                  msg.cmd,
+                  msg.args,
+                  environment: msg.env,
+                  mode: ProcessStartMode.inheritStdio,
+                );
+                exitCode = await process.exitCode;
+              } else {
+                final result = await Process.run(
+                  msg.cmd,
+                  msg.args,
+                  environment: msg.env,
+                );
+                exitCode = result.exitCode;
               }
-            } else {
-              final result = await Process.run(
-                msg.cmd,
-                msg.args,
-                environment: msg.env,
-              );
-              if (msg.onExit != null && current()) {
-                final followUp = msg.onExit!(result.exitCode);
-                if (followUp != null) enqueue(followUp, from ?? cause);
-              }
+            } on ProcessException catch (error) {
+              // It did not start: the codes of a shell. 13 is EACCES, and 5
+              // is ERROR_ACCESS_DENIED.
+              final denied = Platform.isWindows ? 5 : 13;
+              exitCode = error.errorCode == denied ? 126 : 127;
+            }
+            if (msg.onExit != null && current()) {
+              final followUp = msg.onExit!(exitCode);
+              if (followUp != null) enqueue(followUp, from ?? cause);
             }
           } finally {
             try {
