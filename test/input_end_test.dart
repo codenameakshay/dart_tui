@@ -47,6 +47,20 @@ void main() {
     final result = await Program(options: input('')).run(_Later());
     expect((result as _Later).done, isTrue);
   });
+
+  test('the error about stdin says what to do in a test', () async {
+    // Tests run outside the main isolate.
+    await expectLater(
+      promptSelect([
+        'a'
+      ], options: [
+        withPlainMode(false),
+        withOutput(CaptureSink()),
+      ]),
+      throwsA(isStateError.having((e) => e.message, 'message',
+          allOf(contains('Logger(stdin:'), contains('TuiTester.run')))),
+    );
+  });
 }
 
 final class _Later extends Model {

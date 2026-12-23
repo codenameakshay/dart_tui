@@ -886,7 +886,8 @@ final class Program {
       throw StateError(
         'Default stdin can only be read from the main isolate. Pass '
         'withInput(...) to a Program in another isolate, or withInput(null) '
-        'for no input.',
+        'for no input. In a test, start the code with TuiTester.run, or give a '
+        'Logger its input: Logger(stdin: ...).',
       );
     }
   }
