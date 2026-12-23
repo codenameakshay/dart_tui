@@ -37,7 +37,7 @@ final class AppModel extends Model {
     this.items = const [
       'Run the app',
       'Read lib/__name__.dart',
-      'Add an item to this list',
+      'Change the title and save',
       'Run dart test',
     ],
     this.checked = const {},
@@ -55,6 +55,10 @@ final class AppModel extends Model {
         checked: checked ?? this.checked,
         cursor: cursor ?? this.cursor,
       );
+
+  /// What `dart_tui devtools` shows in its Model tab.
+  @override
+  String toString() => 'cursor: $cursor, checked: $checked';
 
   @override
   (Model, Cmd?) update(Msg msg) {

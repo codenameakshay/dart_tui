@@ -411,6 +411,15 @@ void main() {
         reason: err.text);
     expect(Directory(p.join(target, '.git')).existsSync(), isTrue);
   }, skip: _hasGit ? false : 'git is not installed');
+
+  test('the starters point the right way', () {
+    final app = starterFiles['app']!['lib/__name__.dart']!;
+    // A change that hot reload can show, and a state for devtools.
+    expect(app, contains('Change the title and save'));
+    expect(app, contains('String toString()'));
+    expect(starterFiles['cli']!['test/__name___test.dart'],
+        contains('stripAnsi(out.text)'));
+  });
 }
 
 final _hasGit = () {
