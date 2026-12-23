@@ -23,6 +23,10 @@ import 'view.dart';
 /// `null` if cancelled, if [choices] is empty, or if `Enter` is pressed when no
 /// entry matches the typed text. The space bar types nothing.
 ///
+/// ```dart
+/// final branch = await filter(['main', 'dev', 'docs'], title: 'Branch');
+/// ```
+///
 /// In plain mode (see [withPlainMode]) it writes [title] and the numbered
 /// choices, then accepts a number, or text that matches exactly one choice.
 Future<String?> filter(
@@ -52,6 +56,10 @@ Future<String?> filter(
 /// Render an animated spinner labelled [label] while awaiting [task], returning
 /// its result (or rethrowing its error). The spinner is torn down as soon as
 /// [task] settles. Keys do nothing until then, and that includes Ctrl+C.
+///
+/// ```dart
+/// final data = await spin(fetchData(), label: 'Loading…');
+/// ```
 ///
 /// Pass a preset such as [Spinner.moon] as [spinner] to change the frames and
 /// speed. The default is the [Spinner.miniDot] frames, redrawn every 80 ms.
@@ -113,6 +121,10 @@ Future<T> spin<T>(
 /// press `q`/`Esc` to exit. Completes when the user quits. [width] and
 /// [height] are the viewport's size in terminal cells.
 ///
+/// ```dart
+/// await pager(File('CHANGELOG.md').readAsStringSync(), height: 30);
+/// ```
+///
 /// In plain mode (see [withPlainMode]) it writes [content] without escape
 /// codes, and adds a final newline when [content] has none.
 Future<void> pager(
@@ -135,6 +147,10 @@ Future<void> pager(
 
 /// Prints [markdown] as styled text, and completes at once: it reads no input
 /// and starts no [Program].
+///
+/// ```dart
+/// format('# Done\n\nRead the **notes** first.');
+/// ```
 ///
 /// It wraps to [width], by default the width of the terminal up to 120 cells,
 /// or 80 when there is none. See [renderMarkdown] for what it supports and for

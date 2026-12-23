@@ -119,6 +119,10 @@ ImageProtocol detectImageProtocol({
 
 /// Prints a picture at the cursor, for command-line programs.
 ///
+/// ```dart
+/// printImage(File('cover.png').readAsBytesSync(), width: 30, alt: 'Cover');
+/// ```
+///
 /// [bytes] is a PNG, JPEG or GIF file. The picture keeps its shape and fits in
 /// [width] columns (default 40, and never more than the terminal's) and, when
 /// given, in [height] rows. A cell is taken to be twice as high as it is wide.

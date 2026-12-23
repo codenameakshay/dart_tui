@@ -135,6 +135,15 @@ final class TuiResult {
 
 /// Runs a [Model] in a real [Program], headless, for tests.
 ///
+/// ```dart
+/// test('up adds one', () async {
+///   final t = TuiTester(CounterModel());
+///   addTearDown(t.dispose);
+///   await t.press('up');
+///   expect(t.screen, contains('Count: 1'));
+/// });
+/// ```
+///
 /// Each program gets a fixed [width] x [height] (also its first
 /// [WindowSizeMsg]), the [environment] (empty by default), plain mode off, no
 /// renderer, no stdin and no signal handlers. [Style.defaultProfile] is
@@ -570,6 +579,10 @@ List<Msg> _decode(List<int> bytes) {
 }
 
 /// Compares [actual] with the golden file at [path].
+///
+/// ```dart
+/// expectScreen('Count: 1', 'test/goldens/counter.txt');
+/// ```
 ///
 /// When [update] is true (by default when the environment variable
 /// `DART_TUI_UPDATE_GOLDENS` is `1`), it writes [actual] to [path] instead.

@@ -45,6 +45,11 @@ String _answered(String title, String answer) {
 /// Esc and Ctrl+C cancel, and so does the end of input in plain mode. Empty
 /// [choices] returns `null` without asking.
 ///
+/// ```dart
+/// final color = await promptSelect(['red', 'green'], title: 'Color?');
+/// if (color == null) return; // Esc
+/// ```
+///
 /// The cursor starts on [initial] (default the first choice), clamped to the
 /// list.
 ///
@@ -84,6 +89,14 @@ Future<String?> promptSelect(
 
 /// Several choices; returns the checked ones in list order, or `null` if
 /// cancelled. Empty [choices] returns an empty list.
+///
+/// ```dart
+/// final checks = await promptMultiSelect(
+///   ['format', 'analyze', 'test'],
+///   title: 'Run which checks?',
+///   initial: {0, 1},
+/// );
+/// ```
 ///
 /// `Space` (or `x`) toggles the cursor's choice, `a` checks all of them (or
 /// clears them when all are checked), and `Enter` confirms. Esc and Ctrl+C
@@ -131,6 +144,12 @@ Future<List<String>?> promptMultiSelect(
 /// Yes / no; returns `null` on cancel. Enter returns [defaultValue] (no,
 /// unless set).
 ///
+/// ```dart
+/// if (await promptConfirm('Publish now?') ?? false) {
+///   // ...
+/// }
+/// ```
+///
 /// In plain mode it asks `question (y/N)`, or `(Y/n)` when [defaultValue] is
 /// true; empty input takes the default.
 Future<bool?> promptConfirm(
@@ -154,6 +173,11 @@ Future<bool?> promptConfirm(
 /// Single-line text; returns `null` on cancel. Empty input returns
 /// [defaultValue] (default `''`). The prompt does not show that value, so name
 /// it in the [label].
+///
+/// ```dart
+/// final name = await promptInput('Name (default: app)?', defaultValue: 'app');
+/// final token = await promptInput('Token?', hidden: true);
+/// ```
 ///
 /// With [hidden], the answer is shown as `•` while typing (like a password
 /// text input) and is not echoed in plain mode.
@@ -190,6 +214,10 @@ Future<String?> promptInput(
 
 /// Like [promptSelect], but blocks until the user answers and returns the
 /// value, not a [Future].
+///
+/// ```dart
+/// final color = promptSelectSync(['red', 'green'], title: 'Color?');
+/// ```
 ///
 /// In interactive mode, once answered, the prompt collapses to one line with
 /// the answer. Arrow keys and `k`/`j` wrap from either end of the list.
@@ -250,6 +278,10 @@ String? promptSelectSync(
 /// the value, not a [Future]. Once answered, the interactive prompt collapses
 /// to one line, like [promptSelectSync].
 ///
+/// ```dart
+/// final checks = promptMultiSelectSync(['format', 'test'], initial: {0});
+/// ```
+///
 /// Esc cancels, keeps the full prompt frame, and returns `null`; Ctrl+C
 /// restores the terminal and exits with code 130.
 /// See [promptSelectSync] for plain mode and the limits.
@@ -298,6 +330,10 @@ List<String>? promptMultiSelectSync(
 /// value, not a [Future]. Once answered, the interactive prompt collapses to
 /// one line, like [promptSelectSync].
 ///
+/// ```dart
+/// final publish = promptConfirmSync('Publish now?') ?? false;
+/// ```
+///
 /// Esc cancels, keeps the full prompt frame, and returns `null`; Ctrl+C
 /// restores the terminal and exits with code 130.
 /// See [promptSelectSync] for plain mode and the limits.
@@ -328,6 +364,10 @@ bool? promptConfirmSync(
 /// one line, like [promptSelectSync]. With [hidden], it shows `•` for each
 /// character while typing and `******` on completion; plain mode does not
 /// echo the answer.
+///
+/// ```dart
+/// final name = promptInputSync('Name (default: app)?', defaultValue: 'app');
+/// ```
 ///
 /// Esc cancels, keeps the full prompt frame, and returns `null`; Ctrl+C
 /// restores the terminal and exits with code 130.

@@ -248,6 +248,10 @@ Style syntaxStyle(SyntaxStyles styles, SyntaxKind kind) => switch (kind) {
 
 /// Colours [code] for the terminal.
 ///
+/// ```dart
+/// print(highlightCode("final name = 'Ada';", language: 'dart'));
+/// ```
+///
 /// [language] is a name as in a fenced code block, in any case: `dart`;
 /// `json`, `jsonc` or `json5`; `yaml` or `yml`; `sh`, `bash`, `shell` or `zsh`;
 /// `diff` or `patch`. Code in any other language gets no colours.

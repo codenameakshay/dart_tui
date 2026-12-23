@@ -379,6 +379,27 @@ class CliRunner<T> extends CommandRunner<T> {
 
 /// A [Command] for a [CliRunner], with its [logger], styled help and
 /// [examples].
+///
+/// ```dart
+/// final class BuildCommand extends CliCommand<int> {
+///   BuildCommand() {
+///     argParser.addFlag('release', help: 'Optimise the output.');
+///   }
+///
+///   @override
+///   String get name => 'build';
+///   @override
+///   String get description => 'Compile the project.';
+///   @override
+///   List<String> get examples => ['tool build --release'];
+///
+///   @override
+///   int run() {
+///     logger.info(argResults!.flag('release') ? 'Release build' : 'Debug build');
+///     return 0; // the exit code
+///   }
+/// }
+/// ```
 abstract class CliCommand<T> extends Command<T> {
   /// The runner's [CliRunner.logger].
   Logger get logger => _cliRunner.logger;

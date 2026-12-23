@@ -56,6 +56,28 @@ abstract class Model {
 
 /// A [Model] that ends with a value, such as a prompt or a form.
 ///
+/// ```dart
+/// final class AgeModel extends Model implements OutcomeModel<int> {
+///   AgeModel([this.outcome]);
+///   @override
+///   final int? outcome;
+///
+///   @override
+///   (Model, Cmd?) update(Msg msg) => switch (msg) {
+///         KeyPressMsg(key: 'enter') => (AgeModel(36), null),
+///         KeyPressMsg(key: 'esc') => (this, quit),
+///         _ => (this, null),
+///       };
+///
+///   @override
+///   View view() => newView('Press enter for 36.');
+/// }
+///
+/// Future<void> main() async {
+///   final age = await Program().runForResult(AgeModel());
+/// }
+/// ```
+///
 /// Run it with `Program.runForResult`, or open it in a `ModalModel`. Each
 /// checks [outcome] after every message.
 abstract class OutcomeModel<T> implements Model {
