@@ -30,7 +30,6 @@ final class AppKeys implements KeyMap {
 
 /// Colours that can be read on a dark and on a light terminal.
 const _theme = Theme.auto;
-const _helpBar = Style(isDim: true);
 
 /// The app's state. Every update returns a new [AppModel].
 final class AppModel extends Model {
@@ -94,7 +93,7 @@ final class AppModel extends Model {
     return newView(
       '${_theme.accent.render('Checklist')}\n\n'
       '${items.isEmpty ? '' : _list.view().content}\n'
-      '${_helpBar.render(help)}',
+      '${_theme.muted.render(help)}',
     );
   }
 }
