@@ -2,10 +2,10 @@
 /// model. This is the redaction boundary: text leaves the app only through
 /// here.
 ///
-/// The rule: a summary holds numbers, enum names and the names of keys that
-/// type nothing. Text that a user, the app or the environment supplied is
+/// The rule: a summary holds numbers, enum names and keys that cannot reveal
+/// typed text. Text that a user, the app or the environment supplied is
 /// hidden, and so is the `toString()` of a class dart_tui does not know.
-/// Only `raw` shows it.
+/// Only `raw` shows it, except environment values, which are never shown.
 ///
 /// Internal. Not exported.
 library;
@@ -16,18 +16,20 @@ import '../msg.dart';
 /// Stands in for text that is not shown.
 const hiddenText = '[hidden]';
 
-/// Longest message or command summary, in UTF-16 units.
+/// Maximum UTF-16 units kept from a message, command result or error summary
+/// before clipping with `…`.
 const maxSummary = 300;
 
-/// Longest model text, in UTF-16 units.
+/// Maximum UTF-16 units kept from a model's text before clipping with `…`.
 const maxModelText = 20000;
 
-/// [msg]'s fields as one short line, without its type. Empty when there is
-/// nothing to add to the type.
+/// [msg]'s fields as a short summary without its type, clipped to
+/// [maxSummary] UTF-16 units. Empty when there is nothing to add to the type.
 ///
-/// Without [raw], typed characters, pasted text and any other free text come
-/// back as [hiddenText], and an unknown class gives an empty string. Never
-/// throws.
+/// Without [raw], typed characters, pasted text and other free text come back
+/// as [hiddenText], and an unknown class gives an empty string. With [raw],
+/// free text may span multiple lines, while environment values still stay
+/// hidden (only variable names are shown). Never throws.
 String describeMsg(Msg msg, {bool raw = false}) {
   try {
     return clip(_describe(msg, raw), maxSummary);
@@ -113,8 +115,8 @@ String _describe(Msg msg, bool raw) {
   };
 }
 
-/// [key]'s name when it types nothing, such as `enter`, `ctrl+c` or
-/// `shift+up`, else [hiddenText].
+/// [key]'s keystroke when it cannot reveal typed text (such as `enter`,
+/// `ctrl+c` or `shift+up`), else [hiddenText].
 String describeKey(TeaKey key) =>
     _typesText(key) ? hiddenText : key.keystroke();
 
@@ -179,7 +181,7 @@ String _ownText(Object value) {
   return text == "Instance of '${value.runtimeType}'" ? '' : text;
 }
 
-/// `value.toString()`, or the error's type when it throws: an app's
+/// `value.toString()`, or `'toString threw <type>'` when it throws: an app's
 /// `toString` must not break the app because someone looks at it.
 String safeToString(Object value) {
   try {
@@ -189,7 +191,9 @@ String safeToString(Object value) {
   }
 }
 
-/// The first [max] units of [text], with `…` when some are missing.
+/// Up to the first [max] UTF-16 units of [text], followed by `…` when
+/// truncated. Returns an empty string when [max] is 0 or less, and backs up
+/// one unit to avoid splitting a surrogate pair.
 String clip(String text, int max) {
   if (max <= 0) return '';
   if (text.length <= max) return text;

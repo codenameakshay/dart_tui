@@ -10,6 +10,7 @@ import 'viewport.dart';
 
 /// Style configuration for [ScrollbarModel].
 final class ScrollbarStyles {
+  /// Styles of the bar. Each defaults to no styling; [defaults] has colours.
   const ScrollbarStyles({
     this.thumb = const Style(),
     this.activeThumb = const Style(),
@@ -25,7 +26,7 @@ final class ScrollbarStyles {
   /// Applied to the rest of the bar.
   final Style track;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const ScrollbarStyles defaults = ScrollbarStyles(
     thumb: Style(foregroundRgb: RgbColor(127, 132, 156)), // Overlay1
     activeThumb: Style(foregroundRgb: RgbColor(203, 166, 247)), // Mauve
@@ -71,6 +72,10 @@ final class ScrollbarStyles {
 /// Thumb and track are different characters, so it is readable without colour.
 /// In plain mode it is that text; the mouse needs a full-screen program.
 final class ScrollbarModel extends Model {
+  /// A bar for [total] rows of which [visible] show, from the row [offset]. It
+  /// is a column, or a row when [horizontal] is true. [ascii] draws it with
+  /// `#`, `|` and `-`. [rect] is where it is on the screen, and it is empty by
+  /// default, which draws nothing and ignores the mouse.
   ScrollbarModel({
     int total = 0,
     int visible = 0,
@@ -130,7 +135,8 @@ final class ScrollbarModel extends Model {
   /// Whether the thumb is being dragged.
   bool get isDragging => _grab != null;
 
-  /// A copy with other numbers; a drag goes on.
+  /// A copy with other numbers or [rect]. A parameter that is left out keeps
+  /// its value, and so do [horizontal], [ascii] and [styles]. A drag goes on.
   ScrollbarModel copyWith({
     int? total,
     int? visible,

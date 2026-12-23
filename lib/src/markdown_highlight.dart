@@ -3,21 +3,52 @@ import 'markdown_parser.dart' show cleanCode;
 
 /// What a piece of source code is, for [SyntaxStyles]. Internal.
 enum SyntaxKind {
+  /// A comment.
   comment,
+
+  /// A documentation comment.
   docComment,
+
+  /// A keyword.
   keyword,
+
+  /// A type name.
   type,
+
+  /// A function name.
   function,
+
+  /// A string.
   string,
+
+  /// An escape sequence inside a string.
   escape,
+
+  /// A number.
   number,
+
+  /// A constant, such as `true`, `false` or `null`.
   constant,
+
+  /// A variable.
   variable,
+
+  /// A property or key.
   property,
+
+  /// An annotation, tag or marker.
   annotation,
+
+  /// An added line of a diff.
   inserted,
+
+  /// A removed line of a diff.
   deleted,
+
+  /// The `@@` header of a diff hunk.
   hunk,
+
+  /// A line before the first hunk of a diff, such as `diff` or `---`.
   header,
 }
 
@@ -27,6 +58,8 @@ enum SyntaxKind {
 /// margin, border, width, height, tab width, hyperlink and transform are
 /// ignored.
 final class SyntaxStyles {
+  /// Creates a set of styles. Each style defaults to a plain [Style], with no
+  /// colour and no attributes, so [defaults] gives the usual look.
   const SyntaxStyles({
     this.comment = const Style(),
     this.docComment = const Style(),
@@ -70,7 +103,7 @@ final class SyntaxStyles {
   /// Applied to numbers.
   final Style number;
 
-  /// Applied to `true`, `false` and `null`.
+  /// Applied to constants such as `true`, `false` and `null`.
   final Style constant;
 
   /// Applied to shell variables, YAML anchors and Dart interpolation.
@@ -88,7 +121,7 @@ final class SyntaxStyles {
   /// Applied to the removed lines of a diff.
   final Style deleted;
 
-  /// Applied to the `@@` lines of a diff.
+  /// Applied to the `@@` hunk headers of a diff.
   final Style hunk;
 
   /// Applied to the file headers of a diff.
@@ -215,6 +248,10 @@ Style syntaxStyle(SyntaxStyles styles, SyntaxKind kind) => switch (kind) {
 
 /// Colours [code] for the terminal.
 ///
+/// ```dart
+/// print(highlightCode("final name = 'Ada';", language: 'dart'));
+/// ```
+///
 /// [language] is a name as in a fenced code block, in any case: `dart`;
 /// `json`, `jsonc` or `json5`; `yaml` or `yml`; `sh`, `bash`, `shell` or `zsh`;
 /// `diff` or `patch`. Code in any other language gets no colours.
@@ -259,8 +296,8 @@ String highlightCode(
 /// The colours and attributes of [style], with those of [base] where [style]
 /// has none. Layout is dropped, and tabs stay tabs. Internal.
 ///
-/// Unlike [Style.inherit], a colour of any kind replaces the colour of [base],
-/// so an RGB colour wins over an adaptive one.
+/// Like [Style.inherit] (and unlike [Style.copyWith]), a colour of any kind
+/// replaces the colour of [base], so an RGB colour wins over an adaptive one.
 Style textOnlyStyle(Style style, [Style base = const Style()]) {
   final fg = style.foregroundComplete != null ||
           style.adaptiveForeground != null ||

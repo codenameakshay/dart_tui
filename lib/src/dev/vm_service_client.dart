@@ -13,10 +13,13 @@ import '../ansi_state.dart' show stripAnsiSequences;
 
 /// An error reply from the VM service.
 final class RpcException implements Exception {
+  /// Creates the error for the JSON-RPC [code] and [message].
   RpcException(this.code, this.message);
 
   /// The JSON-RPC error code, such as -32601 for an unknown method.
   final int code;
+
+  /// The error message from the VM service.
   final String message;
 
   /// The method is not there, for example an extension not registered yet.
@@ -26,7 +29,7 @@ final class RpcException implements Exception {
   String toString() => 'RpcException($code): $message';
 }
 
-/// The connection closed before the reply came.
+/// The connection is closed, or closed before the reply came.
 final class ServiceClosedException implements Exception {
   @override
   String toString() => 'The VM service connection closed.';
@@ -39,11 +42,13 @@ sealed class ReloadResult {
 
 /// The new code is live.
 final class ReloadSuccess extends ReloadResult {
+  /// Creates the result.
   const ReloadSuccess();
 }
 
 /// The code does not compile. The old code keeps running.
 final class ReloadCompileError extends ReloadResult {
+  /// Creates the result with the compiler's [message].
   const ReloadCompileError(this.message);
 
   /// The compiler output, one or more errors.
@@ -53,7 +58,10 @@ final class ReloadCompileError extends ReloadResult {
 /// The code compiles, but the VM cannot swap it in, for example because a
 /// class changed shape. Only a restart applies it.
 final class ReloadRejected extends ReloadResult {
+  /// Creates the result with the VM's [reason].
   const ReloadRejected(this.reason);
+
+  /// Why the VM cannot swap the code in.
   final String reason;
 }
 
@@ -73,6 +81,8 @@ typedef ExtensionEvent = ({String kind, Map<String, Object?> data});
 
 /// A JSON-RPC client for one VM service connection.
 final class VmServiceClient {
+  /// Creates a client on [_socket]. A call that gets no reply within [timeout]
+  /// fails.
   VmServiceClient(this._socket, {this.timeout = const Duration(seconds: 30)}) {
     _socket.listen(
       _onMessage,
@@ -82,7 +92,10 @@ final class VmServiceClient {
     );
   }
 
-  /// Connects to the VM service at [serviceUri] (its HTTP URI).
+  /// Connects to the VM service at [serviceUri] (its HTTP or HTTPS URI).
+  ///
+  /// Calls time out after [timeout] (default 30 s). When [connectTimeout] is
+  /// set, opening the socket throws [TimeoutException] after that time.
   static Future<VmServiceClient> connect(
     Uri serviceUri, {
     Duration timeout = const Duration(seconds: 30),
@@ -125,11 +138,12 @@ final class VmServiceClient {
   /// Completes when the connection closes.
   Future<void> get done => _done.future;
 
+  /// Whether the connection has closed.
   bool get isClosed => _done.isCompleted;
 
   /// Calls [method] and returns its `result`. Throws [RpcException] for an
-  /// error reply, [ServiceClosedException] when the connection drops and
-  /// [TimeoutException] when no reply comes within [timeout].
+  /// error reply, [ServiceClosedException] when the connection is closed or
+  /// drops, and [TimeoutException] when no reply comes within [timeout].
   Future<Object?> call(String method,
       [Map<String, Object?> params = const {}]) {
     if (isClosed) return Future.error(ServiceClosedException());
@@ -209,6 +223,7 @@ final class VmServiceClient {
   Future<void> streamListen(String streamId) =>
       call('streamListen', {'streamId': streamId});
 
+  /// Closes the connection. Closing it again does nothing.
   Future<void> close() async {
     try {
       await _socket.close();

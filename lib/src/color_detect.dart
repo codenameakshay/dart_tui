@@ -7,29 +7,34 @@ import 'msg.dart';
 /// Detects the [ColorProfile] of the terminal from environment variables.
 ///
 /// [environment] defaults to [Platform.environment] and [isTerminal] to
-/// [stdoutIsTerminal]. Passing both avoids reading the process environment and
-/// stdout; the result then depends only on them and, by rule 7, on whether
-/// this is Windows and its build number.
+/// whether stdout is a terminal (`stdout.hasTerminal`, plus `isatty` on Linux
+/// and macOS). Passing both avoids reading the process environment and stdout;
+/// the result then depends only on them and, by rule 7, on whether this is
+/// Windows and its build number.
 ///
 /// The rules, first match wins:
 ///
-/// 1. `FORCE_COLOR` set to a non-zero value forces colour, even when output
-///    is not a terminal: `2` gives at least [ColorProfile.ansi256], `3`
-///    gives [ColorProfile.trueColor], and other values give at least
-///    [ColorProfile.ansi]. The terminal rules below can raise it further.
+/// 1. `FORCE_COLOR` set to a value other than empty, `0` or `false` (trimmed,
+///    case-insensitive) forces colour, even when output is not a terminal or
+///    `TERM=dumb`: `2` gives at least [ColorProfile.ansi256], `3` gives
+///    [ColorProfile.trueColor], and other values give at least
+///    [ColorProfile.ansi]. Rules 5 to 7 can raise it further.
 /// 2. `NO_COLOR` set to any non-empty value gives [ColorProfile.noColor]
 ///    (https://no-color.org).
 /// 3. `CLICOLOR_FORCE` forces colour like `FORCE_COLOR`.
 /// 4. Output that is not a terminal, or `TERM=dumb`, gives
 ///    [ColorProfile.noColor].
-/// 5. `COLORTERM=truecolor` or `24bit`, and known true-colour terminals
-///    (kitty, Ghostty, WezTerm, Alacritty, foot, iTerm2, VS Code, Windows
-///    Terminal), give [ColorProfile.trueColor].
-/// 6. A `TERM` ending in `256color`, tmux, GNU screen and Apple Terminal give
+/// 5. `COLORTERM=truecolor` or `24bit`, a `TERM` ending in `direct` or
+///    containing `alacritty`, `contour`, `foot`, `ghostty`, `kitty` or
+///    `wezterm` (all case-insensitive), exact `TERM_PROGRAM` of `iTerm.app`,
+///    `WezTerm`, `ghostty` or `vscode`, or a non-empty `WT_SESSION`, give
+///    [ColorProfile.trueColor].
+/// 6. A `TERM` ending in `256color` or starting with `tmux` or `screen`
+///    (case-insensitive), or `TERM_PROGRAM=Apple_Terminal`, gives
 ///    [ColorProfile.ansi256].
-/// 7. On Windows, when output is a terminal and neither `TERM` nor `COLORTERM`
-///    is set (the Windows console), Windows 10 build 14931 on gives
-///    [ColorProfile.trueColor] and build 10586 on gives
+/// 7. On Windows, when output is a terminal and both `TERM` and `COLORTERM`
+///    are unset or empty (the Windows console), Windows build 14931 and up
+///    gives [ColorProfile.trueColor] and build 10586 to 14930 gives
 ///    [ColorProfile.ansi256]. Git Bash and interactive SSH set `TERM`, so
 ///    there this rule does not apply.
 /// 8. Anything else gives [ColorProfile.ansi].
@@ -48,8 +53,9 @@ ColorProfile detectColorProfile({
       isTerminal: isTerminal == null ? stdoutIsTerminal : () => isTerminal,
     );
 
-/// Internal: [detectColorProfile] asking [isTerminal] only when the
-/// environment does not already decide.
+/// Internal: [detectColorProfile] taking an [isTerminal] callback, skipped
+/// when `FORCE_COLOR`, `NO_COLOR` or `CLICOLOR_FORCE` decides without the
+/// Windows console check.
 ColorProfile detectColorProfileLazy({
   Map<String, String>? environment,
   required bool Function() isTerminal,
@@ -149,8 +155,9 @@ final class _NativeIO extends IOOverrides {}
 bool isPlainOutput(Map<String, String> environment, bool isTerminal) =>
     !isTerminal || environment['TERM'] == 'dumb';
 
-/// The [ColorProfile] styles use outside a Program: true colour, unless
-/// `NO_COLOR` asks for none.
+/// The [ColorProfile] styles use outside a Program: true colour, or
+/// [ColorProfile.noColor] when `NO_COLOR` is non-empty and `FORCE_COLOR` does
+/// not force colour. [environment] defaults to [Platform.environment].
 ColorProfile environmentDefaultProfile([Map<String, String>? environment]) {
   final env = environment ?? Platform.environment;
   return _isSet(env['NO_COLOR']) && _forcedProfile(env['FORCE_COLOR']) == null

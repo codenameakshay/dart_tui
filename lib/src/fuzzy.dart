@@ -9,9 +9,8 @@ import 'package:characters/characters.dart';
 
 /// Whether every item of [query] is in [text], in the same order.
 ///
-/// This is all that `ListModel` asks, on the code units of the two strings.
-/// The palette asks it first too, on folded grapheme clusters, and ranks what
-/// is left with [FuzzyText.match].
+/// `ListModel` calls this on lower-cased code units. [FuzzyText.match] calls
+/// it first on folded grapheme clusters before scoring.
 bool isSubsequence<T>(List<T> text, List<T> query) {
   var found = 0;
   for (var i = 0; i < text.length && found < query.length; i++) {
@@ -31,6 +30,7 @@ final _whitespace = RegExp(r'\s+');
 /// A text to search, folded once: lower case, without accents, one entry per
 /// grapheme cluster.
 final class FuzzyText {
+  /// Folds [text] into grapheme clusters, ready for [match].
   FuzzyText(String text) : this._(text.characters.toList(growable: false));
 
   FuzzyText._(List<String> graphemes)
@@ -42,6 +42,7 @@ final class FuzzyText {
   /// What a match at each position is worth on top of [_hit].
   final Uint8List _bonus;
 
+  /// The number of grapheme clusters in the text.
   int get length => _folded.length;
 
   // A run is worth a little more than a new word, so "co" finds "Commit"
@@ -56,9 +57,11 @@ final class FuzzyText {
   static const _never = -1 << 30;
   static const _dpLimit = 1000000;
 
-  /// The score of the best way to find [query] here, or null when it is not a
-  /// subsequence. Higher is better. The matched positions, in grapheme
-  /// clusters, are added to [marks].
+  /// Scores how well folded [query] matches here, or returns null when it is
+  /// not a subsequence. Higher is better, and an empty [query] scores 0.
+  ///
+  /// Adds the 0-based matched grapheme indices to [marks]. Falls back to a
+  /// greedy match when `length * query.length > 1000000`.
   int? match(List<String> query, {Set<int>? marks}) {
     final (n, m) = (_folded.length, query.length);
     if (m == 0) return 0;
@@ -131,8 +134,9 @@ final class FuzzyText {
     return score;
   }
 
-  /// The score when a word here starts with [query], or null. It is just below
-  /// that of the same match in the middle of a [match]ed text.
+  /// The score when a word or camel-case part starts with folded [query], or
+  /// null. An empty [query] scores 0. The score is 5 below a word-start match
+  /// from [match].
   int? matchWordStart(List<String> query) {
     final m = query.length;
     if (m == 0) return 0;

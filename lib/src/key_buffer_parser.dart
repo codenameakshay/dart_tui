@@ -1,12 +1,13 @@
 import 'dart:convert';
 import 'msg.dart';
 
-/// Parses [TeaKey]s from a byte buffer, covering the control-character and
-/// simple-escape-sequence subset of terminal input that isn't claimed by the
-/// CSI/OSC/DCS decoder in [TerminalInputDecoder].
+/// Parses a [TeaKey] from the start of [buffer], covering control bytes,
+/// UTF-8 runes, and simple escape sequences not handled by
+/// `TerminalInputDecoder`.
 ///
-/// Mutates [buffer] only when a full key sequence is recognised.
-/// Returns `null` if more bytes are needed (incomplete escape sequence).
+/// Removes the consumed bytes from [buffer] when returning non-null,
+/// including for [KeyCode.unknown] on invalid input. Returns `null` when
+/// [buffer] is empty or starts with an incomplete escape or UTF-8 sequence.
 TeaKey? parseKeyFromBuffer(List<int> buffer) {
   final parsed = parseKeyFromBufferAt(buffer, 0);
   if (parsed == null) return null;
@@ -14,9 +15,11 @@ TeaKey? parseKeyFromBuffer(List<int> buffer) {
   return parsed.key;
 }
 
-/// Parses a key without moving bytes in [buffer]. The returned record contains
-/// the key and number of bytes consumed from [offset]. This lets the streaming
-/// decoder keep a read cursor instead of shifting the whole buffer per key.
+/// Parses a key at [offset] without modifying [buffer].
+///
+/// Returns the key and consumed byte count, or `null` when [offset] is at or
+/// past the end of [buffer] or starts an incomplete escape or UTF-8 sequence.
+/// Lets the streaming decoder move a read cursor instead of shifting bytes.
 ({TeaKey key, int consumed})? parseKeyFromBufferAt(
   List<int> buffer,
   int offset,

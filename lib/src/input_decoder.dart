@@ -4,6 +4,8 @@ import 'key_buffer_parser.dart';
 import 'kitty_keyboard.dart';
 import 'msg.dart';
 
+/// Decodes terminal input bytes into [Msg]s. A sequence that is cut short
+/// stays in the decoder until the rest of it arrives.
 final class TerminalInputDecoder {
   final List<int> _buffer = <int>[];
   int _bufferStart = 0;
@@ -23,6 +25,9 @@ final class TerminalInputDecoder {
   /// How many bytes are undecoded now. The text of a paste is not counted.
   int get heldLength => _buffer.length - _bufferStart;
 
+  /// Adds [data] and returns the messages that it completes. Incomplete
+  /// sequences stay buffered for the next call; complete unrecognized ones
+  /// are dropped.
   List<Msg> feed(List<int> data) {
     _buffer.addAll(data);
     final out = <Msg>[];
@@ -201,9 +206,10 @@ final class TerminalInputDecoder {
   /// Escape key or the start of a sequence (e.g. arrow keys) not yet read.
   /// A second `ESC`, and an unfinished sequence that it starts, can follow.
   ///
-  /// The [Program] schedules a short timer after input; if no further bytes
-  /// arrive, it calls [takeLoneEscapeIfStillPending] to emit [KeyPressMsg] for
-  /// Escape without breaking split `ESC [`… sequences across stdin chunks.
+  /// Callers schedule a short timer after input; if no further bytes arrive,
+  /// they call [takeLoneEscapeIfStillPending] to emit [KeyPressMsg] for Escape
+  /// without breaking split `ESC [` sequences across stdin chunks. Always
+  /// false during a bracketed paste.
   bool get hasPendingLoneEscape =>
       !_inPaste &&
       (_startsWithTwoEscapes ||

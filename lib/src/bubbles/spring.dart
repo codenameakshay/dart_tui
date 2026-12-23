@@ -6,9 +6,10 @@ double fpsToDelta(num fps) => fps <= 0 ? 0 : 1 / fps;
 /// A damped-harmonic-oscillator for smooth, eased motion of a scalar value,
 /// inspired by Charm's [harmonica](https://github.com/charmbracelet/harmonica).
 ///
-/// Integrated with stable semi-implicit (symplectic) Euler — well-behaved for
-/// terminal animation at typical frame rates. Use it to ease a progress value,
-/// a scroll offset, or any number toward a moving target one frame at a time.
+/// Integrated with stable semi-implicit (symplectic) Euler. That is
+/// well-behaved for terminal animation at typical frame rates. Use it to
+/// ease a progress value, a scroll offset, or any number toward a moving
+/// target one frame at a time.
 ///
 /// ```dart
 /// final spring = Spring(fps: 60, frequency: 6, damping: 1);
@@ -17,10 +18,14 @@ double fpsToDelta(num fps) => fps <= 0 ? 0 : 1 / fps;
 /// (pos, vel) = spring.update(pos, vel, target);
 /// ```
 ///
-/// - [frequency] (Hz) controls how quickly it moves toward the target.
-/// - [damping] is the damping ratio: `< 1` under-damped (overshoots and
+/// - `frequency` (Hz) controls how quickly it moves toward the target.
+/// - `damping` is the damping ratio: `< 1` under-damped (overshoots and
 ///   oscillates), `1` critically damped, `> 1` over-damped (no overshoot).
 final class Spring {
+  /// A spring that is advanced [fps] times a second, toward a target at
+  /// [frequency] Hz and with the damping ratio [damping]. A negative
+  /// [frequency] or [damping] counts as 0. With an [fps] of 0 or less, the
+  /// spring does not move.
   Spring({
     required num fps,
     required double frequency,

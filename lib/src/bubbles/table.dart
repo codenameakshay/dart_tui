@@ -8,8 +8,15 @@ import 'style.dart';
 
 /// A column definition for [TableModel].
 final class TableColumn {
+  /// Creates a column with the header [title] and a [width] in terminal cells.
   const TableColumn({required this.title, required this.width});
+
+  /// The header text. It is cut to [width] when it is longer, and padded with
+  /// spaces when it is shorter.
   final String title;
+
+  /// The width of the column in terminal cells. Cells and the header are cut or
+  /// padded to it. The column separator is not part of it.
   final int width;
 }
 
@@ -20,6 +27,7 @@ typedef TableStyleFunc = Style? Function(int row, int col);
 
 /// Style configuration for [TableModel].
 final class TableStyles {
+  /// Creates the styles of the table. Each one defaults to no styling.
   const TableStyles({
     this.header = const Style(),
     this.selectedRow = const Style(),
@@ -45,7 +53,7 @@ final class TableStyles {
   /// the default row style.
   final TableStyleFunc? styleFunc;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const TableStyles defaults = TableStyles(
     header: Style(
       foregroundRgb: RgbColor(205, 214, 244), // Text
@@ -65,7 +73,17 @@ final class TableStyles {
 }
 
 /// Tabular data viewer with keyboard navigation.
+///
+/// ```dart
+/// final table = TableModel(
+///   columns: const [TableColumn(title: 'Name', width: 12)],
+///   rows: const [['alpha'], ['beta']],
+/// );
+/// ```
 final class TableModel extends Model {
+  /// Creates a table of [rows] under [columns]. The cursor starts on the first
+  /// row, and up to 10 rows are shown. A row with fewer cells than there are
+  /// columns shows empty cells, and extra cells are not drawn.
   TableModel({
     required this.columns,
     required this.rows,
@@ -76,20 +94,37 @@ final class TableModel extends Model {
     this.viewOffsetY = 0,
   });
 
+  /// The columns, from left to right.
   final List<TableColumn> columns;
+
+  /// The data rows, without the header. Each row is a list of cell texts.
   final List<List<String>> rows;
+
+  /// The 0-based index of the selected data row, not counting the header. A
+  /// cursor past the last row selects no row.
   final int cursor;
+
+  /// The 0-based index of the first data row shown. The keys and the clicks
+  /// move it so that the cursor stays on screen.
   final int scrollOffset;
+
+  /// The maximum number of data rows shown, not counting the header and
+  /// separator. The default is 10.
   final int height;
+
+  /// The colours of the header, the rows and the separators.
   final TableStyles styles;
 
   /// Vertical screen offset (rows) of this component's top edge.
   ///
-  /// Set by the parent to enable click-to-select mouse handling. The header
-  /// occupies rows 0–1 (header + separator), so data rows start at
-  /// `viewOffsetY + 2`. Leave at 0 when the component renders at the top.
+  /// Set by the parent to enable click-to-select mouse handling. The header and
+  /// separator take 2 rows, so data rows start at `viewOffsetY + 2`. Leave at 0
+  /// when the component renders at the top.
   final int viewOffsetY;
 
+  /// Returns a copy with the given fields changed. A parameter that is left
+  /// out, or null, keeps the current value. No field is nullable, so none needs
+  /// a clear parameter.
   TableModel copyWith({
     List<TableColumn>? columns,
     List<List<String>>? rows,
@@ -118,6 +153,11 @@ final class TableModel extends Model {
     return copyWith(cursor: newCursor, scrollOffset: newOffset);
   }
 
+  /// Moves the cursor through the data rows. It handles up/k and down/j (one
+  /// row), pgup and pgdown (by [height] rows), home and end (to the first and
+  /// last row), and the mouse wheel (one row). A left click on a data row
+  /// selects that row. [viewOffsetY] is the screen row of the table's top edge.
+  /// Returns a [TableModel] as [Model], so cast it. The command is always null.
   @override
   (Model, Cmd?) update(Msg msg) {
     if (msg is MouseClickMsg || msg is MouseWheelMsg) {
@@ -163,6 +203,9 @@ final class TableModel extends Model {
     }
   }
 
+  /// Draws the header, a separator line and the visible rows. The selected row
+  /// starts with a `›`. Each line starts with two cells, and the columns are
+  /// separated by ` │ `. The table draws no border.
   @override
   View view() {
     final b = StringBuffer();

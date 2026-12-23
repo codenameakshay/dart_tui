@@ -9,6 +9,8 @@ import 'style.dart';
 
 /// One bar of a [BarChartModel].
 final class ChartBar {
+  /// A bar named [label] with the length [value], in [style]. Without a
+  /// [style] it takes the first style of [ChartStyles.series].
   const ChartBar(this.label, this.value, {this.style});
 
   /// The name next to the bar. May hold wide characters and emoji.
@@ -47,15 +49,16 @@ enum BarChartDirection {
 /// A size of 0 or less gives an empty view. When space is short, the values go
 /// first, then the labels, then the axis; the bars stay to the end. Labels are
 /// cut to a third of the width (horizontal) or to the bar (vertical), and
-/// vertical bars show their values only when all of them fit. Bars have a gap of
-/// one cell between them when every bar fits with it.
+/// vertical bars show their values only when all of them fit. Bars have a gap
+/// of one cell between them when every bar fits with it.
 ///
 /// **Data.** Bars always start at zero, and negative values grow the other way
-/// from the axis. A value that is not zero always shows, however small. NaN
-/// has no bar and the value `n/a`; an infinite bar has the full length. Bars
-/// that do not fit are left out from the end, and counted where there is room
-/// for it, as in `+3 more`.
-/// Without bars the chart shows [emptyText].
+/// from the axis. A non-zero value always shows when its side of zero has cells
+/// in the scale, however small, unless one cell has to hold both sides of zero.
+/// NaN has no bar and the default value `n/a`; an infinite bar fills its side
+/// of the scale. Bars that do not fit are left out from the end, and counted
+/// where there is room for it, as in `+3 more`. Without bars the chart shows
+/// [emptyText].
 ///
 /// **Plain mode.** A program in plain mode prints the chart as it is. Use
 /// [plainText] for a log or a screen reader.

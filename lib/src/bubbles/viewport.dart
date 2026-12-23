@@ -10,18 +10,35 @@ import '../msg.dart';
 import '../view.dart';
 import 'style.dart';
 
+/// Builds the gutter text drawn before each row, such as a line number. The
+/// widest text it returns is reserved out of [ViewportModel.width]; shorter
+/// gutter strings are not padded.
 typedef ViewportGutterBuilder = String Function(ViewportGutterContext context);
+
+/// Returns the style of the text of one logical line, given its 0-based index.
+/// The style applies to every row of that line, not to the gutter.
 typedef ViewportLineStyleBuilder = Style Function(int lineIndex);
 
+/// What a [ViewportGutterBuilder] is told about one row.
 final class ViewportGutterContext {
+  /// Creates the context of one row.
   const ViewportGutterContext({
     required this.index,
     required this.totalLines,
     required this.isSoftWrap,
   });
 
+  /// The 0-based logical line of the row. A filler row from
+  /// [ViewportModel.fillHeight] gets its row number instead, which is past the
+  /// last line.
   final int index;
+
+  /// The number of logical lines in the content, not the number of wrapped
+  /// rows.
   final int totalLines;
+
+  /// Whether the row continues a wrapped line, so that it is not the first row
+  /// of its line.
   final bool isSoftWrap;
 
   @override
@@ -38,6 +55,7 @@ final class ViewportGutterContext {
 /// A range of graphemes in one line of the content, not counting escape
 /// sequences.
 final class ViewportHighlight {
+  /// Creates a highlight of the graphemes from [start] up to [end] on [line].
   const ViewportHighlight({
     required this.line,
     required this.start,
@@ -46,8 +64,15 @@ final class ViewportHighlight {
         assert(start >= 0),
         assert(end > start);
 
+  /// The 0-based logical line that holds the range.
   final int line;
+
+  /// The 0-based grapheme index of the first highlighted grapheme. Escape
+  /// sequences are not counted.
   final int start;
+
+  /// The grapheme index just after the last highlighted grapheme. The range
+  /// does not include [end].
   final int end;
 }
 
@@ -56,7 +81,14 @@ final class ViewportHighlight {
 /// The content can be styled text. Escape sequences take no cells, and every
 /// row opens and closes the colours and hyperlinks it shows, so they go on
 /// after a wrap and never run into the gutter or what is next to the pane.
+///
+/// ```dart
+/// var page = ViewportModel(content: 'one\ntwo\nthree', width: 40, height: 2);
+/// page = page.update(msg).$1 as ViewportModel;
+/// ```
 final class ViewportModel extends Model {
+  /// Creates a viewport that shows [content], wrapped at [width] cells and cut
+  /// to [height] rows. The defaults are an 80 by 24 area with soft wrap on.
   ViewportModel({
     this.content = '',
     this.width = 80,
@@ -110,11 +142,28 @@ final class ViewportModel extends Model {
         _rows = rows,
         _derived = derived;
 
+  /// The text to show. Lines are separated by `\n`, and styling escape
+  /// sequences are allowed. Empty content is one empty row.
   final String content;
+
+  /// The width of the area in terminal cells, gutter included. [view] draws
+  /// nothing when it is 0 or less.
   final int width;
+
+  /// The number of rows the area shows. [view] draws nothing when it is 0 or
+  /// less.
   final int height;
+
+  /// The 0-based index of the first visible row, counted in wrapped rows.
+  /// [scrollTo] keeps it in range, but the constructor does not.
   final int yOffset;
+
+  /// The 0-based index of the first visible column, in terminal cells. It is
+  /// used only without [softWrap].
   final int xOffset;
+
+  /// Whether long lines wrap at [width]. When false, each line is one row, and
+  /// [xOffset] scrolls it sideways.
   final bool softWrap;
 
   /// Whether [softWrap] breaks lines at ASCII spaces (`' '`) instead of at
@@ -127,17 +176,50 @@ final class ViewportModel extends Model {
   /// a word. Spaces that do not fit there are not drawn, but still count for
   /// [ViewportHighlight] and search.
   final bool wordWrap;
+
+  /// Whether [view] adds empty rows, so that it always returns [height] rows. A
+  /// filler row has the gutter and no text.
   final bool fillHeight;
+
+  /// Builds the gutter drawn before each row, or null for no gutter. See
+  /// [ViewportGutterBuilder].
   final ViewportGutterBuilder? gutterBuilder;
+
+  /// Returns the style of each logical line's text, or null for none. See
+  /// [ViewportLineStyleBuilder].
   final ViewportLineStyleBuilder? lineStyleBuilder;
+
+  /// The style of a highlight that is not selected. The default is underlined.
   final Style highlightStyle;
+
+  /// The style of the selected highlight. The default is reverse video.
   final Style selectedHighlightStyle;
+
+  /// Whether the mouse wheel scrolls the viewport. The default is true.
   final bool mouseWheelEnabled;
+
+  /// The number of rows that one wheel step scrolls. The default is 3.
   final int mouseWheelDelta;
+
+  /// The number of cells that the left and right keys and the wheel scroll
+  /// sideways. The default is 6. It has no effect with [softWrap].
   final int horizontalStep;
+
+  /// The highlighted ranges, in the order that [highlightNext] steps through
+  /// them. [withHighlights] and [withSearch] set this list. The constructor
+  /// copies the list without checking it.
   final List<ViewportHighlight> highlights;
+
+  /// The index in [highlights] of the selected range, or -1 for none. The
+  /// default is -1.
   final int selectedHighlightIndex;
+
+  /// The query of the last [withSearch] call. It is empty after [setContent],
+  /// [withHighlights], or [clearHighlights].
   final String searchQuery;
+
+  /// Whether the last [withSearch] matched letter case exactly. The default is
+  /// false.
   final bool searchCaseSensitive;
 
   final List<String> _logicalLines;
@@ -170,11 +252,23 @@ final class ViewportModel extends Model {
   /// The columns of the content that show at once: [width] without the gutter.
   int get visibleColumns => _visibleContentWidth;
 
+  /// The number of lines in the content, split at each `\n`.
   int get logicalLineCount => _logicalLines.length;
+
+  /// Whether the first row is showing, which is true when [yOffset] is 0 or
+  /// less.
   bool get atTop => yOffset <= 0;
+
+  /// Whether the last row is showing, with no rows left below it.
   bool get atBottom => yOffset >= _maxYOffset;
+
+  /// How far down the content is scrolled, from 0.0 at the top to 1.0 at the
+  /// bottom. It is 1.0 when all rows fit in [height].
   double get scrollPercent =>
       totalLines <= height ? 1.0 : yOffset.clamp(0, _maxYOffset) / _maxYOffset;
+
+  /// How far right the content is scrolled, from 0.0 to 1.0. It is 1.0 when no
+  /// line is wider than the area. Use it only without [softWrap].
   double get horizontalScrollPercent =>
       _maxXOffset == 0 ? 1.0 : xOffset.clamp(0, _maxXOffset) / _maxXOffset;
 
@@ -264,6 +358,8 @@ final class ViewportModel extends Model {
     );
   }
 
+  /// Returns a viewport that shows [newContent] from the top left. It clears
+  /// the highlights and the search.
   ViewportModel setContent(String newContent) => _copy(
         content: newContent,
         yOffset: 0,
@@ -273,16 +369,30 @@ final class ViewportModel extends Model {
         searchQuery: '',
       );
 
+  /// Returns a viewport whose first visible row is [line], 0-based and counted
+  /// in wrapped rows. [line] is clamped so that the view stops at the last full
+  /// page.
   ViewportModel scrollTo(int line) =>
       _copy(yOffset: line.clamp(0, _maxYOffset));
+
+  /// Returns a viewport scrolled by [delta] rows: down for a positive value, up
+  /// for a negative one. The result is clamped as in [scrollTo].
   ViewportModel scrollBy(int delta) => scrollTo(yOffset + delta);
+
+  /// Returns a viewport scrolled left by [columns] cells, to no less than the
+  /// left edge. A negative count is treated as 0. It does nothing with
+  /// [softWrap].
   ViewportModel scrollLeft(int columns) =>
       _withXOffset(xOffset - columns.clamp(0, _maxXOffset));
+
+  /// Returns a viewport scrolled right by [columns] cells, clamped so the view
+  /// stops at the end of the longest line. A negative count is treated as 0. It
+  /// does nothing with [softWrap].
   ViewportModel scrollRight(int columns) =>
       _withXOffset(xOffset + columns.clamp(0, _maxXOffset));
 
-  /// Scrolls sideways so that [column] is the first one that shows. Does
-  /// nothing with [softWrap].
+  /// Scrolls sideways so that [column] is the first one that shows, clamped
+  /// between 0 and the end of the longest line. Does nothing with [softWrap].
   ViewportModel scrollToColumn(int column) => _withXOffset(column);
 
   /// The same content, options and highlights in another size.
@@ -310,6 +420,11 @@ final class ViewportModel extends Model {
     return _copy(xOffset: offset.clamp(0, _maxXOffset));
   }
 
+  /// Returns a viewport with the [ranges] highlighted, and the range at
+  /// [selectedIndex] selected and scrolled into view. Ranges that name a line
+  /// or a grapheme outside the content are dropped, and [selectedIndex] is
+  /// clamped to the ranges that remain. With no ranges left, the result has no
+  /// highlights.
   ViewportModel withHighlights(
     List<ViewportHighlight> ranges, {
     int selectedIndex = 0,
@@ -328,6 +443,10 @@ final class ViewportModel extends Model {
     )._ensureSelectedVisible();
   }
 
+  /// Returns a viewport that highlights each literal match of [query] and
+  /// selects the first one, scrolled into view. Matches ignore letter case
+  /// unless [caseSensitive] is true, and they do not overlap. An empty query
+  /// clears the highlights.
   ViewportModel withSearch(
     String query, {
     bool caseSensitive = false,
@@ -350,18 +469,26 @@ final class ViewportModel extends Model {
     )._ensureSelectedVisible();
   }
 
+  /// Returns a viewport without highlights or a search query. The scroll
+  /// position stays as it is.
   ViewportModel clearHighlights() => _copy(
         highlights: const <ViewportHighlight>[],
         selectedHighlightIndex: -1,
         searchQuery: '',
       );
 
+  /// Returns a viewport that selects the next highlight and scrolls it into
+  /// view. After the last one it wraps to the first. With no highlights it
+  /// returns this.
   ViewportModel highlightNext() {
     if (highlights.isEmpty) return this;
     final next = (selectedHighlightIndex + 1) % highlights.length;
     return _copy(selectedHighlightIndex: next)._ensureSelectedVisible();
   }
 
+  /// Returns a viewport that selects the previous highlight and scrolls it into
+  /// view. Before the first one it wraps to the last. With no highlights it
+  /// returns this.
   ViewportModel highlightPrevious() {
     if (highlights.isEmpty) return this;
     final current = selectedHighlightIndex < 0 ? 0 : selectedHighlightIndex;
@@ -417,6 +544,19 @@ final class ViewportModel extends Model {
     return _copy(yOffset: nextY, xOffset: nextX);
   }
 
+  /// Scrolls the viewport. Other messages come back unchanged.
+  ///
+  /// - up/k and down/j: one row.
+  /// - pgup/ctrl+b and pgdown/ctrl+f/space: a page of [height] rows.
+  /// - home/g and end/G: the top and the bottom.
+  /// - left and right: [horizontalStep] cells, only without [softWrap].
+  /// - The mouse wheel, when [mouseWheelEnabled] is true (also when the pointer
+  ///   is elsewhere): [mouseWheelDelta] rows. Horizontal wheel events, or Shift
+  ///   with the vertical wheel, scroll sideways by [horizontalStep] cells when
+  ///   [softWrap] is false.
+  ///
+  /// The model it returns is a [ViewportModel], typed as [Model], so cast it.
+  /// The command is always null.
   @override
   (Model, Cmd?) update(Msg msg) {
     if (msg is MouseWheelMsg && mouseWheelEnabled) {
@@ -454,6 +594,10 @@ final class ViewportModel extends Model {
     };
   }
 
+  /// Draws up to [height] rows from [yOffset], wrapped to fit [width] (with
+  /// [softWrap]) or sliced from [xOffset], after any gutter. It draws nothing
+  /// when [width] or [height] is 0 or less; otherwise [fillHeight] pads to
+  /// [height] rows. The text has no border, title or status line.
   @override
   View view() {
     if (width <= 0 || height <= 0) return newView('');
@@ -880,7 +1024,8 @@ final class _ViewportRow {
   final int logicalIndex;
 
   /// The graphemes of the line that this row covers, without escape sequences.
-  /// [drawnEnd] stops before trailing spaces omitted by [ViewportModel.wordWrap].
+  /// [drawnEnd] stops before trailing spaces omitted by
+  /// [ViewportModel.wordWrap].
   final int start;
   final int end;
   final int drawnEnd;

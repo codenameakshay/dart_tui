@@ -33,21 +33,28 @@ const _usualImports = [
 /// Text before and after a snippet.
 const _shapes = {
   'library': ('', ''),
-  'statements': (
-    'class Snippet extends App { Future<dynamic> onStatements(msg) async {',
-    '}}'
-  ),
+  'statements': ('class Snippet extends App { onStatements(msg) async {', '}}'),
   'cases': (
-    'class Snippet extends App { dynamic onCases(msg) { switch (msg) {',
-    '}}}'
+    'class Snippet extends App { onCases(msg) { switch (msg) {',
+    '} return (this, null); }}'
   ),
   'expression': ('final snippet = ', ';'),
   'members': ('class Snippet extends App {', '}'),
   'command members': ('class Snippet extends AppCommand {', '}'),
 };
 
-/// Not errors for the analyzer, but wrong in a snippet: a misspelt override.
-const _alsoWrong = {'OVERRIDE_ON_NON_OVERRIDING_MEMBER'};
+/// Analyzer warnings that mean a snippet is wrong.
+const _alsoWrong = {
+  'OVERRIDE_ON_NON_OVERRIDING_MEMBER',
+  'UNDEFINED_SHOWN_NAME',
+  'UNDEFINED_HIDDEN_NAME',
+  'PATTERN_NEVER_MATCHES_VALUE_TYPE',
+  'UNNECESSARY_TYPE_CHECK_FALSE',
+  'CAST_FROM_NULL_ALWAYS_FAILS',
+  'INVALID_USE_OF_INTERNAL_MEMBER',
+  'INVALID_USE_OF_PROTECTED_MEMBER',
+  'INVALID_USE_OF_VISIBLE_FOR_TESTING_MEMBER',
+};
 
 class Snippet {
   Snippet(this.file, this.line, this.code, {this.marked = false});
@@ -68,13 +75,13 @@ List<Snippet> snippetsOf(String file, String source) =>
         : _fencedSnippets(file, source, comments: p.extension(file) == '.dart');
 
 final _doc = RegExp(r'^\s*/// ?');
-final _fence = RegExp(r'^(\s*)```+\s*(.*)$');
+final _fence = RegExp(r'^(\s*)(`{3,}|~{3,})\s*(.*)$');
 
 List<Snippet> _fencedSnippets(String file, String source,
     {required bool comments}) {
   final found = <Snippet>[];
   List<String>? open;
-  var info = '', indent = 0, start = 0;
+  var info = '', indent = 0, start = 0, fenceChar = '', fenceLen = 0;
   for (final (i, raw) in LineSplitter.split(source).indexed) {
     if (comments && !raw.startsWith(_doc)) {
       if (open != null) throw FormatException('$file:$start: open code block');
@@ -85,13 +92,19 @@ List<Snippet> _fencedSnippets(String file, String source,
     if (open == null) {
       if (fence == null) continue;
       open = [];
-      info = fence[2]!.trim();
       indent = fence[1]!.length;
+      fenceChar = fence[2]![0];
+      fenceLen = fence[2]!.length;
+      info = fence[3]!.trim();
       start = i + 2;
-    } else if (fence != null && fence[2]!.isEmpty) {
+    } else if (fence != null &&
+        fence[3]!.trim().isEmpty &&
+        fence[2]![0] == fenceChar &&
+        fence[2]!.length >= fenceLen) {
       final [language, ...rest] = info.split(RegExp(r'\s+'));
+      final lang = language.toLowerCase();
       // dartdoc shows a block without a language as Dart.
-      if (language == 'dart' || (comments && language.isEmpty)) {
+      if (lang == 'dart' || (comments && lang.isEmpty)) {
         found.add(Snippet(file, start, open.join('\n'),
             marked: rest.contains('skip-check')));
       }
@@ -119,7 +132,14 @@ List<Snippet> _websiteSnippets(String file, String source) {
                 .length +
             1,
         match[2]!.replaceAllMapped(
-            RegExp(r'\\([\s\S])'), (m) => m[1] == 'n' ? '\n' : m[1]!),
+          RegExp(r'\\([\s\S])'),
+          (m) => switch (m[1]!) {
+            'n' => '\n',
+            'r' => '\r',
+            't' => '\t',
+            final c => c,
+          },
+        ),
         marked: match[1]!.contains('skip-check'),
       ),
   ];
@@ -131,31 +151,92 @@ List<Snippet> _websiteSnippets(String file, String source) {
   return found;
 }
 
-/// [snippet] as a library in the shape [before] ... [after]. The code keeps
-/// its lines, so line n of the snippet is line n + 1 here.
-String libraryOf(Snippet snippet, (String, String) shape) {
-  final imports = <String>[];
-  final body = [
-    for (final line in snippet.code.split('\n'))
-      if (line.startsWith('import '))
-        () {
-          // The reader's own package: its names are in the context file.
-          if (!line.contains('package:my_app/')) imports.add(line);
-          return '';
-        }()
-      else
-        line,
-  ];
-  if (!imports.any((line) => line.contains('package:'))) {
-    imports.addAll([for (final uri in _usualImports) "import '$uri';"]);
+final _lineComment = RegExp(r'//.*$');
+
+class _Compiled {
+  _Compiled(this.source, this.wrapperLine, this.headerLines);
+  final String source;
+  final int wrapperLine;
+  final int headerLines;
+
+  int sourceLine(Snippet snippet, int generatedLine) {
+    if (generatedLine <= 1) return snippet.line;
+    if (wrapperLine == 0 || generatedLine < wrapperLine) {
+      return snippet.line + generatedLine - 2;
+    }
+    if (generatedLine == wrapperLine) return snippet.line + headerLines;
+    return snippet.line + generatedLine - 3;
   }
-  final (before, after) = shape;
-  imports.addAll([
-    "import 'context.dart';",
-  ]);
-  return "${imports.join(' ')} $before\n"
-      '${body.join('\n')}\n$after\n';
 }
+
+/// Splits leading import directives (including multiline ones) from [lines].
+(List<String> header, List<String> body, bool hasPackageImport) _splitImports(
+  List<String> lines,
+) {
+  final header = <String>[];
+  var hasPackageImport = false;
+  var i = 0;
+  while (i < lines.length) {
+    final trimmed = lines[i].trimLeft();
+    if (trimmed.isEmpty || trimmed.startsWith('//')) {
+      header.add(lines[i]);
+      i++;
+      continue;
+    }
+    if (!trimmed.startsWith('import ')) break;
+    final directive = <String>[];
+    while (i < lines.length) {
+      directive.add(lines[i]);
+      final withoutComment =
+          lines[i].replaceFirst(_lineComment, '').trimRight();
+      i++;
+      if (withoutComment.endsWith(';')) break;
+    }
+    final joined = directive.join('\n');
+    // The reader's own package: its names are in the context file.
+    if (joined.contains('package:my_app/')) {
+      for (var k = 0; k < directive.length; k++) {
+        header.add('');
+      }
+    } else {
+      if (joined.contains('package:')) hasPackageImport = true;
+      header.addAll(directive);
+    }
+  }
+  // Trailing blank or comment lines belong to the body when no imports came
+  // before them, or keep them right above the body.
+  return (header, lines.sublist(i), hasPackageImport);
+}
+
+_Compiled _compile(Snippet snippet, (String, String) shape) {
+  final lines = snippet.code.split('\n');
+  final (header, body, hasPackageImport) = _splitImports(lines);
+  final autoImports = [
+    if (!hasPackageImport)
+      for (final uri in _usualImports) "import '$uri';",
+    "import 'context.dart';",
+  ].join(' ');
+  final (before, after) = shape;
+  if (before.isEmpty) {
+    final allLines = [...header, ...body];
+    return _Compiled('$autoImports\n${allLines.join('\n')}\n$after\n', 0, 0);
+  }
+  final wrapperLine = 2 + header.length;
+  final out = StringBuffer()..writeln(autoImports);
+  for (final line in header) {
+    out.writeln(line);
+  }
+  out.writeln(before);
+  for (final line in body) {
+    out.writeln(line);
+  }
+  out.writeln(after);
+  return _Compiled('$out', wrapperLine, header.length);
+}
+
+/// [snippet] as a library in the shape [before] ... [after].
+String libraryOf(Snippet snippet, (String, String) shape) =>
+    _compile(snippet, shape).source;
 
 Future<int> check(List<Snippet> snippets) async {
   final root = p.dirname(p.dirname(p.fromUri(Platform.script)));
@@ -172,20 +253,32 @@ Future<int> check(List<Snippet> snippets) async {
         if (!snippet.marked) snippet,
     ];
     final shapes = _shapes.entries.toList();
-    // An override outside a class is a member, not a function, and only a
-    // snippet with a clause is reported as one.
+    // An override outside a class is a member, not a function; a top-level
+    // main() is a library, not a local function; and only a snippet with a
+    // clause is reported as one.
     final override = RegExp(r'^@override', multiLine: true);
     final clause = RegExp(r'^(case |default:)', multiLine: true);
-    bool fits(String shape, String code) =>
-        shape.endsWith('members') ||
-        !override.hasMatch(code) && (shape != 'cases' || clause.hasMatch(code));
+    final topMain = RegExp(
+      r'^(?:(?:Future<[^>]+>|void)\s+)?main\s*\(',
+      multiLine: true,
+    );
+    bool fits(String shape, String code) {
+      if (topMain.hasMatch(code)) return shape == 'library';
+      return shape.endsWith('members') ||
+          !override.hasMatch(code) &&
+              (shape != 'cases' || clause.hasMatch(code));
+    }
+
+    final compiled = <String, _Compiled>{};
     for (final (i, snippet) in checked.indexed) {
       for (final (j, shape) in shapes.indexed) {
-        File(p.join(dir.path, 's${i}_$j.dart'))
-            .writeAsStringSync(libraryOf(snippet, shape.value));
+        final name = 's${i}_$j.dart';
+        final unit = _compile(snippet, shape.value);
+        compiled[name] = unit;
+        File(p.join(dir.path, name)).writeAsStringSync(unit.source);
       }
     }
-    final errors = await _analyze(dir.path);
+    final errors = await _analyze(dir.path, compiled);
     if (errors['context.dart'] case final broken?) {
       stderr.writeln('tool/snippet_context.dart does not compile:');
       broken.forEach(stderr.writeln);
@@ -197,21 +290,25 @@ Future<int> check(List<Snippet> snippets) async {
       final byShape = [
         for (var j = 0; j < shapes.length; j++)
           if (fits(shapes[j].key, snippet.code))
-            (shapes[j].key, errors['s${i}_$j.dart'] ?? const <_Error>[]),
+            (
+              shapes[j].key,
+              compiled['s${i}_$j.dart']!,
+              errors['s${i}_$j.dart'] ?? const <_Error>[],
+            ),
       ];
-      if (byShape.any((shape) => shape.$2.isEmpty)) continue;
+      if (byShape.any((shape) => shape.$3.isEmpty)) continue;
       failed++;
       // The shape that fits best has the fewest syntax errors.
       byShape.sort((a, b) {
-        int syntax((String, List<_Error>) s) =>
-            s.$2.where((error) => error.isSyntax).length;
+        int syntax((String, _Compiled, List<_Error>) s) =>
+            s.$3.where((error) => error.isSyntax).length;
         final order = syntax(a).compareTo(syntax(b));
-        return order != 0 ? order : a.$2.length.compareTo(b.$2.length);
+        return order != 0 ? order : a.$3.length.compareTo(b.$3.length);
       });
-      final (shape, best) = byShape.first;
+      final (shape, unit, best) = byShape.first;
       print('${snippet.file}:${snippet.line}: checked as $shape');
       for (final error in best.take(5)) {
-        print('  line ${snippet.line + error.line - 2}: $error');
+        print('  line ${unit.sourceLine(snippet, error.line)}: $error');
       }
       if (best.length > 5) print('  and ${best.length - 5} more');
     }
@@ -262,7 +359,10 @@ class _Error {
 }
 
 /// The errors of the files in [dir], by file name.
-Future<Map<String, List<_Error>>> _analyze(String dir) async {
+Future<Map<String, List<_Error>>> _analyze(
+  String dir,
+  Map<String, _Compiled> compiled,
+) async {
   final result = await Process.run(
       Platform.resolvedExecutable, ['analyze', '--format=machine', dir],
       stdoutEncoding: utf8, stderrEncoding: utf8);
@@ -276,12 +376,17 @@ Future<Map<String, List<_Error>>> _analyze(String dir) async {
     if (match == null) continue;
     rows++;
     if (match[1] != 'ERROR' && !_alsoWrong.contains(match[3])) continue;
-    // The class around a piece, on line 1, need not be complete. It is not
-    // abstract, or `NoSuchModel();` would be an abstract method.
-    if (match[5] == '1' && match[3]!.startsWith('NON_ABSTRACT_CLASS')) continue;
     final file = p.basename(match[4]!.replaceAll(r'\\', r'\'));
-    (errors[file] ??= [])
-        .add(_Error(match[2]!, int.parse(match[5]!), match[6]!));
+    final lineNumber = int.parse(match[5]!);
+    // The class around a piece need not be complete. It is not abstract, or
+    // `NoSuchModel();` would be an abstract method.
+    final wrapperLine = compiled[file]?.wrapperLine ?? 0;
+    if (wrapperLine != 0 &&
+        lineNumber == wrapperLine &&
+        match[3]!.startsWith('NON_ABSTRACT_CLASS')) {
+      continue;
+    }
+    (errors[file] ??= []).add(_Error(match[2]!, lineNumber, match[6]!));
   }
   if (rows == 0 && result.exitCode != 0) {
     throw StateError('dart analyze failed:\n${result.stdout}${result.stderr}');

@@ -415,7 +415,7 @@ Future<bool?> ask() => Program().runForResult<bool>(YesOrNo());`,
         code: `quit; // end the program
 interrupt; // also ends the program and sends InterruptMsg instead of QuitMsg
 tick(const Duration(seconds: 1), (time) => TickMsg(time)); // once
-every(const Duration(seconds: 1), (time) => TickMsg(time)); // once, on the next full second
+every(const Duration(seconds: 1), (time) => TickMsg(time)); // once, on the next full second. Return it again for more
 batch([image.init(), requestBackgroundColor]); // both at the same time
 sequence([setWindowTitle('Saving'), quit]); // one after the other
 execProcess('vim', ['notes.txt']); // give the terminal to another program

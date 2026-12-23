@@ -12,10 +12,20 @@ import 'dart:collection';
 import '../ansi_state.dart' show stripAnsiSequences;
 
 /// The lists of the inspector.
-enum LogTab { messages, commands, frames }
+enum LogTab {
+  /// Messages seen by the app, plus program and connection markers.
+  messages,
+
+  /// Commands that the app ran.
+  commands,
+
+  /// Rendered frames.
+  frames
+}
 
 /// One row of a list.
 final class LogEntry {
+  /// Creates an entry for [tab], at the time [at].
   LogEntry({
     required this.tab,
     required this.at,
@@ -28,21 +38,26 @@ final class LogEntry {
     this.fields = const [],
   });
 
+  /// The list the entry belongs to.
   final LogTab tab;
+
+  /// When the event happened.
   final DateTime at;
 
   /// The row without its time: `KeyPressMsg enter`.
   final String title;
 
-  /// How long the update, the command or the render took; null when it does
-  /// not apply.
+  /// How long the update, command or render took, in microseconds; null when
+  /// it does not apply.
   final int? micros;
 
   /// A failed command, or a frame that took longer than 16 ms.
   final bool warn;
 
-  /// A message's id, and for a command the id of the message that caused it.
+  /// A message's id, or null for other entries.
   final String? id;
+
+  /// The id of the message that caused this command, or null.
   final String? causeId;
 
   /// The result or error of a command; null for other entries.
@@ -57,30 +72,50 @@ final class LogEntry {
 
 /// The state of the connection to the app.
 enum LinkState {
+  /// Looking for the app.
   connecting('connecting'),
+
+  /// The app has not started yet.
   starting('waiting for the app to start'),
+
+  /// The app runs, but no Program has registered the inspector extension.
   noProgram('waiting for a Program (the app needs dart_tui 3.6.0 or later)'),
+
+  /// Events are arriving.
   connected('connected'),
+
+  /// Connected, but the app does not answer.
   busy('the app does not answer'),
+
+  /// The app stopped. The link waits for `dart_tui dev` to run again.
   ended('the app ended; waiting for dart_tui dev'),
+
+  /// The app cannot be reached. The link keeps trying.
   unreachable('cannot reach the app; start dart_tui dev again');
 
+  /// Creates a state with its [text] for the inspector.
   const LinkState(this.text);
+
+  /// The text the inspector shows for this state.
   final String text;
 }
 
 /// The history of a `dart_tui devtools` session, across restarts of the app.
 final class InspectLog {
-  /// [limit] is how many entries each list keeps; older ones go first.
+  /// Creates a log where each list keeps up to [limit] entries (default
+  /// 2000), dropping the oldest first. Throws [RangeError] if [limit] is
+  /// negative.
   InspectLog({this.limit = 2000}) {
     RangeError.checkNotNegative(limit, 'limit');
   }
 
+  /// How many entries each list keeps; the oldest go first.
   final int limit;
   final Map<LogTab, ListQueue<LogEntry>> _entries = {
     for (final tab in LogTab.values) tab: ListQueue<LogEntry>(),
   };
 
+  /// The state of the connection to the app.
   LinkState state = LinkState.connecting;
 
   /// The model types of the running programs, or null before the first
@@ -90,8 +125,10 @@ final class InspectLog {
   /// Events that the app did not send because there were too many.
   int dropped = 0;
 
+  /// The entries of [tab], oldest first.
   List<LogEntry> entries(LogTab tab) => _entries[tab]!.toList();
 
+  /// Adds [entry] to its list, and drops the oldest entries past [limit].
   void add(LogEntry entry) {
     final list = _entries[entry.tab]!..add(entry);
     while (list.length > limit) {
@@ -99,6 +136,7 @@ final class InspectLog {
     }
   }
 
+  /// Empties every list, and resets [dropped].
   void clear() {
     dropped = 0;
     for (final list in _entries.values) {

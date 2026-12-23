@@ -99,4 +99,83 @@ getWidht('x');` },
     expect(odd.exitCode, isNot(0));
     expect(odd.stderr, contains('read 0 of 1 Dart snippets'));
   });
+
+  test('catches wrong members on list and wrong return types in cases',
+      () async {
+    final result = await _check(
+        'g.md',
+        [
+          _block('list.noSuchMember();'),
+          _block("case KeyPressMsg(key: 'q'):\n  return (this, quit());"),
+        ].join());
+    expect(result.exitCode, 1, reason: '${result.stdout}${result.stderr}');
+    expect(result.stdout, contains('2 snippets: 0 right, 2 wrong'));
+  });
+
+  test('checks main() snippets as libraries, not inside App', () async {
+    final result = await _check(
+        'h.md',
+        _block(
+            "import 'package:dart_tui/cli.dart';\n\nvoid main() {\n  print(view());\n}"));
+    expect(result.exitCode, 1, reason: '${result.stdout}${result.stderr}');
+    expect(result.stdout, contains('1 snippets: 0 right, 1 wrong'));
+  });
+
+  test('refuses analyzer warnings for impossible types and unknown exports',
+      () async {
+    final result = await _check(
+        'i.md',
+        [
+          _block(
+              "import 'package:dart_tui/dart_tui.dart' show NoSuchSymbol;\nfinal x = 1;"),
+          _block(
+              "final s = 'hi';\nswitch (s) {\n  case int():\n    print(s);\n}"),
+          _block('final s = null as String;\nprint(s);'),
+        ].join());
+    expect(result.exitCode, 1, reason: '${result.stdout}${result.stderr}');
+    expect(result.stdout, contains('3 snippets: 0 right, 3 wrong'));
+  });
+
+  test('handles 4-backtick fences, tilde fences and uppercase dart info',
+      () async {
+    final result = await _check(
+        'j.md',
+        [
+          '````dart\nfinal s = """\n```\n""";\nNoSuchFn();\n````\n',
+          '~~~dart\nNoSuchFn();\n~~~\n',
+          '```Dart\nNoSuchFn();\n```\n',
+        ].join('\n'));
+    expect(result.exitCode, 1, reason: '${result.stdout}${result.stderr}');
+    expect(result.stdout, contains('3 snippets: 0 right, 3 wrong'));
+  });
+
+  test('handles multiline imports, import-like strings and import line numbers',
+      () async {
+    final good = await _check(
+        'k.md',
+        [
+          _block("import 'package:dart_tui/dart_tui.dart'\n"
+              '    show Style;\n'
+              'const s = Style();'),
+          _block("const text = '''\n"
+              "import 'package:no_such_pkg/x.dart';\n"
+              "''';"),
+        ].join('\n'));
+    expect(good.exitCode, 0, reason: '${good.stdout}${good.stderr}');
+    expect(good.stdout, contains('2 snippets: 2 right, 0 wrong'));
+
+    final bad = await _check(
+        'l.md',
+        'Intro.\n\n'
+            "```dart\nimport 'package:dart_tui/no_such.dart';\nvoid main() {}\n```\n");
+    expect(bad.exitCode, 1, reason: '${bad.stdout}${bad.stderr}');
+    expect(bad.stdout, contains('line 4:'));
+  });
+
+  test('unescapes tabs and carriage returns in website snippets', () async {
+    final result = await _check(
+        'm.ts', r'''{ lang: "dart", code: `final x = 1;\tfinal y = 2;\r` }''');
+    expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+    expect(result.stdout, contains('1 snippets: 1 right, 0 wrong'));
+  });
 }

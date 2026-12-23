@@ -19,8 +19,10 @@ enum EchoMode {
   none,
 }
 
-/// Style configuration for [TextInputModel] and [TextAreaModel].
+/// Style configuration for [TextInputModel].
 final class InputStyles {
+  /// Creates styles for the label, the focused label, the text, the placeholder
+  /// and the suggestion.
   const InputStyles({
     this.label = const Style(),
     this.focusedLabel = const Style(),
@@ -29,12 +31,16 @@ final class InputStyles {
     this.suggestion = const Style(),
   });
 
+  /// Returns [dark] when [isDark] is true, and [light] otherwise.
   factory InputStyles.forDarkBackground(bool isDark) => isDark ? dark : light;
 
+  /// Picks [dark] or [light] from a packed RGB background colour, such as the
+  /// `rgb` of `BackgroundColorMsg`. A colour with a luminance under 128 counts
+  /// as dark.
   factory InputStyles.forBackground(int rgb) =>
       InputStyles.forDarkBackground(isDarkRgb(rgb));
 
-  /// Applied to the label when unfocused.
+  /// Applied to the label when unfocused and the value is not empty.
   final Style label;
 
   /// Applied to the label when the field is focused.
@@ -43,14 +49,15 @@ final class InputStyles {
   /// Applied to the typed text.
   final Style text;
 
-  /// Applied to the placeholder when value is empty and unfocused. Where its
-  /// colour is not written, such as with `NO_COLOR`, it is faint.
+  /// Applied to the label and placeholder when value is empty and unfocused.
+  /// Where its colour is not written, such as with `NO_COLOR`, it is faint.
   final Style placeholder;
 
   /// Applied to the autocomplete suggestion after the text. Where its colour is
   /// not written, such as with `NO_COLOR`, it is faint, like [placeholder].
   final Style suggestion;
 
+  /// Colours for a dark terminal background.
   static const InputStyles dark = InputStyles(
     label: Style(
       foregroundRgb: RgbColor(166, 173, 200), // Subtext0
@@ -72,6 +79,7 @@ final class InputStyles {
     ),
   );
 
+  /// Colours for a light terminal background.
   static const InputStyles light = InputStyles(
     label: Style(foregroundRgb: RgbColor(108, 111, 133)),
     focusedLabel: Style(
@@ -92,8 +100,16 @@ final class InputStyles {
   static const InputStyles defaults = dark;
 }
 
-/// Single-line text field with full Bubbletea-compatible feature set.
+/// Single-line text field with autocomplete, a grapheme limit, and three echo
+/// modes: normal, password and hidden.
+///
+/// ```dart
+/// var name = TextInputModel(label: 'Name', placeholder: 'Ada');
+/// name = name.update(msg).$1 as TextInputModel;
+/// ```
 final class TextInputModel extends Model {
+  /// Creates an empty, focused field with no label, no limit and no
+  /// suggestions. The cursor starts before the first grapheme.
   TextInputModel({
     this.value = '',
     this.cursorPos = 0,
@@ -127,35 +143,53 @@ final class TextInputModel extends Model {
         _matchedSuggestionsCache = matchedSuggestionsCache,
         assert(suggestionIndex >= 0, 'suggestionIndex must not be negative');
 
+  /// The text in the field. [charLimit] and [cursorPos] count graphemes, so
+  /// one visible character counts once even across several code units.
   final String value;
 
   /// Grapheme index within [value] (zero is before the first grapheme).
   final int cursorPos;
 
+  /// The text drawn when the value is empty and the field is not focused.
   final String placeholder;
+
+  /// The text drawn before the field, followed by a space. Empty for no label.
+  /// Its width counts toward the cursor position.
   final String label;
+
+  /// How the value is drawn: as typed ([EchoMode.normal]), as bullets
+  /// ([EchoMode.password]), or not at all ([EchoMode.none]).
   final EchoMode echoMode;
 
-  /// Maximum number of characters. 0 = unlimited.
+  /// Maximum number of graphemes in the value. 0 means no limit.
   final int charLimit;
 
+  /// Whether the field takes typed text and pasted text. Editing keys still
+  /// work when it is false, and so does Enter.
   final bool focused;
 
-  /// Optional validation called on Enter. Return `false` to reject input and
-  /// emit [ValidationFailedMsg].
+  /// Optional check run on Enter. When it returns false, Enter emits a
+  /// [ValidationFailedMsg] and the value stays as it is.
   final bool Function(String value)? validate;
 
   /// Suggested completions. Prefix matches retain this ordering; the selected
-  /// match is shown with [InputStyles.suggestion] and accepted with Tab.
+  /// match is shown with [InputStyles.suggestion] and accepted with Tab. The
+  /// match is drawn only in normal echo mode.
   final List<String> suggestions;
 
-  /// Requested selection within [matchedSuggestions].
+  /// Requested selection within [matchedSuggestions]. Must not be negative
+  /// (asserted).
   final int suggestionIndex;
 
+  /// The colours of the label, the text, the placeholder and the suggestion.
   final InputStyles styles;
   List<String>? _graphemesCache;
   List<String>? _matchedSuggestionsCache;
 
+  /// Returns a copy with the given fields changed. A parameter that is left
+  /// out, or null, keeps the current value. [validate] cannot be cleared.
+  /// Passing [value] or [suggestions] resets [suggestionIndex] to 0, unless
+  /// [suggestionIndex] is passed too.
   TextInputModel copyWith({
     String? value,
     int? cursorPos,
@@ -196,6 +230,9 @@ final class TextInputModel extends Model {
   List<String> get _graphemes =>
       _graphemesCache ??= value.characters.toList(growable: false);
 
+  /// The suggestions that start with [value], ignoring letter case, in their
+  /// order. A suggestion equal to the value is left out. The list is empty when
+  /// the value is empty.
   List<String> get matchedSuggestions =>
       _matchedSuggestionsCache ??= List<String>.unmodifiable(() {
         if (value.isEmpty) return const <String>[];
@@ -206,10 +243,13 @@ final class TextInputModel extends Model {
         });
       }());
 
+  /// The index in [matchedSuggestions] of the selected match. [suggestionIndex]
+  /// wraps into that list, so the result is 0 when nothing matches.
   int get currentSuggestionIndex => matchedSuggestions.isEmpty
       ? 0
       : suggestionIndex % matchedSuggestions.length;
 
+  /// The selected match, or null when nothing matches.
   String? get currentSuggestion => matchedSuggestions.isEmpty
       ? null
       : matchedSuggestions[currentSuggestionIndex];
@@ -217,10 +257,14 @@ final class TextInputModel extends Model {
   /// Cursor position as a grapheme index. Cell width is resolved by [view].
   int get cursorColumn => cursorPos.clamp(0, _graphemes.length);
 
+  /// Returns a field with the cursor before the first grapheme.
   TextInputModel moveToStart() => copyWith(cursorPos: 0);
 
+  /// Returns a field with the cursor after the last grapheme.
   TextInputModel moveToEnd() => copyWith(cursorPos: _graphemes.length);
 
+  /// Returns a field whose selected suggestion is the next match, wrapping
+  /// after the last one. With no matches it returns this.
   TextInputModel nextSuggestion() {
     if (matchedSuggestions.isEmpty) return this;
     return copyWith(
@@ -228,6 +272,8 @@ final class TextInputModel extends Model {
     );
   }
 
+  /// Returns a field whose selected suggestion is the previous match, wrapping
+  /// before the first one. With no matches it returns this.
   TextInputModel previousSuggestion() {
     if (matchedSuggestions.isEmpty) return this;
     return copyWith(
@@ -316,6 +362,14 @@ final class TextInputModel extends Model {
   static final _pasteWhitespace = RegExp(r'\r\n|[\r\n\t]');
   static final _pasteControls = RegExp(r'[\x00-\x1f\x7f-\x9f]');
 
+  /// Edits the value and moves the cursor. It handles backspace, delete, left
+  /// and right, home and end, ctrl+a and ctrl+e, ctrl+b and ctrl+f, alt+left
+  /// and alt+right (by word), ctrl+w and alt+backspace (delete the word before
+  /// the cursor), up and ctrl+p, down and ctrl+n (move through the
+  /// suggestions), tab (accepts the selected suggestion), and enter (runs
+  /// [validate]). Typed text and PasteMsg are ignored unless [focused]. Enter
+  /// returns a [ValidationFailedMsg] command when [validate] returns false, and
+  /// null otherwise. Returns a [TextInputModel] as [Model], so cast it.
   @override
   (Model, Cmd?) update(Msg msg) {
     if (msg is PasteMsg) return (focused ? _paste(msg.content) : this, null);
@@ -413,6 +467,14 @@ final class TextInputModel extends Model {
     }
   }
 
+  /// Draws the label and the value, then the rest of the selected suggestion
+  /// with [InputStyles.suggestion], in normal echo mode only. An unfocused
+  /// empty field draws the label and the placeholder with
+  /// [InputStyles.placeholder]. When focused, the terminal cursor sits after
+  /// the label and the first [cursorPos] graphemes, measured with their own
+  /// widths. With [EchoMode.password] that measure still uses the hidden
+  /// characters, not the bullets, so the cursor lands too far right after wide
+  /// characters.
   @override
   View view() {
     final chars = _graphemes;

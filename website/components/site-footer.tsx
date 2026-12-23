@@ -24,6 +24,10 @@ const columns = [
     links: [
       { label: "GitHub", href: siteConfig.github },
       { label: "pub.dev", href: siteConfig.pub },
+      {
+        label: "API reference",
+        href: "https://pub.dev/documentation/dart_tui/latest/",
+      },
       { label: "Report a problem", href: `${siteConfig.github}/issues` },
       { label: "Bubble Tea", href: "https://github.com/charmbracelet/bubbletea" },
       { label: "Lipgloss", href: "https://github.com/charmbracelet/lipgloss" },

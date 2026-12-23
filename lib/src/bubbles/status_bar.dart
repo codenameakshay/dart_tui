@@ -14,6 +14,8 @@ import 'style.dart';
 /// margins, sizes, alignment, word wrap), transforms, hyperlinks, tab width
 /// and space-skipping underline/strikethrough options are ignored.
 final class StatusBarStyles {
+  /// Styles of the bar. Each defaults to no styling; [dark] and [light] have
+  /// colours.
   const StatusBarStyles({
     this.bar = const Style(),
     this.left = const Style(),
@@ -22,9 +24,12 @@ final class StatusBarStyles {
     this.hints = const HelpStyles(),
   });
 
+  /// [dark] when [isDark] is true, otherwise [light].
   factory StatusBarStyles.forDarkBackground(bool isDark) =>
       isDark ? dark : light;
 
+  /// [dark] or [light], by whether the background colour [rgb] (`0xRRGGBB`) is
+  /// dark.
   factory StatusBarStyles.forBackground(int rgb) =>
       StatusBarStyles.forDarkBackground(isDarkRgb(rgb));
 
@@ -44,6 +49,7 @@ final class StatusBarStyles {
   /// for the dot between two hints.
   final HelpStyles hints;
 
+  /// Colours for a dark terminal background, in Catppuccin Mocha.
   static const StatusBarStyles dark = StatusBarStyles(
     bar: Style(
       foregroundRgb: RgbColor(205, 214, 244), // Text
@@ -60,6 +66,7 @@ final class StatusBarStyles {
     ),
   );
 
+  /// Colours for a light terminal background, in Catppuccin Latte.
   static const StatusBarStyles light = StatusBarStyles(
     bar: Style(
       foregroundRgb: RgbColor(76, 79, 105),
@@ -103,6 +110,8 @@ final class StatusBarStyles {
 ///
 /// In plain mode it is one line of text, like any other view.
 final class StatusBarModel extends Model {
+  /// A status row with the texts [left], [center] and [right], the [hints],
+  /// and a row [width] cells wide (default 80).
   StatusBarModel({
     this.left = '',
     this.center = '',
@@ -112,9 +121,13 @@ final class StatusBarModel extends Model {
     this.styles = StatusBarStyles.defaults,
   });
 
-  /// Default empty, like [center] and [right].
+  /// The text at the left end. Default empty.
   final String left;
+
+  /// The text in the middle of the row. Default empty.
   final String center;
+
+  /// The text at the right end, after the [hints]. Default empty.
   final String right;
 
   /// Keys to show, most important first. [HelpModel.fromKeyMap] has the

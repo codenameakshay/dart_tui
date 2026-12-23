@@ -63,11 +63,13 @@ int? preserveStdin() {
   return saved < 0 ? null : saved;
 }
 
-/// Reclaims fd 0 from [savedFd] after a Dart stdin reader closes it.
+/// Reclaims fd 0 from [savedFd] after a Dart stdin reader closes it,
+/// returning whether it succeeded within two seconds.
 ///
-/// Each `dup` atomically chooses the lowest unused descriptor. If fd 0 is
-/// still occupied, only the descriptor allocated by that attempt is closed
-/// before yielding and retrying. The saved descriptor is closed on every exit.
+/// Throws [UnsupportedError] off macOS/Linux. Each `dup` atomically chooses
+/// the lowest unused descriptor. If fd 0 is still occupied, only the
+/// descriptor allocated by that attempt is closed before yielding and
+/// retrying. On macOS/Linux, [savedFd] is closed on every exit.
 Future<bool> restoreStdin(int savedFd) async {
   if (!Platform.isMacOS && !Platform.isLinux) {
     throw UnsupportedError('restoreStdin is only available on macOS/Linux');
@@ -195,8 +197,9 @@ final class HiddenPosixInput {
     _waitForGuard(_guardWatches);
   }
 
-  /// Turns echo off, or returns null off macOS/Linux or when stdin is not a
-  /// terminal.
+  /// Turns echo off, or returns null off macOS/Linux, when stdin is not a
+  /// terminal, or when settings cannot be changed (including if echo and
+  /// `ISIG` are already off).
   static HiddenPosixInput? start() {
     final settings = posixTerminalSettings();
     if (settings == null) return null;

@@ -17,15 +17,19 @@ const _errorStyle = Style(foreground256: 9, isBold: true);
 ///
 /// * [logger], shared by every [CliCommand] as [CliCommand.logger].
 /// * Global flags: `-v, --verbose` ([Level.verbose]), `-q, --quiet`
-///   ([Level.quiet]), `--[no-]color` (`--no-color` turns colour off,
-///   `--color` turns it on even in pipes), `--plain` (the logger's prompts
-///   ask plain line questions, see [withPlainMode]), and `--version` when
-///   [version] is set. They apply while [run] runs and are restored after.
-///   A global flag is not added when the runner's [argParser] or any
-///   command's parser already defines an option with the same name (or
-///   `no-color` for `--color`); the user's option wins. An abbreviation
-///   that is already taken is left out.
-/// * Help in the layout of Cobra and gh, wrapped to [usageLineLength]: the
+///   ([Level.quiet]), `--[no-]color` (see below), `--plain` (the
+///   logger's prompts ask plain line questions, see [withPlainMode]), and
+///   `--version` when [version] is set. They apply while [run] runs and are
+///   restored after. A global flag is not added when the runner's [argParser]
+///   or any command's parser already defines an option with the same name (or
+///   `no-color` for `--color`); the user's option wins. An abbreviation that
+///   is already taken is left out.
+///   `--no-color` turns colour off. `--color` sets [Style.defaultProfile] to
+///   at least 16 colours, also in a pipe, and to more when `TERM`, `COLORTERM`
+///   or `FORCE_COLOR` asks for them. The [logger] and the help stay without
+///   colour while [Logger.isPlain] is true, which it is in a pipe, also with
+///   `--color`.
+/// * Help in the layout of Cobra and gh, wrapped to `usageLineLength`: the
 ///   description, `Usage:`, commands grouped by [Command.category] in
 ///   aligned columns, flags with their defaults and allowed values,
 ///   [CliCommand.examples], and the footer. Colour follows the logger:
@@ -38,6 +42,13 @@ const _errorStyle = Style(foreground256: 9, isBold: true);
 ///   `allowed` values of options; [CliCommand.completeValue] adds values
 ///   only the app knows. As with the global flags, a command of yours with
 ///   the same name wins.
+///
+/// ```dart
+/// Future<void> main(List<String> args) async {
+///   final runner = CliRunner<int>('greet', 'Says hello.');
+///   await runner.runAndExit(args);
+/// }
+/// ```
 class CliRunner<T> extends CommandRunner<T> {
   /// [usageLineLength] defaults to the terminal width, or 80 without a
   /// terminal. [logger] defaults to a new [Logger].
@@ -244,8 +255,8 @@ class CliRunner<T> extends CommandRunner<T> {
   ///
   /// Exit codes: the command's result when it is an `int`, else 0; 64 for a
   /// [UsageException], with a one-line error, "did you mean" suggestions and
-  /// the command's usage on stderr; 70 for any other exception, with a
-  /// one-line error (and the stack trace with `--verbose`) on stderr.
+  /// the command's usage on stderr; 70 for any other error, with a one-line
+  /// error (and the stack trace with `--verbose`) on stderr.
   Future<Never> runAndExit(Iterable<String> args) async {
     if (_completing(args)) {
       await _printCompletions(args.skip(1).toList());
@@ -371,6 +382,28 @@ class CliRunner<T> extends CommandRunner<T> {
 
 /// A [Command] for a [CliRunner], with its [logger], styled help and
 /// [examples].
+///
+/// ```dart
+/// final class BuildCommand extends CliCommand<int> {
+///   BuildCommand() {
+///     argParser.addFlag('release', help: 'Optimise the output.');
+///   }
+///
+///   @override
+///   String get name => 'build';
+///   @override
+///   String get description => 'Compile the project.';
+///   @override
+///   List<String> get examples => ['tool build --release'];
+///
+///   @override
+///   int run() {
+///     final release = argResults!.flag('release');
+///     logger.info(release ? 'Release build' : 'Debug build');
+///     return 0; // the exit code
+///   }
+/// }
+/// ```
 abstract class CliCommand<T> extends Command<T> {
   /// The runner's [CliRunner.logger].
   Logger get logger => _cliRunner.logger;
@@ -395,8 +428,9 @@ abstract class CliCommand<T> extends Command<T> {
   /// the runner keeps only the values that start with it. An entry can add
   /// a description after a tab: `'42\tBuy milk'`. Options with `allowed`
   /// values never reach this. Return nothing to get the shell's file
-  /// completion. It runs on every Tab: keep it fast, and never prompt,
-  /// read stdin or write output.
+  /// completion (for options, and for positional arguments when the command
+  /// takes arguments and has no subcommands). It runs on every Tab: keep it
+  /// fast, and never prompt, read stdin or write output.
   FutureOr<Iterable<String>> completeValue(String option, String partial) =>
       const [];
 

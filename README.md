@@ -128,7 +128,7 @@ Each name links to its page, with a recording and code.
 - **Screen:** [rows and columns](https://dart-tui.vercel.app/guides/text-and-layout), [split panes, scrollbar, status bar and clickable zones](https://dart-tui.vercel.app/blocks/app-chrome), [modals, dialogs and toasts](https://dart-tui.vercel.app/blocks/overlays), [command palette](https://dart-tui.vercel.app/blocks/command-palette), [tabs](https://dart-tui.vercel.app/components/tabs), [help](https://dart-tui.vercel.app/components/help), [paginator](https://dart-tui.vercel.app/components/paginator), [cursor](https://dart-tui.vercel.app/components/cursor), [canvas](https://dart-tui.vercel.app/blocks/canvas)
 - **Look:** [styles and borders](https://dart-tui.vercel.app/guides/styling), [themes](https://dart-tui.vercel.app/guides/themes), [gradients](https://dart-tui.vercel.app/guides/colors-and-gradients)
 
-There are three libraries: `package:dart_tui/dart_tui.dart` for apps, prompts and components, `package:dart_tui/cli.dart` for logs and commands, and `package:dart_tui/testing.dart` for tests.
+There are three libraries: `package:dart_tui/dart_tui.dart` for apps, prompts and components, `package:dart_tui/cli.dart` for logs and commands, and `package:dart_tui/testing.dart` for tests. The [API reference](https://pub.dev/documentation/dart_tui/latest/) has every class and function.
 
 ![A dashboard with live charts, from example/dashboard.dart](https://dart-tui.vercel.app/gifs/dashboard.gif)
 

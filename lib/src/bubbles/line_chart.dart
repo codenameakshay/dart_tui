@@ -12,6 +12,7 @@ import 'style.dart';
 
 /// One line of a [LineChartModel].
 final class ChartSeries {
+  /// A line named [label] through [values], in [style] and with [marker].
   const ChartSeries(this.label, this.values, {this.style, this.marker});
 
   /// The name in the legend. May hold wide characters and emoji.
@@ -62,8 +63,8 @@ final class ChartSeries {
 ///
 /// **Without colour.** With two or more series, each line carries its own
 /// marker, and the legend shows it. With [ChartGlyphs.ascii] the whole line is
-/// made of its marker. Markers and colours repeat after six series. Where lines
-/// cross in one cell, the later series is on top.
+/// made of its marker. Markers and default colours repeat after six series.
+/// Where lines cross in one cell, the later series is on top.
 ///
 /// **Plain mode.** A program in plain mode prints the chart as it is. Use
 /// [plainText] for a log or a screen reader.

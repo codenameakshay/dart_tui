@@ -245,7 +245,9 @@ class DevtoolsCommand extends CliCommand<int> {
   }
 }
 
-/// `14:03:09.123 msg KeyPressMsg enter (12 µs)`.
+/// Formats [entry] as one plain-text line, such as
+/// `14:03:09.123 msg   KeyPressMsg enter (12 µs)`. Omits the duration when
+/// [LogEntry.micros] is null.
 String plainLine(LogEntry entry) {
   final kind = switch (entry.tab) {
     LogTab.messages => 'msg  ',
@@ -257,8 +259,10 @@ String plainLine(LogEntry entry) {
       '${micros == null ? '' : ' (${formatMicros(micros)})'}';
 }
 
-/// The HTTP URI of the VM service that [text] names: `http://…`, or its
-/// WebSocket form `ws://…/ws`. Null when it is neither.
+/// Parses [text] as an `http`, `https`, `ws` or `wss` VM service URI,
+/// turning `ws`/`wss` into `http`/`https` and stripping a trailing `/ws`
+/// path segment. Returns null when [text] is invalid, has no host or uses
+/// another scheme.
 Uri? parseServiceUri(String text) {
   final uri = Uri.tryParse(text);
   if (uri == null || uri.host.isEmpty) return null;

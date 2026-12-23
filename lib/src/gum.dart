@@ -13,16 +13,24 @@ import 'msg.dart';
 import 'program.dart';
 import 'view.dart';
 
-/// One-shot convenience helpers inspired by [gum](https://github.com/charmbracelet/gum),
-/// built on [Program]. Each accepts an [options] list so it can be driven
-/// headlessly in tests (e.g. `withInput`, `withoutRenderer`).
+/// One-shot convenience helpers inspired by
+/// [gum](https://github.com/charmbracelet/gum). [filter], [spin] and [pager]
+/// run on [Program] and accept `options` for headless tests (such as
+/// `withInput` and `withoutRenderer`); [format] prints markdown directly.
 
 /// Interactive fuzzy filter over [choices]. Type to narrow, `Enter` to pick the
 /// highlighted entry, `Esc`/`Ctrl+C` to cancel. Returns the chosen string, or
-/// `null` if cancelled or [choices] is empty.
+/// `null` if cancelled, if [choices] is empty, or if `Enter` is pressed when no
+/// entry matches the typed text. The space bar types nothing.
 ///
-/// In plain mode (see [withPlainMode]) it writes [title] and the numbered
-/// choices, then accepts a number, or text that matches exactly one choice.
+/// ```dart
+/// final branch = await filter(['main', 'dev', 'docs'], title: 'Branch');
+/// ```
+///
+/// In plain mode (see [withPlainMode]) it writes [title] (when non-empty) and
+/// the numbered choices, then accepts a number, a case-insensitive exact
+/// match (first if repeated), or a substring that matches one choice. End of
+/// input returns `null`.
 Future<String?> filter(
   List<String> choices, {
   List<ProgramOption> options = const [],
@@ -49,13 +57,19 @@ Future<String?> filter(
 
 /// Render an animated spinner labelled [label] while awaiting [task], returning
 /// its result (or rethrowing its error). The spinner is torn down as soon as
-/// [task] settles.
+/// [task] settles. In interactive mode, keys do nothing until then, and that
+/// includes Ctrl+C.
+///
+/// ```dart
+/// final data = await spin(fetchData(), label: 'Loading…');
+/// ```
 ///
 /// Pass a preset such as [Spinner.moon] as [spinner] to change the frames and
-/// speed. The default is the [Spinner.miniDot] frames every 80 ms.
+/// speed. The default is the [Spinner.miniDot] frames, redrawn every 80 ms.
 ///
-/// In plain mode (see [withPlainMode]) it writes `label…` when it starts,
-/// then `✓ label` or `✗ label: error` when [task] settles.
+/// In plain mode (see [withPlainMode]) it trims any trailing `…` or `...`
+/// from [label], writes that text with `…` when it starts, and writes
+/// `✓ <text>` or `✗ <text>: <error>` when [task] settles.
 Future<T> spin<T>(
   Future<T> task, {
   String label = 'Loading…',
@@ -107,9 +121,16 @@ Future<T> spin<T>(
 }
 
 /// Show [content] in a scrollable pager. Scroll with the usual viewport keys;
-/// press `q`/`Esc` to exit. Completes when the user quits.
+/// press `q`, `Esc` or `Ctrl+C` to exit. Completes when the user quits.
+/// [width] and [height] are the viewport's size in terminal cells (default 80
+/// by 20).
 ///
-/// In plain mode (see [withPlainMode]) it writes [content] as it is.
+/// ```dart
+/// await pager(File('CHANGELOG.md').readAsStringSync(), height: 30);
+/// ```
+///
+/// In plain mode (see [withPlainMode]) it writes [content] without escape
+/// codes, and adds a final newline when [content] has none.
 Future<void> pager(
   String content, {
   int width = 80,
@@ -131,6 +152,10 @@ Future<void> pager(
 /// Prints [markdown] as styled text, and completes at once: it reads no input
 /// and starts no [Program].
 ///
+/// ```dart
+/// format('# Done\n\nRead the **notes** first.');
+/// ```
+///
 /// It wraps to [width], by default the width of the terminal up to 120 cells,
 /// or 80 when there is none. See [renderMarkdown] for what it supports and for
 /// [styles] and [hyperlinks].
@@ -138,8 +163,10 @@ Future<void> pager(
 /// It writes to [output], by default stdout. [plain] picks text without escape
 /// codes. By default stdout gets that when it is not a terminal, such as a
 /// pipe or a file, when `TERM=dumb`, and when `ACCESSIBLE` or
-/// `DART_TUI_ACCESSIBLE` is set; another [output] gets styled text. Colours on
-/// stdout follow [detectColorProfile].
+/// `DART_TUI_ACCESSIBLE` is set to a value other than empty, `0` or `false`
+/// (ignoring outer spaces and case); another [output] gets styled text.
+/// Colours on stdout follow [detectColorProfile], and never go above
+/// [Style.defaultProfile].
 void format(
   String markdown, {
   int? width,

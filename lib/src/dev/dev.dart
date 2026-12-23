@@ -75,8 +75,8 @@ class DevCommand extends CliCommand<int> {
   );
 }
 
-/// `bin/<package>.dart` for the package in [root], or null without a
-/// pubspec.yaml.
+/// Relative path `bin/<package>.dart` for the package in [root], or null
+/// when [root] has no `pubspec.yaml` with a `name`.
 String? defaultDevFile(String root) {
   final pubspec = File(p.join(root, 'pubspec.yaml'));
   if (!pubspec.existsSync()) return null;
@@ -87,7 +87,7 @@ String? defaultDevFile(String root) {
 }
 
 /// Whether a change to [path] (relative to the project) should reload: a
-/// `.dart` file outside hidden directories such as `.dart_tool`.
+/// non-hidden `.dart` file outside hidden directories such as `.dart_tool`.
 bool isWatchedChange(String path) =>
     path.endsWith('.dart') &&
     !p
@@ -100,27 +100,34 @@ bool isWatchedDirectory(String path) => !p
     .split(path)
     .any((part) => part.startsWith('.') && part != '.' && part != '..');
 
-/// Whether the Linux watcher should descend into [path].
+/// Whether a watcher should watch or descend into [path]: true when its
+/// basename does not start with `.`.
 bool shouldWatchDirectory(String path) => !p.basename(path).startsWith('.');
 
 /// Calls an action once no call has come for [delay].
 final class Debouncer {
+  /// Creates a debouncer that runs [action] after [delay] with no new call.
   Debouncer(this.delay, this.action);
 
+  /// How long to wait after the last call.
   final Duration delay;
+
+  /// The action to run.
   final void Function() action;
   Timer? _timer;
 
+  /// Restarts the wait, so that [action] runs [delay] after this call.
   void call() {
     _timer?.cancel();
     _timer = Timer(delay, action);
   }
 
+  /// Cancels the pending run of [action], if there is one.
   void cancel() => _timer?.cancel();
 }
 
-/// The first `file:line:col: Error: ...` line of compiler output, without
-/// the `Error: ` word: `bin/app.dart:3:9: Expected ';' after this.`
+/// The first line of [message] with `: Error: `, shortened to `: ` (such
+/// as `bin/app.dart:3:9: Expected ';' after this.`), or its first line.
 String firstErrorLine(String message) {
   final lines = message.split('\n');
   return lines
@@ -149,6 +156,7 @@ const terminalResetSequence = '\x1b[?25h\x1b[?1000l\x1b[?1002l\x1b[?1003l'
     '\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[>4m\x1b[=0;1u'
     '\r\n\x1b[?1049h\x1b[?1049l';
 
+/// Starts the app's process, as `Process.start` does.
 typedef DevProcessStarter = Future<Process> Function(
   String executable,
   List<String> arguments, {
@@ -158,6 +166,10 @@ typedef DevProcessStarter = Future<Process> Function(
 
 /// One `dart_tui dev` run: the child app, the file watchers and the reloads.
 final class DevSession {
+  /// Creates a session that runs [file] in the project at [root]. [appArgs]
+  /// are the app's own arguments, and [debounce] is the quiet time after a
+  /// file change before the app is reloaded. The other parameters replace
+  /// the process, VM service and signal code.
   DevSession({
     required this.root,
     required this.file,
@@ -170,9 +182,16 @@ final class DevSession {
         _vmServiceConnector = vmServiceConnector ?? VmServiceClient.connect,
         _signalStream = signalStream ?? _watchSignal;
 
+  /// The project directory. `dart_tui dev` passes the current directory.
   final String root;
+
+  /// The app's entry file, relative to [root] or absolute.
   final String file;
+
+  /// The arguments for the app, given after `--`.
   final List<String> appArgs;
+
+  /// The quiet time after a file change before the app is reloaded.
   final Duration debounce;
   final DevProcessStarter _processStarter;
   final Future<VmServiceClient> Function(Uri) _vmServiceConnector;
@@ -204,7 +223,8 @@ final class DevSession {
   /// When the app last read its sources: at its start or its last reload.
   DateTime _sourcesReadAt = DateTime.now();
 
-  /// Runs the app until it exits and returns its exit code.
+  /// Runs the app, restarting it when a reload requires a restart, and
+  /// returns its [shellExitCode] when it exits.
   Future<int> run() async {
     _temp = Directory.systemTemp.createTempSync('dart_tui_dev');
     // Ctrl+C reaches the whole foreground process group. The app decides

@@ -10,6 +10,8 @@ import 'style.dart';
 
 /// Style configuration for [SplitPaneModel].
 final class SplitPaneStyles {
+  /// Styles of the divider. Each defaults to no styling; [defaults] has
+  /// colours.
   const SplitPaneStyles({
     this.divider = const Style(),
     this.activeDivider = const Style(),
@@ -21,7 +23,7 @@ final class SplitPaneStyles {
   /// Applied to the divider while it is dragged.
   final Style activeDivider;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const SplitPaneStyles defaults = SplitPaneStyles(
     divider: Style(foregroundRgb: RgbColor(88, 91, 112)), // Surface2
     activeDivider: Style(foregroundRgb: RgbColor(203, 166, 247)), // Mauve
@@ -34,7 +36,8 @@ final class SplitPaneStyles {
 /// message, tell it where it is on the screen:
 ///
 /// ```dart
-/// CellLayout get screen => split.layout(CellLayout(files), CellLayout(preview));
+/// CellLayout get screen =>
+///     split.layout(CellLayout(files), CellLayout(preview));
 ///
 /// (Model, Cmd?) update(Msg msg) {
 ///   final rects = screen.rects(width, height);
@@ -67,6 +70,10 @@ final class SplitPaneStyles {
 /// colour too. In plain mode [layout] is text like any other; keys and mouse
 /// need a full-screen program.
 final class SplitPaneModel extends Model implements KeyMap {
+  /// A split with the panes side by side, or one above the other when
+  /// [stacked] is true. The first pane gets [ratio] of the size (default 0.5).
+  /// [minFirst] and [minSecond] are the fewest cells of each pane, and [step]
+  /// is how many cells a key press moves the divider.
   SplitPaneModel({
     this.id = 'split',
     double ratio = 0.5,
@@ -160,7 +167,8 @@ final class SplitPaneModel extends Model implements KeyMap {
   @override
   List<KeyBinding> get bindings => [shrink, grow];
 
-  /// A copy with another [ratio] or [rect]; a drag goes on.
+  /// A copy with another [ratio] or [rect]. A parameter that is left out keeps
+  /// its value, and a NaN [ratio] is ignored. A drag goes on.
   SplitPaneModel copyWith({double? ratio, CellRect? rect}) => SplitPaneModel._(
         this,
         ratio: ratio == null || ratio.isNaN ? null : ratio.clamp(0.0, 1.0),
@@ -185,10 +193,10 @@ final class SplitPaneModel extends Model implements KeyMap {
 
   /// [first] and [second] with the divider between them.
   ///
-  /// The split decides the size of both panes: leaving a child's [CellLayout.size]
-  /// at the default fills its pane, while a non-default size shrinks it inside
-  /// its pane along the split axis. [size] (default: fill) is the size of the
-  /// whole split in the row or column it is in.
+  /// The split decides the size of both panes: leaving a child's
+  /// [CellLayout.size] at the default fills its pane, while a non-default size
+  /// shrinks it inside its pane along the split axis. [size] (default: fill) is
+  /// the size of the whole split in the row or column it is in.
   CellLayout layout(
     CellLayout first,
     CellLayout second, {
@@ -223,7 +231,7 @@ final class SplitPaneModel extends Model implements KeyMap {
   }
 
   /// Moves the divider by [cells]; less than 0 makes the first pane smaller.
-  /// It stops at [minFirst] and [minSecond].
+  /// Stops at [minFirst] and [minSecond]. Does nothing when [rect] is empty.
   SplitPaneModel resizeBy(int cells) {
     if (rect.isEmpty) return this;
     final last = _total - 1 - minSecond;

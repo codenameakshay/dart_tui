@@ -18,7 +18,16 @@ export 'markdown_highlight.dart' show SyntaxStyles, highlightCode;
 /// margin, border, width, height and transform are ignored, because rendered
 /// markdown has an exact width. Styles combine, so bold text in a heading
 /// takes the colour of the heading unless [strong] has its own.
+///
+/// ```dart
+/// final styles = MarkdownStyles.defaults.copyWith(
+///   link: const Style(foreground256: 12, isUnderline: true),
+/// );
+/// print(renderMarkdown('See [the docs](https://dart.dev).', styles: styles));
+/// ```
 final class MarkdownStyles {
+  /// Creates a set of styles. Each style defaults to a plain [Style], with no
+  /// colour and no attributes, so [defaults] gives the usual look.
   const MarkdownStyles({
     this.text = const Style(),
     this.headings = const [Style()],
@@ -45,6 +54,7 @@ final class MarkdownStyles {
   final Style text;
 
   /// One style per heading level, from level 1. Deeper levels use the last.
+  /// An empty list leaves headings in the body style.
   final List<Style> headings;
 
   /// Applied to `**bold**` text.
@@ -101,9 +111,11 @@ final class MarkdownStyles {
 
   /// Defaults for light and dark terminal backgrounds.
   ///
-  /// Body text keeps the terminal's own colour. Every text colour has a
-  /// contrast of at least 4.5:1 on white and on black, and the attributes
-  /// (bold, underline) still show the structure when `NO_COLOR` is set.
+  /// Body text keeps the terminal's own colour. Text colours have a contrast
+  /// of at least 4.5:1 on white and on black. Rules, quote bars and table
+  /// borders are fainter.
+  /// The attributes (bold, underline) still show the structure when `NO_COLOR`
+  /// is set.
   static const MarkdownStyles defaults = MarkdownStyles(
     headings: [
       Style(adaptiveForeground: _violet, isBold: true, isUnderline: true),
@@ -159,7 +171,9 @@ final class MarkdownStyles {
     dark: RgbColor(108, 112, 134),
   );
 
-  /// This with the given styles replaced.
+  /// A copy of this with the given styles replaced. A style that is left out
+  /// or null keeps the current one. No field can be set back to null, because
+  /// every field is non-null.
   MarkdownStyles copyWith({
     Style? text,
     List<Style>? headings,
@@ -227,31 +241,44 @@ final class MarkdownStyles {
 /// hard line breaks, backslash escapes, and the common HTML entities.
 ///
 /// **What it does not read.** Footnotes, math, definition lists, front
-/// matter, and link definitions that span lines are shown as plain text. Known
-/// HTML tags are dropped and their content is kept, so `<br>` starts a new
-/// line but `<b>` has no effect; HTML comments are dropped; anything else in
-/// angle brackets stays, so `List<int>` and `Box<A>` are readable. Images
-/// without alt text and links without text are not shown. Quotes and lists
-/// nest up to 16 levels; deeper markers are shown as text. It follows
-/// CommonMark for everyday documents, not in every edge case.
+/// matter, and link definitions that span lines are not supported and are
+/// parsed as ordinary markdown (for example, `---` in front matter becomes a
+/// rule or heading). Known HTML tags are dropped and their content is kept, so
+/// `<br>` starts a new line but `<b>` has no effect; HTML comments are dropped;
+/// anything else in angle brackets stays, so `List<int>` and `Box<A>` are
+/// readable. Images without alt text and links without text are not shown.
+/// Quotes and lists nest up to 16 levels; deeper markers are shown as text. It
+/// follows CommonMark for everyday documents, not in every edge case.
 ///
-/// **Links.** With [hyperlinks] on, the text of an `http`, `https` or `mailto`
-/// link is clickable (OSC 8), and its URL is only shown when the text looks
-/// like another URL. With it off, the URL follows the text in brackets. The
-/// default is [detectHyperlinks]. Links with any other scheme, relative URLs,
-/// and very long URLs are never clickable, and show their URL in brackets even
-/// when [hyperlinks] is on.
+/// **Links.** With [hyperlinks] on (and [plain] off), the text of an `http`,
+/// `https` or `mailto` link is clickable (OSC 8), and its URL is only shown
+/// when the text looks like another URL. With it off, the URL follows the text
+/// in brackets unless the destination is empty, starts with `#`, or already
+/// matches the text. The default is [detectHyperlinks]. Links with any other
+/// scheme, relative URLs, and URLs over 2000 characters are never clickable,
+/// and follow the same bracket rule even when [hyperlinks] is on.
 ///
-/// **Narrow widths.** Long words and code lines break at [width]. Columns of
-/// a table that does not fit shrink and their cells wrap; when a column would
-/// get less than 6 cells, each row becomes a list of `Header: value` lines.
-/// Quote bars and list indents go when they leave less than 4 cells for text.
-/// At a width of 1, a two-cell character is shown as `?`.
+/// **Narrow widths.** Long words and code lines break at [width], and a
+/// character wider than [width] is shown as `?`.
+///
+/// A table that is too wide gets narrower columns, and its cells wrap. Each
+/// column keeps at least 6 cells, or the width of its widest line (at least 1)
+/// when that is less: a column of numbers stays as it is. When there is no
+/// room for that and for the 3 cells of each border between two columns
+/// (capped at 500 cells total), the table becomes a list: every non-empty cell
+/// on its own line as `Header: value` (or just `value` when the header is
+/// empty, with headers cut to 40 cells), with an empty line between rows. So
+/// two columns of long text need a [width] of 15, and three need 24. When such
+/// a table has no rows, its header cells are listed, one per line.
+///
+/// A quote's bar goes when less than 4 cells
+/// would remain for its text, and a list's text moves below its marker when
+/// fewer than 4 cells would remain beside it.
 ///
 /// **Plain output.** With [plain] on, the result has no escape codes at all:
-/// headings keep their `#` marks, inline code its backticks, deleted text its
-/// `~~`, and URLs follow their links. Under `NO_COLOR`, styled output keeps the
-/// backticks too.
+/// headings keep their `#` marks (level 1 too), inline code its backticks,
+/// deleted text its `~~`, and link URLs appear in brackets. Under `NO_COLOR`,
+/// styled output keeps the backticks too.
 ///
 /// It never throws on malformed markdown. Escape sequences, control characters
 /// and bidirectional overrides in [markdown] cannot drive the terminal: raw

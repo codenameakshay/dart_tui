@@ -26,7 +26,7 @@ abstract class App extends Model {
 
   // The functions around statements and `case` clauses.
   Future<dynamic> onStatements(Msg msg);
-  dynamic onCases(Msg msg);
+  (Model, Cmd?) onCases(Msg msg);
 }
 
 /// The class around a snippet that is a piece of a command.
@@ -41,6 +41,12 @@ final class AppKeys implements KeyMap {
 
   @override
   List<KeyBinding> get bindings => [save];
+}
+
+/// The answer of a command of the reader's own.
+final class LoadedMsg extends Msg {
+  LoadedMsg(this.text);
+  final String text;
 }
 
 // Models of the reader's own.
@@ -88,8 +94,15 @@ late MouseZones screen;
 late Theme theme;
 const keys = AppKeys();
 
+/// A [SelectListModel] in one snippet, a [CellLayout] panel in others.
+final class ListPanel {
+  List<String> get items => const [];
+  int get cursor => 0;
+  String call(int width, int height) => '';
+}
+
 /// A [SelectListModel] in one snippet, a panel in others.
-late dynamic list;
+late ListPanel list;
 
 String header(int width, int height) => '';
 String detail(int width, int height) => '';

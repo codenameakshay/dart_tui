@@ -27,7 +27,8 @@ final class _Layer {
 /// ```dart
 /// final canvas = Canvas(60, 20);
 /// canvas.paint(0, 0,
-///   const Style().backgroundColorRgb(40, 40, 60).withWidth(60).withHeight(20).render(''),
+///   const Style().backgroundColorRgb(40, 40, 60).withWidth(60)
+///       .withHeight(20).render(''),
 ///   zIndex: 0,
 /// );
 /// canvas.paint(5, 3,
@@ -45,7 +46,8 @@ final class _Layer {
 /// double-width character, the other half becomes a blank in that
 /// character's style, so every row stays exactly [width] columns wide.
 /// Escape sequences other than styling and hyperlinks are dropped, and a tab
-/// becomes blanks up to the next tab stop (every 8 columns from the layer's `x`).
+/// becomes blanks up to the next tab stop (every 8 columns from the layer's
+/// `x`).
 final class Canvas {
   // One whole ECMA-48 escape sequence: CSI, a string (OSC, DCS, ...) up to BEL
   // or ST, SS3, nF, or a single Fp/Fe/Fs final byte.
@@ -64,13 +66,17 @@ final class Canvas {
       : assert(width > 0 && height > 0,
             'Canvas width and height must be positive');
 
+  /// The number of columns. It must be positive, which only an assert checks.
   final int width;
+
+  /// The number of rows. It must be positive, which only an assert checks.
   final int height;
 
   final List<_Layer> _layers = [];
   var _nextLayerOrder = 0;
 
-  /// Paint [content] at column [x], row [y] with optional [zIndex] (defaults to 0).
+  /// Paint [content] at column [x], row [y] with optional [zIndex] (defaults
+  /// to 0).
   ///
   /// [content] may contain ANSI escape codes (e.g. from [Style.render]).
   /// Multi-line content (newlines) is supported: each line is painted on
@@ -94,7 +100,8 @@ final class Canvas {
 
   /// Collapse all layers into a final string ready for display.
   ///
-  /// Layers are drawn in ascending `zIndex` order (lower z first, higher z on top).
+  /// Layers are drawn in ascending `zIndex` order (lower z first, higher z on
+  /// top).
   String render() {
     final grid = _Grid(width, height);
     final sorted = List<_Layer>.from(_layers)
@@ -405,13 +412,15 @@ final class _Grid {
   static const _linkClose = '\x1b]8;;\x1b\\';
 }
 
-/// A [Canvas]-backed `Model`-compatible helper that wraps a [Canvas] in a
-/// static (non-interactive) view. Useful for compositing views inside larger
-/// layouts.
+/// Wraps a [Canvas] and exposes [render] to produce its string output.
 ///
-/// For interactive canvases, embed [Canvas] in your own `Model.view`.
+/// It does not extend `Model`. For interactive canvases, embed [Canvas] in your
+/// own `Model.view`.
 final class CanvasView {
+  /// A view that shows [canvas] as text.
   CanvasView(this.canvas);
+
+  /// The canvas that [render] draws.
   final Canvas canvas;
 
   /// The canvas as one string; see [Canvas.render].

@@ -14,12 +14,13 @@ import 'view.dart';
 /// Prompt helpers built on [Program] + [OutcomeModel] (optional sugar).
 ///
 /// Each one works without a terminal too: in plain mode (see [withPlainMode])
-/// it asks a plain line question and writes no escape codes. The end of input
-/// cancels, like Esc.
+/// it asks a plain line question and writes no escape codes. In plain mode the
+/// end of input cancels, like Esc.
 
-/// Internal Logger zone key. `true` enables compact answered frames for
-/// interactive async prompts; a `void Function(List<int>)` also receives
-/// selected indexes for async and sync prompts.
+/// Internal Logger zone key. `true` enables compact answered frames (and
+/// cursor wrap in [promptSelect]) for interactive async prompts; a
+/// `void Function(List<int>)` also receives 0-based selected indexes for
+/// select and multi-select prompts.
 final Object promptSummaryKey = Object();
 
 Object? get _summaryValue => Zone.current[promptSummaryKey];
@@ -42,12 +43,20 @@ String _answered(String title, String answer) {
 }
 
 /// Single-choice list; returns the selected string, or `null` if cancelled.
+/// In interactive mode, Esc and Ctrl+C cancel; in plain mode, the end of
+/// input cancels. Empty [choices] returns `null` without asking.
 ///
-/// The cursor starts on [initial] (default the first choice).
+/// ```dart
+/// final color = await promptSelect(['red', 'green'], title: 'Color?');
+/// if (color == null) return; // Esc
+/// ```
 ///
-/// In plain mode it writes [title] and the numbered choices, then reads a
-/// number from 1 to N, asking again until the answer is valid. With
-/// [initial], empty input picks it.
+/// The cursor starts on the 0-based [initial] (default the first choice),
+/// clamped to the list.
+///
+/// In plain mode it writes [title] (when non-empty) and the numbered choices,
+/// then reads a number from 1 to N, asking again until the answer is valid.
+/// With [initial], empty input picks it.
 Future<String?> promptSelect(
   List<String> choices, {
   List<ProgramOption> options = const [],
@@ -80,13 +89,24 @@ Future<String?> promptSelect(
 }
 
 /// Several choices; returns the checked ones in list order, or `null` if
-/// cancelled. Empty [choices] returns an empty list.
+/// cancelled. Empty [choices] returns an empty list without asking.
 ///
-/// `Space` (or `x`) toggles, `a` toggles all, `Enter` confirms. The
-/// indexes in [initial] start checked.
+/// ```dart
+/// final checks = await promptMultiSelect(
+///   ['format', 'analyze', 'test'],
+///   title: 'Run which checks?',
+///   initial: {0, 1},
+/// );
+/// ```
 ///
-/// In plain mode it writes [title] and the numbered choices, then reads
-/// comma-separated numbers; empty input keeps [initial].
+/// In interactive mode, `Space` (or `x`) toggles the cursor's choice, `a`
+/// checks all of them (or clears them when all are checked), `Enter`
+/// confirms, and Esc or Ctrl+C returns `null`. The 0-based indexes in
+/// [initial] start checked; out-of-range indexes are ignored.
+///
+/// In plain mode it writes [title] (when non-empty) and the numbered choices,
+/// then reads comma-separated numbers; empty input keeps [initial], and the
+/// end of input returns `null`.
 Future<List<String>?> promptMultiSelect(
   List<String> choices, {
   List<ProgramOption> options = const [],
@@ -124,8 +144,15 @@ Future<List<String>?> promptMultiSelect(
   return picks == null ? null : pick(picks);
 }
 
-/// Yes / no; returns `null` on cancel. Enter returns [defaultValue] (no,
-/// unless set).
+/// Yes / no; returns `null` on cancel (Esc or Ctrl+C in interactive mode,
+/// end of input in plain mode). Enter returns [defaultValue] (false by
+/// default).
+///
+/// ```dart
+/// if (await promptConfirm('Publish now?') ?? false) {
+///   // ...
+/// }
+/// ```
 ///
 /// In plain mode it asks `question (y/N)`, or `(Y/n)` when [defaultValue] is
 /// true; empty input takes the default.
@@ -147,8 +174,15 @@ Future<bool?> promptConfirm(
   return program.runForResult(model);
 }
 
-/// Single-line text; returns `null` on cancel. Empty input returns
-/// [defaultValue].
+/// Single-line text; returns `null` on cancel (Esc or Ctrl+C in interactive
+/// mode, end of input in plain mode). Empty input returns [defaultValue]
+/// (default `''`). The prompt does not show that value, so name it in the
+/// [label].
+///
+/// ```dart
+/// final name = await promptInput('Name (default: app)?', defaultValue: 'app');
+/// final token = await promptInput('Token?', hidden: true);
+/// ```
 ///
 /// With [hidden], the answer is shown as `•` while typing (like a password
 /// text input) and is not echoed in plain mode.
@@ -186,27 +220,32 @@ Future<String?> promptInput(
 /// Like [promptSelect], but blocks until the user answers and returns the
 /// value, not a [Future].
 ///
+/// ```dart
+/// final color = promptSelectSync(['red', 'green'], title: 'Color?');
+/// ```
+///
 /// In interactive mode, once answered, the prompt collapses to one line with
-/// the answer. Arrow keys and `k`/`j` wrap from either end of the list.
+/// the answer. Arrow keys and `k`/`j` wrap from either end of the list. Esc
+/// or end of input cancels, keeps the full prompt frame, and returns `null`.
+/// Ctrl+C restores the terminal, then exits the process with code 130.
 ///
-/// Esc cancels, keeps the full prompt frame, and returns `null`. Ctrl+C
-/// restores the terminal, then exits the process with code 130. In plain mode
-/// it asks the same numbered question as [promptSelect], then reads the answer
-/// with `stdin.readLineSync`; end of input cancels.
+/// In plain mode it asks the same numbered question as [promptSelect] and
+/// reads lines synchronously from stdin; end of input cancels.
 ///
-/// Sync prompts use only process stdin (`withInput(stream)` in [options]
-/// throws an [ArgumentError], and `withInput(null)` returns `null`) and work
-/// in any isolate. Keep chained reads in one isolate because read-ahead and
+/// Sync prompts use only process stdin: a custom `withInput(stream)` (other
+/// than `stdin`) in [options] throws an [ArgumentError], and
+/// `withInput(null)` makes them return `null` without blocking. They work in
+/// any isolate; keep chained reads in one isolate, because read-ahead and
 /// EOF state stay there.
 ///
 /// Sync prompts throw a [StateError] if a [Program] or async prompt in the
-/// same isolate owns stdin. Do not let another isolate read stdin or change
-/// terminal mode at the same time, or the prompt can lose input or leave the
-/// terminal in the wrong mode.
+/// same isolate owns stdin, and under `TuiTester`. Do not let another isolate
+/// read stdin or change terminal mode at the same time, or the prompt can
+/// lose input or leave the terminal in the wrong mode.
 ///
-/// They run no commands and do not redraw on resize. A signal from outside
-/// (`kill`) during the prompt ends the process without restoring the terminal:
-/// there is no event loop to handle it.
+/// In interactive mode they run no commands and do not redraw on resize. A
+/// signal from outside (`kill`) during an interactive prompt ends the process
+/// without restoring the terminal: there is no event loop to handle it.
 String? promptSelectSync(
   List<String> choices, {
   List<ProgramOption> options = const [],
@@ -245,9 +284,13 @@ String? promptSelectSync(
 /// the value, not a [Future]. Once answered, the interactive prompt collapses
 /// to one line, like [promptSelectSync].
 ///
-/// Esc cancels, keeps the full prompt frame, and returns `null`; Ctrl+C
-/// restores the terminal and exits with code 130.
-/// See [promptSelectSync] for plain mode and the limits.
+/// ```dart
+/// final checks = promptMultiSelectSync(['format', 'test'], initial: {0});
+/// ```
+///
+/// In interactive mode, Esc or end of input cancels, keeps the full prompt
+/// frame, and returns `null`; Ctrl+C restores the terminal and exits with
+/// code 130. See [promptSelectSync] for plain mode and the limits.
 List<String>? promptMultiSelectSync(
   List<String> choices, {
   List<ProgramOption> options = const [],
@@ -293,9 +336,13 @@ List<String>? promptMultiSelectSync(
 /// value, not a [Future]. Once answered, the interactive prompt collapses to
 /// one line, like [promptSelectSync].
 ///
-/// Esc cancels, keeps the full prompt frame, and returns `null`; Ctrl+C
-/// restores the terminal and exits with code 130.
-/// See [promptSelectSync] for plain mode and the limits.
+/// ```dart
+/// final publish = promptConfirmSync('Publish now?') ?? false;
+/// ```
+///
+/// In interactive mode, Esc or end of input cancels, keeps the full prompt
+/// frame, and returns `null`; Ctrl+C restores the terminal and exits with
+/// code 130. See [promptSelectSync] for plain mode and the limits.
 bool? promptConfirmSync(
   String question, {
   List<ProgramOption> options = const [],
@@ -324,9 +371,13 @@ bool? promptConfirmSync(
 /// character while typing and `******` on completion; plain mode does not
 /// echo the answer.
 ///
-/// Esc cancels, keeps the full prompt frame, and returns `null`; Ctrl+C
-/// restores the terminal and exits with code 130.
-/// See [promptSelectSync] for plain mode and the limits.
+/// ```dart
+/// final name = promptInputSync('Name (default: app)?', defaultValue: 'app');
+/// ```
+///
+/// In interactive mode, Esc or end of input cancels, keeps the full prompt
+/// frame, and returns `null`; Ctrl+C restores the terminal and exits with
+/// code 130. See [promptSelectSync] for plain mode and the limits.
 String? promptInputSync(
   String label, {
   List<ProgramOption> options = const [],

@@ -10,23 +10,30 @@ import 'style.dart';
 
 /// Style configuration for [TextAreaModel].
 final class TextAreaStyles {
+  /// Creates styles for the text and the placeholder.
   const TextAreaStyles({
     this.text = const Style(),
     this.placeholder = const Style(),
   });
 
+  /// Returns [dark] when [isDark] is true, and [light] otherwise.
   factory TextAreaStyles.forDarkBackground(bool isDark) =>
       isDark ? dark : light;
 
+  /// Picks [dark] or [light] from a packed RGB background colour, such as the
+  /// `rgb` of `BackgroundColorMsg`. A colour with a luminance under 128 counts
+  /// as dark.
   factory TextAreaStyles.forBackground(int rgb) =>
       TextAreaStyles.forDarkBackground(isDarkRgb(rgb));
 
+  /// The style of the typed text.
   final Style text;
 
   /// Applied to the placeholder when value is empty and unfocused. Where its
   /// colour is not written, such as with `NO_COLOR`, it is faint.
   final Style placeholder;
 
+  /// Colours for a dark terminal background.
   static const TextAreaStyles dark = TextAreaStyles(
     text: Style(foregroundRgb: RgbColor(205, 214, 244)),
     placeholder: Style(
@@ -35,6 +42,7 @@ final class TextAreaStyles {
     ),
   );
 
+  /// Colours for a light terminal background.
   static const TextAreaStyles light = TextAreaStyles(
     text: Style(
         foregroundRgb: RgbColor(76, 79, 105),
@@ -50,7 +58,14 @@ final class TextAreaStyles {
 }
 
 /// Multi-line text editor bubble with grapheme-safe visual-row navigation.
+///
+/// ```dart
+/// var notes = TextAreaModel(placeholder: 'Write a note', maxHeight: 5);
+/// notes = notes.update(msg).$1 as TextAreaModel;
+/// ```
 final class TextAreaModel extends Model {
+  /// Creates an empty, focused text area that is 60 cells wide and shows up to
+  /// 10 rows. The cursor starts at the first row and the first column.
   TextAreaModel({
     this.value = '',
     this.cursorRow = 0,
@@ -86,32 +101,65 @@ final class TextAreaModel extends Model {
   })  : _linesCache = linesCache,
         _visualRowsCache = visualRowsCache;
 
+  /// The text. Lines are separated by `\n`.
   final String value;
+
+  /// The 0-based logical line of the cursor. A value past the last line is
+  /// clamped to it.
   final int cursorRow;
+
+  /// The 0-based grapheme index of the cursor within its line. A value past the
+  /// end of the line is clamped to it.
   final int cursorCol;
+
+  /// The 0-based index of the first visible visual row, counted after wrapping.
+  /// [visibleScrollOffset] is the value that [view] uses.
   final int scrollOffset;
 
-  /// Maximum number of visual rows displayed at once.
+  /// Maximum number of visual rows displayed at once. 0 or less means no limit.
   final int maxHeight;
 
-  /// Minimum displayed height when [dynamicHeight] is enabled.
+  /// Minimum displayed height when [dynamicHeight] is enabled. Values below 1
+  /// count as 1.
   final int minHeight;
+
+  /// Whether the area grows and shrinks with its content, between [minHeight]
+  /// and [maxHeight] (no upper bound when [maxHeight] is 0 or less). Blank
+  /// rows pad up to [minHeight], except when empty and unfocused.
   final bool dynamicHeight;
 
-  /// Maximum accepted content height in soft-wrapped visual rows. Zero is unlimited.
+  /// Maximum accepted content height in soft-wrapped visual rows. Zero is
+  /// unlimited.
   final int maxContentHeight;
+
+  /// The width of the text in terminal cells. Lines wrap at this width. A width
+  /// of 0 means no wrapping.
   final int width;
+
+  /// The most graphemes the value may hold, newlines included. 0 means no
+  /// limit.
   final int charLimit;
+
+  /// Whether the area takes typed text and pasted text. Editing keys still work
+  /// when it is false, so Enter still adds a newline.
   final bool focused;
+
+  /// The text drawn while the value is empty and the area is not focused.
   final String placeholder;
+
+  /// The colours of the text and the placeholder.
   final TextAreaStyles styles;
   List<String>? _linesCache;
   List<_TextAreaVisualRow>? _visualRowsCache;
 
   List<String> get _logicalLines => _linesCache ??= value.split('\n');
+
+  /// A copy of the logical lines of [value], split at each `\n`.
   List<String> get lines => List<String>.of(_logicalLines);
   List<_TextAreaVisualRow> get _visualRows =>
       _visualRowsCache ??= List.unmodifiable(_buildVisualRows(value, width));
+
+  /// The number of visual rows: the lines after wrapping at [width].
   int get visualLineCount => _visualRows.length;
 
   /// Zero-based logical line containing the cursor.
@@ -121,6 +169,13 @@ final class TextAreaModel extends Model {
   int get cursorColumn =>
       cursorCol.clamp(0, _logicalLines[cursorLine].characters.length);
 
+  /// The most rows that [view] draws.
+  ///
+  /// Without [dynamicHeight] it is [maxHeight], or the number of visual rows
+  /// when [maxHeight] is 0 or less; shorter text draws fewer rows. With
+  /// [dynamicHeight] it is the visual row count, at least [minHeight] and at
+  /// most [maxHeight] when positive; [view] pads to this height except when
+  /// empty and unfocused.
   int get visibleHeight {
     final contentHeight = visualLineCount;
     if (!dynamicHeight) {
@@ -139,24 +194,36 @@ final class TextAreaModel extends Model {
     return scrollOffset.clamp(0, maximum);
   }
 
+  /// The 0-based visual row of the cursor, counted from the first row of the
+  /// value.
   int get cursorVisualRow => _cursorLocation.visualRow;
+
+  /// The cursor column in terminal cells, counted from the start of its visual
+  /// row.
   int get cursorVisualColumn => _cursorLocation.cellColumn;
+
+  /// How far down the text is scrolled, from 0.0 at the top to 1.0 at the
+  /// bottom. It is 1.0 when all rows fit.
   double get scrollPercent {
     final maximum = (visualLineCount - visibleHeight).clamp(0, visualLineCount);
     return maximum == 0 ? 1.0 : scrollOffset.clamp(0, maximum) / maximum;
   }
 
+  /// Returns a text area with the cursor at the start of its line.
   TextAreaModel moveToLineStart() =>
       copyWith(cursorRow: cursorLine, cursorCol: 0)._normalized();
 
+  /// Returns a text area with the cursor at the end of its line.
   TextAreaModel moveToLineEnd() => copyWith(
         cursorRow: cursorLine,
         cursorCol: _logicalLines[cursorLine].characters.length,
       )._normalized();
 
+  /// Returns a text area with the cursor at the start of the value.
   TextAreaModel moveToDocumentStart() =>
       copyWith(cursorRow: 0, cursorCol: 0)._normalized();
 
+  /// Returns a text area with the cursor at the end of the value.
   TextAreaModel moveToDocumentEnd() {
     final lastLine = _logicalLines.length - 1;
     return copyWith(
@@ -165,6 +232,9 @@ final class TextAreaModel extends Model {
     )._normalized();
   }
 
+  /// Returns a copy with the given fields changed. A parameter that is left
+  /// out, or null, keeps the current value. No field is nullable, so none needs
+  /// a clear parameter.
   TextAreaModel copyWith({
     String? value,
     int? cursorRow,
@@ -397,6 +467,14 @@ final class TextAreaModel extends Model {
     )._normalized();
   }
 
+  /// Edits the value and moves the cursor. It handles backspace, delete, enter
+  /// (which adds a newline unless a limit stops it), up and down by visual row,
+  /// pgup and pgdown by [visibleHeight] rows, left and right across line ends,
+  /// home and ctrl+a, end and ctrl+e, ctrl+home and ctrl+end, ctrl+w and
+  /// alt+backspace (delete the word before the cursor), ctrl+k (delete to the
+  /// end of the line) and ctrl+u (delete to the start of the line). Typed text
+  /// and PasteMsg are ignored unless [focused]. Returns a [TextAreaModel] as
+  /// [Model], so cast it. The command is always null.
   @override
   (Model, Cmd?) update(Msg msg) {
     if (msg is PasteMsg) return (focused ? _paste(msg.content) : this, null);
@@ -503,6 +581,11 @@ final class TextAreaModel extends Model {
     }
   }
 
+  /// Draws the visible rows from [visibleScrollOffset]. When the value is empty
+  /// and the area is not focused, it draws [placeholder] with
+  /// [TextAreaStyles.placeholder] instead. When focused, it places the
+  /// terminal cursor on the cursor's row, if that row is visible. Non-empty or
+  /// focused views pad to [visibleHeight] only with [dynamicHeight].
   @override
   View view() {
     if (value.isEmpty && !focused) {

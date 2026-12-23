@@ -10,6 +10,8 @@ import 'style.dart';
 
 /// A single item in a [ListModel].
 final class ListItem {
+  /// An item with a [title], a [description] line under it, and a
+  /// [filterValue] to search in instead of the title.
   const ListItem({
     required this.title,
     this.description = '',
@@ -30,6 +32,8 @@ final class ListItem {
 
 /// Style configuration for [ListModel].
 final class FullListStyles {
+  /// Styles of a list. Each defaults to no styling; [dark] and [light] have
+  /// colours.
   const FullListStyles({
     this.title = const Style(),
     this.selectedTitle = const Style(),
@@ -42,9 +46,12 @@ final class FullListStyles {
     this.noResults = const Style(),
   });
 
+  /// [dark] when [isDark] is true, otherwise [light].
   factory FullListStyles.forDarkBackground(bool isDark) =>
       isDark ? dark : light;
 
+  /// [dark] or [light], by whether the background colour [rgb] (`0xRRGGBB`) is
+  /// dark.
   factory FullListStyles.forBackground(int rgb) =>
       FullListStyles.forDarkBackground(isDarkRgb(rgb));
 
@@ -70,12 +77,13 @@ final class FullListStyles {
   /// Applied to the filter input text.
   final Style filterInput;
 
-  /// Applied to the status bar (`x/y` count line).
+  /// Applied to the status bar (`12 items` or `3/12 items`).
   final Style statusBar;
 
-  /// Applied when no items match the filter.
+  /// Applied to the `No results` line when [ListModel.filteredItems] is empty.
   final Style noResults;
 
+  /// Colours for a dark terminal background, in Catppuccin Mocha.
   static const FullListStyles dark = FullListStyles(
     title: Style(
       foregroundRgb: RgbColor(205, 214, 244),
@@ -113,6 +121,7 @@ final class FullListStyles {
     ),
   );
 
+  /// Colours for a light terminal background, in Catppuccin Latte.
   static const FullListStyles light = FullListStyles(
     title: Style(
         foregroundRgb: RgbColor(76, 79, 105),
@@ -140,29 +149,40 @@ final class FullListStyles {
   static const FullListStyles defaults = dark;
 }
 
-/// A scrollable list with keyboard navigation and incremental text filtering.
+/// A scrollable list with a cursor and a fuzzy filter.
 ///
-/// Keyboard shortcuts:
-/// - `↑` / `k`: move cursor up
-/// - `↓` / `j`: move cursor down
-/// - `/`: enter filter mode
-/// - `Esc` or `ctrl+c` in filter mode: clear filter and exit filter mode
-/// - Backspace in filter mode: delete last filter character
-/// - Any printable key in filter mode: append to filter
-/// - `Enter`: (propagated to parent model for selection handling)
+/// It takes these keys:
 ///
-/// Typical embedding:
+/// - `↑`/`k`, `↓`/`j`: move the cursor by one item. It stops at the ends.
+/// - `pgup`/`ctrl+b`, `pgdown`/`ctrl+f`: move by [height] items.
+/// - `home`/`g`, `end`/`G`: go to the first or last item.
+/// - `/`: start to type a filter.
+/// - `Esc` or `ctrl+c`: clear the filter, if there is one.
+///
+/// While the user types a filter ([filterMode]), characters go to it, backspace
+/// removes one (or leaves filter mode when empty), `↑`/`ctrl+p` and
+/// `↓`/`ctrl+n` move the cursor, `Enter` keeps the filter, and `Esc` clears it.
+/// The space bar does nothing there: a filter cannot have a space.
+///
+/// The wheel moves the cursor and a left click selects an item, see
+/// [viewOffsetY]. The list does not act on `Enter`: read [selected] in your
+/// `update`. While [filterMode] is true, Enter only ends the typing.
+///
 /// ```dart
 /// (Model, Cmd?) update(Msg msg) {
 ///   final (nextList, cmd) = listModel.update(msg);
-///   listModel = nextList as ListModel;
-///   if (msg is KeyMsg && msg.key == 'enter') {
-///     handleSelection(listModel.selected);
+///   final next = nextList as ListModel;
+///   if (msg is KeyPressMsg && msg.key == 'enter' && !listModel.filterMode) {
+///     handleSelection(next.selected);
 ///   }
-///   return (this.copyWith(list: listModel), cmd);
+///   return (copyWith(list: next), cmd);
 /// }
 /// ```
 final class ListModel extends Model {
+  /// A list of [items] with the cursor on [cursor] (default the first item).
+  /// It shows [height] items at once (default 10), a status line under them
+  /// when [showStatusBar] is true, and a description under each item when
+  /// [showDescription] is true.
   ListModel({
     required this.items,
     this.cursor = 0,
@@ -179,19 +199,22 @@ final class ListModel extends Model {
   /// The full list of items (unfiltered).
   final List<ListItem> items;
 
-  /// Cursor position within [filteredItems].
+  /// The cursor position in [filteredItems], from 0, as it was given.
+  ///
+  /// It can be past the end, for example after a filter; [selected] and
+  /// [selectedIndex] use the nearest item then.
   final int cursor;
 
   /// Optional list title displayed above the item list.
   final String title;
 
-  /// Maximum number of item rows to show at once (viewport height).
+  /// Most items to show at once. A description takes a line under its item,
+  /// which does not count.
   final int height;
 
-  /// Vertical screen offset (rows) of this component's top edge.
-  ///
-  /// Set by the parent to enable click-to-select mouse handling. Leave at 0
-  /// when the component renders at the top of the screen.
+  /// The screen row (from 0) of the first line of this list. A click is
+  /// mapped to an item with it, so set it when the list does not start on the
+  /// top row. Default 0.
   final int viewOffsetY;
 
   /// Current filter query string.
@@ -200,12 +223,15 @@ final class ListModel extends Model {
   /// Whether the user is currently typing a filter query.
   final bool filterMode;
 
+  /// The colours. Defaults to [FullListStyles.defaults].
   final FullListStyles styles;
 
-  /// Whether to render the status bar (`x/y items`).
+  /// Whether to show the number of items under the list, as `12 items` or, with
+  /// a filter, `3/12 items`. Default true.
   final bool showStatusBar;
 
-  /// Whether to render item descriptions.
+  /// Whether to show [ListItem.description] under each title. Default true. An
+  /// item without one takes one row.
   final bool showDescription;
 
   // ── Derived state ──────────────────────────────────────────────────────────
@@ -226,7 +252,7 @@ final class ListModel extends Model {
         .toList();
   }
 
-  /// The currently highlighted item, or null if the list is empty.
+  /// The currently highlighted item, or null when [filteredItems] is empty.
   ListItem? get selected {
     final fi = filteredItems;
     if (fi.isEmpty) return null;
@@ -443,19 +469,22 @@ final class ListModel extends Model {
     return withItems([...items.sublist(0, i), item, ...items.sublist(i)]);
   }
 
-  /// Remove the item at [index]; a no-op when out of range.
+  /// A copy without the item at [index] of [items], not of [filteredItems].
+  /// Returns this list when [index] is out of range.
   ListModel removeItemAt(int index) {
     if (index < 0 || index >= items.length) return this;
     return withItems([...items]..removeAt(index));
   }
 
-  /// Replace the item at [index]; a no-op when out of range.
+  /// A copy with [item] at [index] of [items], not of [filteredItems]. Returns
+  /// this list when [index] is out of range.
   ListModel setItemAt(int index, ListItem item) {
     if (index < 0 || index >= items.length) return this;
     return _withState(items: [...items]..[index] = item);
   }
 
-  /// Move the cursor to [index] (clamped to the list bounds).
+  /// A copy with the cursor on [index], clamped to the indices of [items]
+  /// (0 when empty). With a filter, [index] counts in [filteredItems].
   ListModel select(int index) => _withState(
         cursor: index.clamp(0, items.isEmpty ? 0 : items.length - 1),
       );

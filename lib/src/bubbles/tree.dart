@@ -11,20 +11,31 @@ import 'style.dart';
 ///
 /// [TreeNode] is immutable. Use [copyWith] to produce modified versions.
 final class TreeNode {
+  /// Creates a node with a [label] and [children]. It is expanded unless
+  /// [isExpanded] is false.
   const TreeNode({
     required this.label,
     this.children = const [],
     this.isExpanded = true,
   });
 
+  /// The text of the node, drawn as it is. A long label is not cut to the width
+  /// of the tree.
   final String label;
+
+  /// The child nodes, in display order. Empty for a leaf.
   final List<TreeNode> children;
 
   /// Whether the node is currently showing its children.
   final bool isExpanded;
 
+  /// Whether the node has no children. A leaf has no expand icon and cannot be
+  /// expanded or collapsed.
   bool get isLeaf => children.isEmpty;
 
+  /// Returns a copy with the given fields changed. A parameter that is left
+  /// out, or null, keeps the current value. No field is nullable, so none needs
+  /// a clear parameter.
   TreeNode copyWith({
     String? label,
     List<TreeNode>? children,
@@ -41,6 +52,8 @@ final class TreeNode {
 
 /// Style configuration for [TreeModel].
 final class TreeStyles {
+  /// Creates styles for the branch characters, the labels and the icons. Each
+  /// one defaults to no styling.
   const TreeStyles({
     this.connector = const Style(),
     this.label = const Style(),
@@ -65,7 +78,7 @@ final class TreeStyles {
   /// Applied to the collapse indicator (`▸`) for collapsed nodes.
   final Style collapsedIcon;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const TreeStyles defaults = TreeStyles(
     connector: Style(foregroundRgb: RgbColor(88, 91, 112)), // Surface2
     selectedLabel: Style(
@@ -110,9 +123,19 @@ final class _FlatNode {
 
 /// Hierarchical tree viewer with keyboard-driven expand/collapse.
 ///
-/// Navigation: `↑`/`k` up, `↓`/`j` down, `Enter`/`Space` toggle expand.
-/// Press `→`/`l` to expand a collapsed node, `←`/`h` to collapse.
+/// Navigation: `↑`/`k` up, `↓`/`j` down, `Enter`/`Space` toggle expand. Press
+/// `→`/`l` to expand a collapsed node, `←`/`h` to collapse.
+///
+/// ```dart
+/// final tree = TreeModel(
+///   root: TreeNode(label: 'src', children: [TreeNode(label: 'main.dart')]),
+///   height: 10,
+/// );
+/// ```
 final class TreeModel extends Model {
+  /// Creates a tree that shows [root] and its expanded nodes. It shows at most
+  /// [height] rows, from [scrollOffset], with the cursor on row [cursor]. The
+  /// defaults are 20 rows high and the cursor on the root.
   TreeModel({
     required this.root,
     this.cursor = 0,
@@ -134,10 +157,23 @@ final class TreeModel extends Model {
     required List<_FlatNode> flat,
   }) : _flat = flat;
 
+  /// The top node. It is always the first row, and its [TreeNode.isExpanded]
+  /// decides whether the rows below it show.
   final TreeNode root;
+
+  /// The 0-based index of the selected row among the visible rows. The root is
+  /// row 0. A value past the last row selects the last row.
   final int cursor;
+
+  /// The 0-based index of the first visible row. The keys move it so that the
+  /// cursor stays on screen.
   final int scrollOffset;
+
+  /// The number of rows shown. The tree draws no border or title, so it draws
+  /// at most this many lines.
   final int height;
+
+  /// The colours of the branches, the labels and the icons.
   final TreeStyles styles;
 
   /// Vertical screen offset (rows) of this component's top edge.
@@ -149,7 +185,8 @@ final class TreeModel extends Model {
 
   int get _safeCursor => cursor.clamp(0, _flat.isEmpty ? 0 : _flat.length - 1);
 
-  /// Total number of currently visible (expanded) nodes in the tree.
+  /// Number of rows in the tree under its current expand state, including rows
+  /// scrolled off screen.
   int get nodeCount => _flat.length;
 
   /// This tree with other [styles], for example after a change of theme. The
@@ -301,6 +338,13 @@ final class TreeModel extends Model {
 
   // ── Model ──────────────────────────────────────────────────────────────
 
+  /// Moves the cursor and expands or collapses nodes. It handles up/k and
+  /// down/j (one row, stopping at the ends), enter and space (toggle the node
+  /// under the cursor), right/l (expand), left/h (collapse an expanded node; it
+  /// never moves to the parent), the mouse wheel (one row), and a left click,
+  /// which selects the row at the click without scrolling. The parent must send
+  /// only clicks inside the tree, because clicks outside it are not ignored.
+  /// Returns a [TreeModel] as [Model], so cast it. The command is always null.
   @override
   (Model, Cmd?) update(Msg msg) {
     if (msg is MouseClickMsg || msg is MouseWheelMsg) {
@@ -347,6 +391,11 @@ final class TreeModel extends Model {
     }
   }
 
+  /// Draws the visible rows, one per line, with no trailing newline. Each row
+  /// has its branch characters, then an icon for a node with children (a
+  /// down-pointing triangle when expanded, a right-pointing one when
+  /// collapsed), then its label. The selected row's icon and label use
+  /// [TreeStyles.selectedLabel].
   @override
   View view() {
     final cur = _safeCursor;
