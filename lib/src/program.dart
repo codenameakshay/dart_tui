@@ -1709,7 +1709,7 @@ final class Program {
     final logSink = _logSink;
     _logSink = null;
     if (logSink != null) {
-      unawaited(logSink.close());
+      unawaited(logSink.close().then((_) {}, onError: (_) {}));
     }
   }
 }

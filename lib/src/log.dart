@@ -66,7 +66,11 @@ final class FileLog {
 IOSink openLogFile(File file) {
   final sink = file.openWrite(mode: FileMode.append);
   unawaited(sink.done.then((_) {}, onError: (Object error) {
-    stderr.writeln('The log is not written: $error');
+    try {
+      stderr.writeln('The log is not written: $error');
+    } catch (_) {}
   }));
+  // Attach open() to sink.done now, even if nothing is written first.
+  sink.add(const []);
   return sink;
 }
