@@ -41,7 +41,8 @@ enum Level {
   /// Only [Logger.alert].
   critical,
 
-  /// No log messages are written. [Logger.write] still writes, and
+  /// No log messages are written, also not those of [Logger.err] and
+  /// [Logger.alert]. [Logger.write] still writes, and
   /// [Logger.tasks] still writes failures and its summary to stderr.
   quiet,
 }

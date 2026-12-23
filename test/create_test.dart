@@ -512,6 +512,16 @@ void main() {
     expect(starterFiles['cli']!['test/__name___test.dart'],
         contains('stripAnsi(out.text)'));
   });
+
+  test('a name of underscores only is refused', () async {
+    for (final name in ['_', '__']) {
+      expect(
+          await exitCodeOf(['create', dir('x'), '-t', 'cli', '--name', name]),
+          64);
+    }
+    expect(Directory(dir('x')).existsSync(), isFalse);
+    expect(nameProblem('_app'), isNull);
+  });
 }
 
 final _hasGit = () {
