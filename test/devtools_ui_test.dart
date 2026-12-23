@@ -579,4 +579,13 @@ void main() {
     expect(t.screen, contains('PAUSED'));
     expect(t.screen, contains('q quit'));
   });
+
+  test('a hidden model is not told to have a toString', () async {
+    final t = open(_sample(), fetch: () async => [('AppModel', null)]);
+    await t.press('4');
+    await t.waitFor((screen) => screen.contains('--raw'));
+    final text = t.screen.replaceAll(RegExp(r'\s+'), ' ');
+    expect(text, contains("It shows what the model's toString() returns."));
+    expect(text, isNot(contains('give the model one')));
+  });
 }

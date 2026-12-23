@@ -304,7 +304,7 @@ final class DevtoolsModel extends Model {
             ? '$type\n\n'
                 "The model's text is hidden: it can hold what the user "
                 'typed. To see it, run dart_tui devtools --raw. It shows '
-                'what toString() returns, so give the model one.'
+                "what the model's toString() returns."
             : '$type\n\n$text',
     ].join('\n\n');
   }
