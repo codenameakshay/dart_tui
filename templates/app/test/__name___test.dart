@@ -11,13 +11,24 @@ void main() {
     expect(t.screen, contains('q quit'));
   });
 
-  test('the list can be read on a light terminal', () async {
-    final before = Style.hasDarkBackground;
-    addTearDown(() => Style.hasDarkBackground = before);
-    Style.hasDarkBackground = false;
-    final light = AppModel().view().content;
-    Style.hasDarkBackground = true;
-    expect(light, isNot(AppModel().view().content));
+  test('the list can be read on a light terminal', () {
+    final savedProfile = Style.defaultProfile;
+    final savedDark = Style.hasDarkBackground;
+    addTearDown(() {
+      Style.defaultProfile = savedProfile;
+      Style.hasDarkBackground = savedDark;
+    });
+    Style.defaultProfile = ColorProfile.trueColor;
+    String item({required bool dark}) {
+      Style.hasDarkBackground = dark;
+      return AppModel()
+          .view()
+          .content
+          .split('\n')
+          .firstWhere((line) => line.contains('Read lib/__name__.dart'));
+    }
+
+    expect(item(dark: false), isNot(item(dark: true)));
   });
 
   test('enter checks the item under the cursor', () async {
