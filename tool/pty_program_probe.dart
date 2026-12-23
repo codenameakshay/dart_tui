@@ -174,6 +174,13 @@ Future<void> main(List<String> arguments) async {
     ]).run(_NarrowModel(80, 24));
     return;
   }
+  if (scenario.startsWith('alt-short')) {
+    await Program(options: [
+      withAltScreen(),
+      if (scenario.endsWith('-cell')) withCellRenderer(),
+    ]).run(_ShortModel());
+    return;
+  }
   if (scenario.startsWith('alt-tall')) {
     final cell = scenario.endsWith('-cell');
     await Program(options: [if (cell) withCellRenderer()])
@@ -679,6 +686,8 @@ Future<void> main(List<String> arguments) async {
 
 final _scenarios = {
   'alt-tall',
+  'alt-short',
+  'alt-short-cell',
   'alt-narrow',
   'alt-narrow-cell',
   'inline-narrow',
@@ -1105,5 +1114,24 @@ final class _NarrowModel extends Model {
         '-' * width,
         for (var i = 0; i < height - 4; i++) 'row $i'.padRight(width, '.'),
         'NARROW_END $width x $height',
+      ].join('\n'));
+}
+
+/// Twenty short lines until it knows the size of the window, then three.
+final class _ShortModel extends Model {
+  _ShortModel([this.isSized = false]);
+  final bool isSized;
+
+  @override
+  (Model, Cmd?) update(Msg msg) => switch (msg) {
+        WindowSizeMsg() => (_ShortModel(true), null),
+        KeyPressMsg(key: 'q') => (this, quit),
+        _ => (this, null),
+      };
+
+  @override
+  View view() => newView([
+        if (isSized) ...['SHORT_TOP', 'middle', 'SHORT_END'] else
+          for (var i = 0; i < 20; i++) 'OLD_ROW $i',
       ].join('\n'));
 }

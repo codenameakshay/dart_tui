@@ -1410,6 +1410,20 @@ class InlineRenderingTmuxTest(unittest.TestCase):
                 pane.keys("q")
                 pane.wait_for("AFTER_MARK")
 
+    def test_first_frame_taller_than_alt_screen_leaves_nothing(self) -> None:
+        # Twenty short lines in ten rows, then a frame of three.
+        for scenario in ("alt-short", "alt-short-cell"):
+            with self.subTest(scenario=scenario):
+                pane = self._run(scenario, rows=10, columns=60)
+                pane.wait_for("SHORT_END")
+                time.sleep(0.3)
+                self.assertEqual(
+                    pane.history()[-10:],
+                    ["SHORT_TOP", "middle", "SHORT_END", *[""] * 7],
+                )
+                pane.keys("q")
+                pane.wait_for("AFTER_MARK")
+
     def test_first_frame_taller_than_alt_screen_keeps_the_last_row(self) -> None:
         for scenario in ("alt-tall", "alt-tall-cell"):
             with self.subTest(scenario=scenario):

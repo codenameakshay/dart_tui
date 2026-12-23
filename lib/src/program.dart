@@ -1358,7 +1358,9 @@ final class Program {
         // Resizing can reflow content and move the physical cursor even when
         // the model's view is unchanged. Polling the same size must be a no-op.
         // So can the first size: the frame before it was drawn without one, and
-        // on the alternate screen its long lines went on in the next rows.
+        // on the alternate screen its long lines went on in the next rows. Its
+        // height does not matter: the renderers read the rows of the terminal
+        // themselves and leave out the lines below the last one.
         if (lastWindowSize == null
             ? (_renderer?.altScreenActive ?? false) &&
                 (lastRenderedView?.content.split('\n') ?? const [])
