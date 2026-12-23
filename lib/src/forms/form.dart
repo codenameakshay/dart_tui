@@ -956,7 +956,7 @@ final class Form extends Model implements OutcomeModel<FormValues> {
       header = _cut(styles.pageIndicator
               .render('${g.title ?? 'Step'}  $pos/${visible.length}'))
           .split('\n');
-    } else if (g.title != null) {
+    } else if (visible.isNotEmpty && g.title != null) {
       header = _cut(styles.activeTitle.render(g.title!)).split('\n');
     }
     final (lines, active, :top, :left) = visible.contains(displayGroupIndex)

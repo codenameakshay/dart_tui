@@ -251,7 +251,7 @@ abstract final class Field {
     AsyncCheck<String>? validateAsync,
     bool Function(FormValues)? hidden,
   }) {
-    final i = options.indexOf(initial ?? '');
+    final i = initial == null ? -1 : options.indexOf(initial);
     return _SelectField<String>(
       key: key,
       options: [for (final o in options) Option(o, o)],
@@ -294,7 +294,10 @@ abstract final class Field {
     final initialOpts = options ?? const [];
     var idx = 0;
     for (var i = 0; i < initialOpts.length; i++) {
-      if (initialOpts[i].value == initial) idx = i;
+      if (initialOpts[i].value == initial) {
+        idx = i;
+        break;
+      }
     }
     return _SelectField<T>(
       key: key,
