@@ -28,11 +28,11 @@ final class _Counter extends Model {
 }
 
 final class _Run {
-  _Run(bool alt, {bool plain = false}) {
+  _Run(bool alt, {bool plain = false, int width = 60}) {
     program = Program(options: [
       withInput(input.stream),
       withOutput(out),
-      withWindowSize(60, 10),
+      withWindowSize(width, 10),
       withColorProfile(ColorProfile.noColor),
       withEnvironment(const {}),
       withoutSignalHandler(),
@@ -247,5 +247,27 @@ void main() {
     await run.waitFor('restarted: x');
     expect(run.out.text, matches(RegExp(r'\x1b\[10;1H[^\n]*restarted: x')));
     await run.stop();
+  });
+
+  test('a narrow alt-screen program clears a wrapped first dev banner',
+      () async {
+    fakeService();
+    final inline = _Run(false);
+    await inline.waitFor('OLD count=7');
+    for (var i = 0; i < 100 && handlers.isEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    await call(
+        'ext.dart_tui.devStatus', {'text': 'Compile error: ${'x' * 70}'});
+    await inline.waitFor('Compile error:');
+
+    final alt = _Run(true, width: 30);
+    await alt.waitFor('Compile error:');
+    await inline.stop();
+    await alt.stop();
+
+    final firstFrame = alt.out.text.indexOf('OLD count=7');
+    expect(firstFrame, isNot(-1));
+    expect(alt.out.text.indexOf('\x1b[2J', firstFrame), isNot(-1));
   });
 }

@@ -1084,6 +1084,7 @@ final class Program {
         }
       }
       // A throttled frame must not land after a release or kill.
+      var shown = v;
       if (runId == _runs && !_killed && !_terminalReleased) {
         if (clock != null) {
           frameBytes?.start();
@@ -1092,18 +1093,19 @@ final class Program {
         var renderMicros = 0;
         var bytes = 0;
         try {
-          _renderer?.render(_devBanner == null || _renderer is PlainRenderer
-              ? v
-              : _withDevBanner(
-                  v,
-                  width: lastWindowSize?.$1 ?? 80,
-                  // In the alternate screen the banner takes the bottom row.
-                  height: v.altScreen ||
-                          _altScreen ||
-                          (_renderer?.altScreenActive ?? false)
-                      ? lastWindowSize?.$2
-                      : null,
-                ));
+          if (_devBanner != null && _renderer is! PlainRenderer) {
+            shown = _withDevBanner(
+              v,
+              width: lastWindowSize?.$1 ?? 80,
+              // In the alternate screen the banner takes the bottom row.
+              height: v.altScreen ||
+                      _altScreen ||
+                      (_renderer?.altScreenActive ?? false)
+                  ? lastWindowSize?.$2
+                  : null,
+            );
+          }
+          _renderer?.render(shown);
           if (clock != null) renderMicros = clock.elapsedMicroseconds;
         } finally {
           if (clock != null) bytes = frameBytes?.stop() ?? 0;
@@ -1112,7 +1114,7 @@ final class Program {
           _inspector?.frame(this, viewMicros, renderMicros, bytes);
         }
       }
-      lastRenderedView = v;
+      lastRenderedView = shown;
       lastRenderMicros = frameClock.elapsedMicroseconds;
     }
 
