@@ -370,7 +370,7 @@ final class TreeModel extends Model {
           if (relY >= 0 && relY < height && idx >= 0 && idx < _flat.length) {
             final moved = copyWith(
               cursor: idx,
-              scrollOffset: scrollOffset,
+              scrollOffset: _top,
             );
             return (moved, null);
           }

@@ -57,8 +57,17 @@ void main() {
     );
     final small = tree.copyWith(height: 4);
     expect(_rows(small), ['r7', 'r8', 'r9', 'r10']);
-    expect((small.update(_click(1)).$1 as TreeModel).cursor, 8);
+    final clicked = small.update(_click(1)).$1 as TreeModel;
+    expect(clicked.cursor, 8);
+    expect(_rows(clicked), ['r7', 'r8', 'r9', 'r10']);
+    expect(clicked.scrollOffset, 7);
     expect(_rows(small.copyWith(cursor: 0)), ['r0', 'r1', 'r2', 'r3']);
+    final past = tree.copyWith(cursor: 0, scrollOffset: 5, height: 4);
+    expect(_rows(past), ['r0', 'r1', 'r2', 'r3']);
+    final pastClicked = past.update(_click(2)).$1 as TreeModel;
+    expect(pastClicked.cursor, 2);
+    expect(_rows(pastClicked), ['r0', 'r1', 'r2', 'r3']);
+    expect(pastClicked.scrollOffset, 0);
     final other = small.copyWith(root: const TreeNode(label: 'r99'));
     expect(_rows(other), ['r99']);
     expect(other.height, 4);

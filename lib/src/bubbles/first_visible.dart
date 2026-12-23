@@ -3,7 +3,8 @@ import 'dart:math' as math;
 /// The first of [count] rows to show in [height] rows: [offset], or the
 /// nearest row to it from which [cursor] is visible.
 ///
-/// The offset stays as it is when there is no height, or no row at [cursor].
+/// A negative offset counts as 0. Otherwise it stays as it is when there is
+/// no height, or no row at [cursor].
 int firstVisibleRow({
   required int offset,
   required int cursor,
