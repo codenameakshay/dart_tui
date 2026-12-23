@@ -68,4 +68,13 @@ void main() {
       await t.done();
     });
   });
+
+  test('filter goes on after backspace in an empty filter', () async {
+    final t = TuiTester.run(() => filter(['main', 'dev branch', 'docs']));
+    addTearDown(t.dispose);
+    await t.press('backspace');
+    await t.type('v b');
+    await t.press('enter');
+    expect((await t.done()).value, 'dev branch');
+  });
 }

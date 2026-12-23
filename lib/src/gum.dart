@@ -236,6 +236,9 @@ final class _FilterModel extends Model implements OutcomeModel<String> {
         case 'esc':
         case 'ctrl+c':
           return (_FilterModel(list, result: null), () => QuitMsg());
+        case 'backspace' when list.filter.isEmpty:
+          // The list would leave its filter mode, and typing would do nothing.
+          return (this, null);
       }
     }
     final (next, cmd) = list.update(msg);
