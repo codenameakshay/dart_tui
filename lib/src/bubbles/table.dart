@@ -133,7 +133,7 @@ final class TableModel extends Model {
   /// a clear parameter.
   ///
   /// With other [rows] and no [cursor], a cursor that is on a row stays on one:
-  /// on the last when there are fewer rows now.
+  /// on the last when there are fewer rows now. Without any rows it is 0.
   TableModel copyWith({
     List<TableColumn>? columns,
     List<List<String>>? rows,

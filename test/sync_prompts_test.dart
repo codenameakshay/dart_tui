@@ -192,7 +192,7 @@ void main() {
             : false,
   );
 
-  // The sync prompts draw the compact frames of the `Logger` prompts.
+  // Both twins draw the same frames, also the folded one at the end.
   group('frames equal the async prompt', () {
     final cases = <(
       String,
