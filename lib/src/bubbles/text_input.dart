@@ -222,7 +222,9 @@ final class TextInputModel extends Model {
           ((value != null || suggestions != null) ? 0 : this.suggestionIndex),
       styles: styles ?? this.styles,
       graphemesCache: nextValue == this.value ? _graphemesCache : null,
-      matchedSuggestionsCache: nextValue == this.value && suggestions == null
+      matchedSuggestionsCache: nextValue == this.value &&
+              suggestions == null &&
+              (charLimit ?? this.charLimit) == this.charLimit
           ? _matchedSuggestionsCache
           : null,
     );
@@ -234,13 +236,16 @@ final class TextInputModel extends Model {
   /// The suggestions that start with [value], ignoring letter case, in their
   /// order. A suggestion equal to the value is left out. The list is empty when
   /// the value is empty.
+  /// A suggestion longer than [charLimit] is left out.
   List<String> get matchedSuggestions =>
       _matchedSuggestionsCache ??= List<String>.unmodifiable(() {
         if (value.isEmpty) return const <String>[];
         final input = value.toLowerCase();
         return suggestions.where((suggestion) {
           final candidate = suggestion.toLowerCase();
-          return candidate.startsWith(input) && candidate != input;
+          return candidate.startsWith(input) &&
+              candidate != input &&
+              (charLimit <= 0 || suggestion.characters.length <= charLimit);
         });
       }());
 
@@ -434,8 +439,7 @@ final class TextInputModel extends Model {
 
       case 'tab':
         final suggestion = currentSuggestion;
-        if (suggestion != null &&
-            (charLimit <= 0 || suggestion.characters.length <= charLimit)) {
+        if (suggestion != null) {
           return (
             copyWith(
                 value: suggestion, cursorPos: suggestion.characters.length),

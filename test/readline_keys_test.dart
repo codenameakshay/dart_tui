@@ -67,4 +67,12 @@ void main() {
     expect(tab(5).value, 'apple');
     expect(tab(0).value, 'apple');
   });
+
+  test('a suggestion over charLimit is not shown and hides no other', () {
+    final input = TextInputModel(
+        value: 'ap', suggestions: ['apple', 'ape'], charLimit: 4);
+    expect(input.matchedSuggestions, ['ape']);
+    expect(stripAnsi(input.view().content), isNot(contains('apple')));
+    expect(input.copyWith(charLimit: 5).matchedSuggestions, ['apple', 'ape']);
+  });
 }
