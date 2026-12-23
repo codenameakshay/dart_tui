@@ -6,6 +6,7 @@ library;
 import '../bubbles/style.dart';
 import '../bubbles/tabs.dart';
 import '../bubbles/text_input.dart';
+import '../bubbles/themes.dart';
 import '../bubbles/viewport.dart';
 import '../cmd.dart';
 import '../model.dart';
@@ -39,11 +40,11 @@ final class _RefreshModelMsg extends Msg {
   final int visit;
 }
 
-const _muted = Style(foregroundRgb: RgbColor(147, 153, 178));
-const _accent = Style(foregroundRgb: RgbColor(203, 166, 247), isBold: true);
-const _good = Style(foregroundRgb: RgbColor(166, 227, 161));
-const _warn = Style(foregroundRgb: RgbColor(249, 226, 175));
-const _bad = Style(foregroundRgb: RgbColor(243, 139, 168));
+final _muted = Theme.auto.muted;
+final _accent = Theme.auto.accent;
+final _good = Theme.auto.success;
+final _warn = Theme.auto.warning;
+final _bad = Theme.auto.error;
 const _selected = Style(isReverse: true);
 
 /// Tabs for messages, commands, frames and the model, with a filter, pause
@@ -365,6 +366,7 @@ final class DevtoolsModel extends Model {
             ('${i + 1} ${_tabNames[i]}', ''),
         ],
         activeTab: _tab,
+        styles: Theme.auto.tabsStyles,
       ).tabBar();
 
   String _headerLine() {

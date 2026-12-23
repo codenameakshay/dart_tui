@@ -588,4 +588,23 @@ void main() {
     expect(text, contains("It shows what the model's toString() returns."));
     expect(text, isNot(contains('give the model one')));
   });
+
+  test('the colours follow the background', () {
+    addTearDown(() => Style.hasDarkBackground = true);
+    String frame({required bool dark}) {
+      Style.hasDarkBackground = dark;
+      final model = DevtoolsModel(log: _sample())
+        ..update(WindowSizeMsg(80, 12));
+      return model.view().content;
+    }
+
+    final light = frame(dark: false), night = frame(dark: true);
+    expect(stripAnsi(light), stripAnsi(night));
+    // Theme.auto's accent: a dark purple on light, a pale one on dark.
+    String accent() => Theme.auto.accent.render('dart_tui devtools');
+    expect(night, startsWith(accent()));
+    Style.hasDarkBackground = false;
+    expect(light, startsWith(accent()));
+    expect(light.split('\n')[1], isNot(night.split('\n')[1]));
+  });
 }
