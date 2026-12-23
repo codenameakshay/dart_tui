@@ -7,6 +7,8 @@ import 'style.dart';
 
 /// Style configuration for [TabsModel].
 final class TabsStyles {
+  /// Creates styles for the tabs, the dividers and the content. Each one
+  /// defaults to no styling.
   const TabsStyles({
     this.activeTab = const Style(),
     this.inactiveTab = const Style(),
@@ -47,9 +49,10 @@ final class TabsStyles {
 
 /// A tabbed-interface component.
 ///
-/// [tabs] is a list of `(label, content)` pairs. Navigate with `←/→`, `h/l`,
-/// or `Tab`. The parent model should render [view] and forward [update] for all
-/// key events.
+/// [tabs] is a list of `(label, content)` pairs. Navigate with `←/→` or `h/l`
+/// (they stop at the ends), or with `Tab` and `Shift+Tab` (they wrap around).
+/// The parent model should render [view] and forward [update] for all key
+/// events.
 ///
 /// Example:
 /// ```dart
@@ -59,14 +62,23 @@ final class TabsStyles {
 /// ])
 /// ```
 final class TabsModel extends Model {
+  /// Creates tabs from [tabs], with the tab at [activeTab] selected. The list
+  /// must not be empty, which only an assert checks.
   TabsModel({
     required this.tabs,
     this.activeTab = 0,
     this.styles = TabsStyles.defaults,
   }) : assert(tabs.isNotEmpty, 'tabs must not be empty');
 
+  /// The tabs as (label, content) records, in order. Labels go in the tab bar,
+  /// and the content of the selected tab is drawn below it.
   final List<(String label, String content)> tabs;
+
+  /// The 0-based index of the selected tab. A value below 0 selects the first
+  /// tab, and a value past the end selects the last.
   final int activeTab;
+
+  /// The colours of the tab bar and the content.
   final TabsStyles styles;
 
   int get _safeActive => activeTab.clamp(0, tabs.length - 1);
@@ -79,6 +91,10 @@ final class TabsModel extends Model {
         styles: styles,
       );
 
+  /// Moves the selection. left, h, right and l move one tab and stop at either
+  /// end. tab and shift+tab move one tab and wrap around. Other keys and
+  /// messages come back unchanged. Returns a [TabsModel] as [Model], so cast
+  /// it. The command is always null.
   @override
   (Model, Cmd?) update(Msg msg) {
     if (msg is! KeyMsg) return (this, null);
@@ -128,6 +144,9 @@ final class TabsModel extends Model {
     return content;
   }
 
+  /// Draws the tab bar, a rule 40 cells long, a blank line and the content of
+  /// the selected tab. The content gets the style of [TabsStyles.content] as a
+  /// block when that style changes anything. Otherwise it is drawn as it is.
   @override
   View view() {
     final divider = styles.divider.render('─' * 40);

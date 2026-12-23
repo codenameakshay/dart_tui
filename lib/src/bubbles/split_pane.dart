@@ -192,10 +192,10 @@ final class SplitPaneModel extends Model implements KeyMap {
 
   /// [first] and [second] with the divider between them.
   ///
-  /// The split decides the size of both panes: leaving a child's [CellLayout.size]
-  /// at the default fills its pane, while a non-default size shrinks it inside
-  /// its pane along the split axis. [size] (default: fill) is the size of the
-  /// whole split in the row or column it is in.
+  /// The split decides the size of both panes: leaving a child's
+  /// [CellLayout.size] at the default fills its pane, while a non-default size
+  /// shrinks it inside its pane along the split axis. [size] (default: fill) is
+  /// the size of the whole split in the row or column it is in.
   CellLayout layout(
     CellLayout first,
     CellLayout second, {

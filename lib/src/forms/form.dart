@@ -57,8 +57,9 @@ final class Group {
   /// The heading of the page, or null for none.
   final String? title;
 
-  /// Returns true to hide this page for the form [values]. A hidden page is
-  /// skipped, and its fields have no values.
+  /// Hides this page while it returns true for the values of the form, or null
+  /// for a page that always shows. A hidden page is skipped, and its fields
+  /// have no values.
   final bool Function(FormValues)? hidden;
 
   /// The narrowest column of [Group.rows], in cells.

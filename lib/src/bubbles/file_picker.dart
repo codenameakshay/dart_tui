@@ -24,7 +24,19 @@ final class _FilePickerLoadState {
 ///
 /// On [init], loads the entries of [currentDir]. Navigation keys change the
 /// directory or set [selected] to the chosen file path.
+///
+/// ```dart
+/// var picker = FilePickerModel(
+///   currentDir: '/tmp',
+///   allowedExtensions: ['.dart'],
+/// );
+/// final load = picker.init(); // run this command
+/// picker = picker.update(msg).$1 as FilePickerModel;
+/// ```
 final class FilePickerModel extends Model {
+  /// Creates a picker of [currentDir] that starts in the loading state. Call
+  /// [init] and run its command, or nothing is loaded. The defaults are 15
+  /// rows, hidden files not shown, and no extension filter.
   FilePickerModel({
     required this.currentDir,
     this.entries = const [],
@@ -58,18 +70,54 @@ final class FilePickerModel extends Model {
         height = height < 1 ? 1 : height,
         _loadState = loadState;
 
+  /// The directory shown. [init] reads its entries.
   final String currentDir;
+
+  /// The entries of [currentDir]. Directories come first. Within each group the
+  /// entries sort by name in code-unit order, so uppercase names come before
+  /// lowercase. The list is empty until a load completes.
   final List<FileSystemEntity> entries;
+
+  /// The 0-based index of the selected entry. The constructor clamps it to the
+  /// entries.
   final int cursor;
+
+  /// The 0-based index of the first entry shown. The keys move it so that the
+  /// cursor stays on screen. A negative value is treated as 0.
   final int scrollOffset;
+
+  /// The number of entry rows shown, at least 1. The path, the rules and the
+  /// footer are drawn outside these rows.
   final int height;
+
+  /// Whether names that start with a dot are listed. The h key toggles it and
+  /// reloads the directory.
   final bool showHidden;
+
+  /// The extensions that files must have to be listed, such as `.dart`. The
+  /// check compares the lowercased extension of each file with this list, so
+  /// write the entries in lowercase: `.DART` never matches. Directories are
+  /// always listed. An empty list lists every file.
   final List<String> allowedExtensions;
+
+  /// The path of the file that was last chosen with enter or right, or null.
+  /// Moving the cursor does not clear it.
   final String? selected;
+
+  /// Whether a directory is being read. Keys are ignored while this is true. It
+  /// starts as true, until [init] has loaded the directory.
   final bool loading;
+
+  /// Why the last load failed, such as `Directory does not exist`, or null when
+  /// it did not fail.
   final String? error;
   final _FilePickerLoadState _loadState;
 
+  /// Returns a copy with the given fields changed. A parameter that is left
+  /// out, or null, keeps the current value. To set [selected] or [error] to
+  /// null, use [clearSelected] or [clearError]. Changing [currentDir],
+  /// [showHidden] or [allowedExtensions] makes a load that is in progress land
+  /// unused, so call init again to load.
   FilePickerModel copyWith({
     String? currentDir,
     List<FileSystemEntity>? entries,
@@ -143,6 +191,9 @@ final class FilePickerModel extends Model {
     }
   }
 
+  /// Returns the command that reads [currentDir]. Its result comes back as a
+  /// message that [update] applies. A later call to init replaces this load,
+  /// and the older result is ignored.
   @override
   Cmd? init() {
     final loadToken = Object();
@@ -163,6 +214,13 @@ final class FilePickerModel extends Model {
     return copyWith(cursor: newCursor, scrollOffset: newOffset);
   }
 
+  /// Applies a finished load, and moves with the keys: up/k and down/j move the
+  /// cursor. enter or right opens a directory, which starts its load and
+  /// returns that command, or selects a file, which returns no command.
+  /// backspace or left goes to the parent directory, and does nothing at the
+  /// root. h toggles hidden files and reloads, returning the command. Keys are
+  /// ignored while loading. Other messages come back unchanged. Returns a
+  /// FilePickerModel as Model, so cast it.
   @override
   (Model, Cmd?) update(Msg msg) {
     switch (msg) {
@@ -236,6 +294,11 @@ final class FilePickerModel extends Model {
     }
   }
 
+  /// Draws the directory path, a rule, the visible entries with `>` on the
+  /// cursor row, a rule and a footer. While loading it draws `Loading...`, and
+  /// after a failed load it draws the error. An empty directory draws
+  /// `(empty)`. The footer names Esc, but this model does not handle Esc: the
+  /// parent must.
   @override
   View view() {
     final b = StringBuffer();

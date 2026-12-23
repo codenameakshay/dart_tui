@@ -6,10 +6,13 @@ import 'key_map.dart';
 import 'nested_style.dart';
 import 'style.dart';
 
+/// One line of a [HelpModel]: the key text, such as `ctrl+c`, and what it does.
 typedef HelpEntry = ({String key, String description});
 
 /// Style configuration for [HelpModel].
 final class HelpStyles {
+  /// Creates styles for the title, the keys, the descriptions and the rules.
+  /// Each one defaults to no styling.
   const HelpStyles({
     this.title = const Style(),
     this.key = const Style(),
@@ -17,8 +20,12 @@ final class HelpStyles {
     this.separator = const Style(),
   });
 
+  /// Returns [dark] when [isDark] is true, and [light] otherwise.
   factory HelpStyles.forDarkBackground(bool isDark) => isDark ? dark : light;
 
+  /// Picks [dark] or [light] from a packed RGB background colour, such as the
+  /// `rgb` of `BackgroundColorMsg`. A colour with a luminance under 128 counts
+  /// as dark.
   factory HelpStyles.forBackground(int rgb) =>
       HelpStyles.forDarkBackground(isDarkRgb(rgb));
 
@@ -34,6 +41,7 @@ final class HelpStyles {
   /// Applied to border separator lines (when [HelpModel.showBorder] is true).
   final Style separator;
 
+  /// Colours for a dark terminal background.
   static const HelpStyles dark = HelpStyles(
     title: Style(
       foregroundRgb: RgbColor(203, 166, 247), // Mauve
@@ -52,6 +60,7 @@ final class HelpStyles {
     ),
   );
 
+  /// Colours for a light terminal background.
   static const HelpStyles light = HelpStyles(
     title: Style(foregroundRgb: RgbColor(136, 57, 239), isBold: true),
     key: Style(foregroundRgb: RgbColor(136, 57, 239), isBold: true),
@@ -65,7 +74,15 @@ final class HelpStyles {
   static const HelpStyles defaults = dark;
 }
 
+/// Draws a list of keys and what they do, one per line. It handles no messages,
+/// so it is only a view.
+///
+/// ```dart
+/// final help = HelpModel(entries: [(key: 'q', description: 'quit')]);
+/// ```
 final class HelpModel extends Model {
+  /// Creates help for [entries] under [title]. The defaults are the title
+  /// `Help`, no border and the dark styles.
   HelpModel({
     required this.entries,
     this.title = 'Help',
@@ -73,8 +90,9 @@ final class HelpModel extends Model {
     this.styles = HelpStyles.defaults,
   });
 
-  /// Construct a [HelpModel] from a [KeyMap], pulling help text from enabled
-  /// bindings only.
+  /// Constructs a [HelpModel] from a [KeyMap], pulling help text from enabled
+  /// bindings only. The entries are copied at this call, so later changes to
+  /// the bindings need a new model.
   factory HelpModel.fromKeyMap(
     KeyMap map, {
     String title = 'Help',
@@ -91,9 +109,18 @@ final class HelpModel extends Model {
     );
   }
 
+  /// The keys and their descriptions, in the order shown.
   final List<HelpEntry> entries;
+
+  /// The heading shown above the entries. The default is `Help`.
   final String title;
+
+  /// Whether to draw a top rule with the title and a closing rule under the
+  /// entries. There are no side borders, and the closing rule is always 24
+  /// cells wide.
   final bool showBorder;
+
+  /// The colours of the title, the keys, the descriptions and the rules.
   final HelpStyles styles;
 
   /// This help with other [styles], for example after a change of theme.
@@ -105,9 +132,15 @@ final class HelpModel extends Model {
         styles: styles,
       );
 
+  /// Returns this with a null command. A help view handles no messages.
   @override
   (Model, Cmd?) update(Msg msg) => (this, null);
 
+  /// Draws the title, then one line per entry. The key is padded to 12
+  /// characters, followed by two spaces and the description. A longer key is
+  /// not cut, so its description moves right. With [showBorder] the title line
+  /// becomes a top rule, and a closing rule follows the entries. An empty list
+  /// draws only the title.
   @override
   View view() {
     final b = StringBuffer();

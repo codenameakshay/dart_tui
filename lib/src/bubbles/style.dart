@@ -247,8 +247,8 @@ final class Style {
   /// true.
   final bool strikethroughSpaces;
 
-  /// Empty cells between the text and the border, in the background of the text.
-  /// Negative sides count as 0.
+  /// Empty cells between the text and the border, in the background of the
+  /// text. Negative sides count as 0.
   final EdgeInsets padding;
 
   /// Empty cells outside the border. They have the background of the text, or
@@ -783,8 +783,8 @@ final class Style {
     );
   }
 
-  /// [complete], or null when it is only the 16-colour slot of the colour [old],
-  /// which [next] replaces.
+  /// [complete], or null when it is only the 16-colour slot of the colour
+  /// [old], which [next] replaces.
   static CompleteColor? _slotAfter(
     CompleteColor? complete, {
     required Object? old,
@@ -1427,7 +1427,8 @@ final class Style {
     return '$reOpen${value.replaceAll('\n', lineBreak)}$close';
   }
 
-  /// Resolve a color, considering [CompleteColor], adaptive colors, and profile.
+  /// Resolve a color, considering [CompleteColor], adaptive colors, and
+  /// profile.
   _ResolvedColor? _resolveColor({
     CompleteColor? explicitComplete,
     int? explicit256,
@@ -1830,8 +1831,8 @@ String truncateLeft(String s, int maxWidth) {
   return balanceAnsiState(kept.toString(), limitStyles: true);
 }
 
-/// Visible display width of [s] (number of printable columns after stripping ANSI).
-/// Handles double-width characters (CJK, full-width, emoji).
+/// Visible display width of [s] (number of printable columns after stripping
+/// ANSI). Handles double-width characters (CJK, full-width, emoji).
 int _visibleWidth(String s) {
   return textWidth(stripAnsi(s));
 }
