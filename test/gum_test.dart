@@ -102,6 +102,55 @@ void main() {
       },
       skip: Platform.isWindows ? 'POSIX signal test' : null,
     );
+
+    test(
+      'still delivers SIGINT when the task finishes during teardown',
+      () async {
+        final dir = Directory.systemTemp
+            .createTempSync('dart_tui_spin_teardown_sigint');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final script = File('${dir.path}${Platform.pathSeparator}probe.dart')
+          ..writeAsStringSync(_spinTeardownSigintProbe);
+        final packageConfig = (await Isolate.packageConfig)!.toFilePath();
+        final process = await Process.start(
+          Platform.resolvedExecutable,
+          ['--packages=$packageConfig', script.path],
+        );
+        addTearDown(() => process.kill(ProcessSignal.sigkill));
+
+        final output = StringBuffer();
+        final ready = Completer<bool>();
+        final stdoutDone = process.stdout
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .forEach((line) {
+          output.writeln(line);
+          if (line == 'READY' && !ready.isCompleted) ready.complete(true);
+        }).whenComplete(() {
+          if (!ready.isCompleted) ready.complete(false);
+        });
+        final errors = process.stderr.transform(utf8.decoder).join();
+
+        final gotReady =
+            await ready.future.timeout(const Duration(seconds: 15));
+        if (gotReady) {
+          process.kill(ProcessSignal.sigint);
+        }
+
+        final code =
+            await process.exitCode.timeout(const Duration(seconds: 15));
+        await stdoutDone;
+        final stderrText = await errors;
+        expect(gotReady, isTrue, reason: stderrText);
+        expect(
+          code,
+          -ProcessSignal.sigint.signalNumber,
+          reason: 'stdout:\n$output\nstderr:\n$stderrText',
+        );
+        expect(output.toString(), isNot(contains('SURVIVED')));
+      },
+      skip: Platform.isWindows ? 'POSIX signal test' : null,
+    );
   });
 
   group('pager', () {
@@ -233,5 +282,88 @@ void main() async {
   task.complete(0);
   await run;
   await sigSub.cancel();
+}
+''';
+
+const _spinTeardownSigintProbe = r'''
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:dart_tui/dart_tui.dart';
+import 'package:dart_tui/testing.dart';
+
+final class SlowFlushSink implements IOSink {
+  SlowFlushSink(this._onFlush);
+
+  final void Function() _onFlush;
+  final CaptureSink _inner = CaptureSink();
+
+  @override
+  Encoding get encoding => _inner.encoding;
+  @override
+  set encoding(Encoding value) => _inner.encoding = value;
+  @override
+  void write(Object? object) => _inner.write(object);
+  @override
+  void writeln([Object? object = '']) => _inner.writeln(object);
+  @override
+  void writeAll(Iterable<Object?> objects, [String separator = '']) =>
+      _inner.writeAll(objects, separator);
+  @override
+  void writeCharCode(int charCode) => _inner.writeCharCode(charCode);
+  @override
+  void add(List<int> data) => _inner.add(data);
+  @override
+  void addError(Object error, [StackTrace? stackTrace]) =>
+      _inner.addError(error, stackTrace);
+  @override
+  Future<void> addStream(Stream<List<int>> stream) => _inner.addStream(stream);
+
+  @override
+  Future<void> flush() async {
+    _onFlush();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+
+  @override
+  Future<void> close() => _inner.close();
+  @override
+  Future<void> get done => _inner.done;
+}
+
+void main() async {
+  // Put the child in its own process group so signals stay in this process
+  // and never reach the test runner.
+  DynamicLibrary.process()
+      .lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>(
+        'setpgid',
+      )(0, 0);
+
+  final task = Completer<int>();
+  var ready = false;
+
+  final value = await spin(
+    task.future,
+    label: 'Working',
+    options: [
+      withInput(null),
+      withOutput(
+        SlowFlushSink(() {
+          if (!task.isCompleted) task.complete(99);
+        }),
+      ),
+      withPlainMode(false),
+      withFilter((model, msg) {
+        if (!ready && msg is EnvMsg) {
+          ready = true;
+          stdout.writeln('READY');
+        }
+        return msg;
+      }),
+    ],
+  );
+  stdout.writeln('SURVIVED=$value');
 }
 ''';

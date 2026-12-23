@@ -102,15 +102,9 @@ Future<T> spin<T>(
     }
   }
   final run = program.run(_SpinModel(SpinnerModel(spinner: spinner), label));
-  var settled = false;
-  unawaited(task.then((_) {}, onError: (_) {}).whenComplete(() {
-    settled = true;
-    program.quit();
-  }));
+  unawaited(task.then((_) {}, onError: (_) {}).whenComplete(program.quit));
   final last = await run;
-  if (!settled) {
-    passSignalOn(program, ctrlC: last is _SpinModel && last.interrupted);
-  }
+  passSignalOn(program, ctrlC: last is _SpinModel && last.interrupted);
   return await task;
 }
 
