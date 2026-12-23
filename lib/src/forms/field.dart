@@ -13,6 +13,7 @@ import '../cmd.dart';
 import '../grapheme_width.dart';
 import '../msg.dart';
 import '../program.dart';
+import '../prompts.dart' show withSpace;
 import '../typed_text.dart';
 import '../view.dart';
 import 'async_check.dart';
@@ -581,9 +582,14 @@ Future<FormField?> _askOnce(
     io.writeln(description);
   }
 
-  String inline(String shown, [String hint = '']) =>
-      '${title.isEmpty ? '>' : title}'
-      '${hint.isEmpty ? '' : ' ($hint)'}${shown.isEmpty ? '' : ' [$shown]'}: ';
+  String inline(String shown, [String hint = '']) {
+    final head = title.isEmpty ? '>' : title;
+    final tail = [
+      if (hint.isNotEmpty) '($hint)',
+      if (shown.isNotEmpty) '[$shown]',
+    ].join(' ');
+    return '${tail.isEmpty ? head : withSpace(head)}$tail: ';
+  }
 
   switch (field) {
     case _NoteField():

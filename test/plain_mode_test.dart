@@ -405,6 +405,35 @@ void main() {
       );
     }, timeout: _timeout);
 
+    test('a title with a space at its end gets no second one', () async {
+      final bold = const Style(isBold: true).render;
+      for (final gap in ['', ' ']) {
+        for (final style in [(String s) => s, bold]) {
+          final out = _Out();
+          await Form([
+            Group([
+              Field.input(
+                key: 'name',
+                title: style('Name$gap'),
+                placeholder: 'your name',
+              ),
+              Field.input(
+                key: 'tag',
+                title: style('Tag$gap'),
+                initial: 'v1',
+              ),
+              Field.confirm(key: 'ok', title: style('OK?$gap')),
+            ]),
+          ]).run(options: _plain('Ada\n\n\n', out));
+          expect(
+            await _noEscapes(out),
+            'Name (your name): Ada\nTag [v1]: \nOK? (y/N) \n',
+            reason: 'gap="$gap"',
+          );
+        }
+      }
+    }, timeout: _timeout);
+
     test('end of input cancels the form', () async {
       expect(await build().run(options: _plain('Ada\n', _Out())), isNull);
     }, timeout: _timeout);
