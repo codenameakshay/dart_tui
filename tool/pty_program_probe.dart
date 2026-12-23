@@ -251,12 +251,15 @@ Future<void> main(List<String> arguments) async {
     return;
   }
   if (scenario == 'logger-spin-app') {
-    final sub = ProcessSignal.sigint
-        .watch()
-        .listen((_) => stdout.writeln('APP_GOT_SIGINT'));
+    var sigintCount = 0;
+    final sub = ProcessSignal.sigint.watch().listen((_) {
+      sigintCount++;
+      stdout.writeln('APP_GOT_SIGINT');
+    });
     final value = await spin(
         Future.delayed(const Duration(seconds: 2), () => 42),
         label: 'SPIN_LABEL');
+    stdout.writeln('APP_SIGINT_COUNT=$sigintCount');
     stdout.writeln('SPIN_VALUE=$value');
     await sub.cancel();
     return;

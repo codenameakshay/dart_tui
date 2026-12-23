@@ -620,14 +620,22 @@ class ProgramRuntimePtyTest(unittest.TestCase):
                 self.assert_cooked_mode(probe)
 
     def test_ctrl_c_in_a_spinner_reaches_an_app_that_handles_it(self) -> None:
-        probe = self._probe("logger-spin-app")
-        probe.read_until(b"SPIN_LABEL")
-        time.sleep(0.2)
-        probe.send(b"\x03")
-        probe.read_until(b"APP_GOT_SIGINT")
-        self.assert_cooked_mode(probe)
-        self._assert_cursor_shown(bytes(probe.data))
-        self.assertIn(b"SPIN_VALUE=42", probe.finish())
+        for send in ("key", "SIGINT"):
+            with self.subTest(send=send):
+                probe = self._probe("logger-spin-app")
+                probe.read_until(b"SPIN_LABEL")
+                time.sleep(0.2)
+                if send == "key":
+                    probe.send(b"\x03")
+                else:
+                    os.kill(probe.pid, signal.SIGINT)
+                probe.read_until(b"APP_GOT_SIGINT")
+                probe.read_until(b"\x1b[?25h")
+                self.assert_cooked_mode(probe)
+                self._assert_cursor_shown(bytes(probe.data))
+                output = probe.finish()
+                self.assertIn(b"APP_SIGINT_COUNT=1", output.splitlines())
+                self.assertIn(b"SPIN_VALUE=42", output)
 
     def test_a_prompt_ends_when_its_input_closes(self) -> None:
         probe = self._probe("logger-closed-stdin")

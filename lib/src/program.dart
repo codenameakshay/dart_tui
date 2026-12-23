@@ -633,7 +633,7 @@ void passSignalOn(Program program, {required bool ctrlC}) {
     if (Platform.isWindows) exit(130);
     HiddenPosixInput.raise(ProcessSignal.sigint);
   } else if (program._endSignal case final signal?) {
-    Process.killPid(pid, signal);
+    if (posixSignalIsDefault(signal)) Process.killPid(pid, signal);
   }
 }
 

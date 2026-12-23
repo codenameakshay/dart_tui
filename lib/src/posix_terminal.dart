@@ -391,6 +391,15 @@ void _guardHiddenInput((int, Uint8List) message) {
 const int _sigDfl = 0;
 const int _sigIgn = 1;
 
+/// Whether [signal] still uses the default OS action (`SIG_DFL`).
+///
+/// Returns true off macOS/Linux, or when `sigaction` cannot be queried.
+bool posixSignalIsDefault(ProcessSignal signal) {
+  if (!Platform.isMacOS && !Platform.isLinux) return true;
+  final handler = _signalHandler(signal);
+  return handler == null || handler == _sigDfl;
+}
+
 /// The address of the handler for [signal] (one with the same number on macOS
 /// and Linux), [_sigDfl], [_sigIgn], or null when it is not known.
 int? _signalHandler(ProcessSignal signal) {

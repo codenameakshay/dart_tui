@@ -151,6 +151,50 @@ void main() {
       },
       skip: Platform.isWindows ? 'POSIX signal test' : null,
     );
+
+    for (final (name, signal) in [
+      ('SIGINT', ProcessSignal.sigint),
+      ('SIGTERM', ProcessSignal.sigterm),
+    ]) {
+      test(
+        'delivers real $name once when the app handles it',
+        () async {
+          final result = await _runSignalProbe(
+            _spinHandledSignalProbe,
+            signal,
+            args: [name.toLowerCase()],
+          );
+          expect(result.ready, isTrue, reason: result.stderr);
+          expect(
+            result.exitCode,
+            0,
+            reason: 'stdout:\n${result.stdout}\nstderr:\n${result.stderr}',
+          );
+          final lines = LineSplitter.split(result.stdout).toList();
+          expect(lines, contains('COUNT=1'));
+          expect(lines, contains('VALUE=42'));
+        },
+        skip: Platform.isWindows ? 'POSIX signal test' : null,
+      );
+    }
+
+    test(
+      'still terminates on real SIGTERM when the app does not handle it',
+      () async {
+        final result = await _runSignalProbe(
+          _spinUnhandledSigtermProbe,
+          ProcessSignal.sigterm,
+        );
+        expect(result.ready, isTrue, reason: result.stderr);
+        expect(
+          result.exitCode,
+          -ProcessSignal.sigterm.signalNumber,
+          reason: 'stdout:\n${result.stdout}\nstderr:\n${result.stderr}',
+        );
+        expect(result.stdout, isNot(contains('SURVIVED')));
+      },
+      skip: Platform.isWindows ? 'POSIX signal test' : null,
+    );
   });
 
   group('pager', () {
@@ -354,6 +398,145 @@ void main() async {
           if (!task.isCompleted) task.complete(99);
         }),
       ),
+      withPlainMode(false),
+      withFilter((model, msg) {
+        if (!ready && msg is EnvMsg) {
+          ready = true;
+          stdout.writeln('READY');
+        }
+        return msg;
+      }),
+    ],
+  );
+  stdout.writeln('SURVIVED=$value');
+}
+''';
+
+/// Runs a probe script in a child Dart process, sends [signal] once the child
+/// prints `READY`, and returns its readiness, exit code, stdout, and stderr.
+Future<({bool ready, int exitCode, String stdout, String stderr})>
+    _runSignalProbe(
+  String source,
+  ProcessSignal signal, {
+  List<String> args = const [],
+}) async {
+  final dir = Directory.systemTemp.createTempSync('dart_tui_spin_signal');
+  addTearDown(() => dir.deleteSync(recursive: true));
+  final script = File('${dir.path}${Platform.pathSeparator}probe.dart')
+    ..writeAsStringSync(source);
+  final packageConfig = (await Isolate.packageConfig)!.toFilePath();
+  final process = await Process.start(
+    Platform.resolvedExecutable,
+    ['--packages=$packageConfig', script.path, ...args],
+  );
+  addTearDown(() => process.kill(ProcessSignal.sigkill));
+
+  final output = StringBuffer();
+  final ready = Completer<bool>();
+  final stdoutDone = process.stdout
+      .transform(utf8.decoder)
+      .transform(const LineSplitter())
+      .forEach((line) {
+    output.writeln(line);
+    if (line == 'READY' && !ready.isCompleted) ready.complete(true);
+  }).whenComplete(() {
+    if (!ready.isCompleted) ready.complete(false);
+  });
+  final errors = process.stderr.transform(utf8.decoder).join();
+
+  final gotReady = await ready.future.timeout(const Duration(seconds: 15));
+  if (gotReady) {
+    process.kill(signal);
+  }
+
+  final code = await process.exitCode.timeout(const Duration(seconds: 15));
+  await stdoutDone;
+  return (
+    ready: gotReady,
+    exitCode: code,
+    stdout: output.toString(),
+    stderr: await errors,
+  );
+}
+
+const _spinHandledSignalProbe = r'''
+import 'dart:async';
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:dart_tui/dart_tui.dart';
+import 'package:dart_tui/testing.dart';
+
+void main(List<String> args) async {
+  // Put the child in its own process group so signals stay in this process
+  // and never reach the test runner.
+  DynamicLibrary.process()
+      .lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>(
+        'setpgid',
+      )(0, 0);
+
+  final signal =
+      args.single == 'sigterm' ? ProcessSignal.sigterm : ProcessSignal.sigint;
+  final task = Completer<int>();
+  var count = 0;
+  final sigSub = signal.watch().listen((_) {
+    count++;
+    Timer(const Duration(milliseconds: 50), () {
+      if (!task.isCompleted) task.complete(42);
+    });
+  });
+
+  var ready = false;
+  final value = await spin(
+    task.future,
+    label: 'Working',
+    options: [
+      withInput(null),
+      withOutput(CaptureSink()),
+      withPlainMode(false),
+      withFilter((model, msg) {
+        if (!ready && msg is EnvMsg) {
+          ready = true;
+          stdout.writeln('READY');
+        }
+        return msg;
+      }),
+    ],
+  );
+
+  // Give any re-sent signal time to arrive before printing the count.
+  await Future<void>.delayed(const Duration(milliseconds: 200));
+  stdout.writeln('COUNT=$count');
+  stdout.writeln('VALUE=$value');
+  await sigSub.cancel();
+}
+''';
+
+const _spinUnhandledSigtermProbe = r'''
+import 'dart:async';
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:dart_tui/dart_tui.dart';
+import 'package:dart_tui/testing.dart';
+
+void main() async {
+  // Put the child in its own process group so signals stay in this process
+  // and never reach the test runner.
+  DynamicLibrary.process()
+      .lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>(
+        'setpgid',
+      )(0, 0);
+
+  final task = Completer<int>();
+  var ready = false;
+
+  final value = await spin(
+    task.future,
+    label: 'Working',
+    options: [
+      withInput(null),
+      withOutput(CaptureSink()),
       withPlainMode(false),
       withFilter((model, msg) {
         if (!ready && msg is EnvMsg) {
