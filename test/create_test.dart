@@ -431,6 +431,12 @@ void main() {
       expect(pubspec, startsWith('name: $name\n'));
     }
   });
+
+  test('--starter means --template', () async {
+    expect(await exitCodeOf(['create', dir('a'), '--starter', 'cli']), 0);
+    expect(File(p.join(dir('a'), 'lib', 'a.dart')).readAsStringSync(),
+        contains('CliRunner'));
+  });
 }
 
 final _hasGit = () {

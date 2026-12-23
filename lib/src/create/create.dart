@@ -56,6 +56,7 @@ class CreateCommand extends CliCommand<int> {
     argParser
       ..addOption(
         'template',
+        aliases: ['starter'],
         abbr: 't',
         help: 'The starter to make.',
         allowed: starters.keys,
