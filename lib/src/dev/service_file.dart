@@ -119,9 +119,22 @@ final class ServiceFileWriter {
         // A temporary directory is private to the user (mkdtemp), so nobody
         // can open the file before chmod runs.
         final dir = temp = file.parent.createTempSync('.service');
-        next = File(p.join(dir.path, 'service.json'))..writeAsStringSync(text);
-        final chmod = await Process.run('chmod', ['600', next.path]);
-        if (chmod.exitCode != 0) return;
+        next = File(p.join(dir.path, 'service.json'))..createSync();
+        // The one of macOS: GNU's chmod, often first in PATH, has no -N. Linux
+        // can have it anywhere.
+        final command = Platform.isMacOS ? '/bin/chmod' : 'chmod';
+        // On macOS, access rules inherited from the folder outrank the mode.
+        if (Platform.isMacOS) {
+          final rules = await Process.run(command, ['-N', next.path]);
+          if (rules.exitCode != 0) return;
+        }
+        final chmod = await Process.run(command, ['600', next.path]);
+        // On a FAT drive, chmod can succeed and change nothing. The address is
+        // written only after this check.
+        if (chmod.exitCode != 0 || next.statSync().mode & 0x1ff != 0x180) {
+          return;
+        }
+        next.writeAsStringSync(text);
       }
       await _whileOpen(() {
         if (!_closed) next.renameSync(file.path);
