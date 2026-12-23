@@ -1573,12 +1573,12 @@ class DeployCommand extends CliCommand<int> {
       },
       {
         type: "prose",
-        md: "In a pipe, the logger takes the colours out of your text. `--no-color` and `NO_COLOR` also turn them off, but bold stays on a terminal.",
+        md: "In a pipe, the logger removes colours and bold from your text (unless `--color` or `FORCE_COLOR` asks for colour). `--no-color` and `NO_COLOR` also turn colours off, while bold stays on a terminal.",
       },
       {
         type: "callout",
         variant: "warn",
-        md: "When the input ends, a prompt does not fail. It returns its `defaultValue`. Without one, `chooseOne` returns the first choice, `prompt` an empty text, `confirm` `false`, and `chooseAny` nothing. In CI, a tool can go on with an answer that nobody gave. For a question that matters, do as above: take the answer from a flag, and stop with `usageException` when there is no terminal.",
+        md: "For a question that matters, take the answer from a flag. If there is no terminal, stop with `usageException`, as above. In plain mode (a pipe or CI), a `Logger` prompt returns its `defaultValue` (or `defaultValues` for `chooseAny`) when the input ends. Without a default, `chooseOne` returns the first choice, `prompt` returns an empty string, and `confirm` returns `false`. `chooseAny` and `promptAny` return an empty list. A tool in CI can then continue with an answer that nobody gave.",
       },
       { type: "heading", text: "Group commands and add examples" },
       {
@@ -1875,7 +1875,7 @@ void main() {
       },
       {
         type: "prose",
-        md: "A prompt in a test needs its input from the `Logger`. Give it the answer as `stdin:`, and set `ACCESSIBLE` so that it asks a plain question:",
+        md: "A prompt in a test needs its input from the `Logger`. Give it the answer as `stdin:` with `utf8` from `dart:convert`. Set `ACCESSIBLE` so that it asks a plain question:",
       },
       {
         type: "code",

@@ -403,8 +403,8 @@ final class Files extends Model {
         { name: "height", type: "int", description: "The most rows shown, without the header. Defaults to 10." },
         { name: "scrollOffset", type: "int", description: "The first row shown, from 0. The keys and the mouse move it." },
         { name: "styles", type: "TableStyles", description: "Header, rows and separator, and a styleFunc(row, col) for single cells." },
-        { name: "viewOffsetY", type: "int", description: "The screen row where the table starts. Clicks need it when something is above the table." },
-        { name: "copyWith(...)", type: "TableModel", description: "The same table with other rows, columns, height, cursor or styles." },
+        { name: "viewOffsetY", type: "int", description: "The screen row where the table starts, from 0. Clicks need it when something is above the table." },
+        { name: "copyWith(...)", type: "TableModel", description: "The same table with other rows, columns, height, cursor, scrollOffset, styles or viewOffsetY." },
       ],
     },
     keybindings: [
@@ -422,7 +422,7 @@ final class Files extends Model {
       },
       {
         type: "prose",
-        md: "The mouse works with `withMouseCellMotion()` and `withAltScreen()`.",
+        md: "The mouse needs `withMouseCellMotion()`. Clicks also need `withAltScreen()`, so that row 0 is the top of the screen.",
       },
     ],
     related: ["tree", "list"],
