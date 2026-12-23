@@ -43,6 +43,7 @@ export async function highlight(code: string, lang = "dart"): Promise<string> {
     lang: resolved,
     themes: { light: "github-light-high-contrast", dark: "catppuccin-mocha" },
     defaultColor: false,
+    tabindex: false, // the block around it scrolls and takes the focus
     // Comments: the theme's own grey is too faint on our background.
     colorReplacements: { "catppuccin-mocha": { "#6c7086": "#9399b2" } },
   });
