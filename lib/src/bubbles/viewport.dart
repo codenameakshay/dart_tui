@@ -580,7 +580,7 @@ final class ViewportModel extends Model {
         _ => (this, null),
       };
     }
-    if (msg is! KeyMsg) return (this, null);
+    if (msg is! KeyMsg || msg is KeyReleaseMsg) return (this, null);
     return switch (msg.key) {
       'up' || 'k' => (scrollBy(-1), null),
       'down' || 'j' => (scrollBy(1), null),

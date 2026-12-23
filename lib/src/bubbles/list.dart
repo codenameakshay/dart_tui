@@ -326,7 +326,7 @@ final class ListModel extends Model {
           return (this, null);
       }
     }
-    if (msg is! KeyMsg) return (this, null);
+    if (msg is! KeyMsg || msg is KeyReleaseMsg) return (this, null);
     final fi = filteredItems;
 
     if (filterMode) {

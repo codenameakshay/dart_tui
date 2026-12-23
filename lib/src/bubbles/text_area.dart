@@ -478,7 +478,7 @@ final class TextAreaModel extends Model {
   @override
   (Model, Cmd?) update(Msg msg) {
     if (msg is PasteMsg) return (focused ? _paste(msg.content) : this, null);
-    if (msg is! KeyMsg) return (this, null);
+    if (msg is! KeyMsg || msg is KeyReleaseMsg) return (this, null);
     final currentLines = _logicalLines;
     final row = cursorRow.clamp(0, currentLines.length - 1);
     final lineChars = currentLines[row].characters.toList();

@@ -373,29 +373,27 @@ final class TextInputModel extends Model {
   @override
   (Model, Cmd?) update(Msg msg) {
     if (msg is PasteMsg) return (focused ? _paste(msg.content) : this, null);
-    if (msg is! KeyMsg) return (this, null);
+    if (msg is! KeyMsg || msg is KeyReleaseMsg) return (this, null);
     final chars = _graphemes;
+    final pos = cursorColumn;
     switch (msg.key) {
       case 'backspace':
-        if (value.isEmpty || cursorPos == 0) return (this, null);
-        final nextChars = List<String>.from(chars)..removeAt(cursorPos - 1);
-        return (
-          copyWith(value: nextChars.join(), cursorPos: cursorPos - 1),
-          null
-        );
+        if (value.isEmpty || pos == 0) return (this, null);
+        final nextChars = List<String>.from(chars)..removeAt(pos - 1);
+        return (copyWith(value: nextChars.join(), cursorPos: pos - 1), null);
 
       case 'delete':
-        if (cursorPos >= chars.length) return (this, null);
-        final nextChars = List<String>.from(chars)..removeAt(cursorPos);
+        if (pos >= chars.length) return (this, null);
+        final nextChars = List<String>.from(chars)..removeAt(pos);
         return (copyWith(value: nextChars.join()), null);
 
       case 'left':
-        if (cursorPos == 0) return (this, null);
-        return (copyWith(cursorPos: cursorPos - 1), null);
+        if (pos == 0) return (this, null);
+        return (copyWith(cursorPos: pos - 1), null);
 
       case 'right':
-        if (cursorPos >= chars.length) return (this, null);
-        return (copyWith(cursorPos: cursorPos + 1), null);
+        if (pos >= chars.length) return (this, null);
+        return (copyWith(cursorPos: pos + 1), null);
 
       case 'home':
         return (moveToStart(), null);

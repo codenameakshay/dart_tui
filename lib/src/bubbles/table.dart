@@ -182,7 +182,7 @@ final class TableModel extends Model {
           return (this, null);
       }
     }
-    if (msg is! KeyMsg) return (this, null);
+    if (msg is! KeyMsg || msg is KeyReleaseMsg) return (this, null);
     switch (msg.key) {
       case 'up':
       case 'k':

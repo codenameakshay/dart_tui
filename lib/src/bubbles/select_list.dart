@@ -97,7 +97,7 @@ final class SelectListModel extends Model {
 
   @override
   (Model, Cmd?) update(Msg msg) {
-    if (msg is! KeyMsg) return (this, null);
+    if (msg is! KeyMsg || msg is KeyReleaseMsg) return (this, null);
     switch (msg.key) {
       case 'up':
       case 'k':

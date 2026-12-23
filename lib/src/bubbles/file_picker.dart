@@ -245,6 +245,8 @@ final class FilePickerModel extends Model {
           null
         );
 
+      case KeyReleaseMsg():
+        return (this, null);
       case KeyMsg():
         // Entries still belong to the previous directory until the load lands.
         if (loading) return (this, null);

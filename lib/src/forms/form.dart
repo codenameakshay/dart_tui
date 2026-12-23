@@ -807,6 +807,8 @@ final class Form extends Model implements OutcomeModel<FormValues> {
       case WindowSizeMsg(:final width, :final height):
         return _copy(width: math.max(0, width), height: math.max(0, height))
             ._broadcast(msg);
+      case KeyReleaseMsg():
+        return (this, null);
       // Pastes are input: they go to the active field only, like keys.
       case KeyMsg() || PasteMsg():
         break;

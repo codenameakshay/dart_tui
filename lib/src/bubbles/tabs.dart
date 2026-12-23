@@ -97,7 +97,7 @@ final class TabsModel extends Model {
   /// it. The command is always null.
   @override
   (Model, Cmd?) update(Msg msg) {
-    if (msg is! KeyMsg) return (this, null);
+    if (msg is! KeyMsg || msg is KeyReleaseMsg) return (this, null);
     final cur = _safeActive;
     switch (msg.key) {
       case 'left':

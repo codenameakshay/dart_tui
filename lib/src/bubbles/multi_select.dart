@@ -181,7 +181,7 @@ final class MultiSelectModel extends Model {
 
   @override
   (Model, Cmd?) update(Msg msg) {
-    if (msg is! KeyMsg) return (this, null);
+    if (msg is! KeyMsg || msg is KeyReleaseMsg) return (this, null);
     final cur = _safeCursor;
 
     switch (msg.key) {
