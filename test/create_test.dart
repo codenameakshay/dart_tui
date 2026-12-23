@@ -151,7 +151,8 @@ void main() {
     expect(ran, ['dart pub get', 'git init']);
     expect(out.text, contains('✓ dart pub get'));
     expect(out.text, contains('Created plain_app.'));
-    expect(out.text, contains('  cd ${quotePath(target)}\n  dart run\n'));
+    expect(out.text,
+        contains('  cd ${quotePath(target)}\n  dart_tui dev\n  dart run\n'));
     expect(files(target), contains('test/plain_app_test.dart'));
   });
 
@@ -160,7 +161,7 @@ void main() {
     await runner(plain: true)
         .run(['create', target, '-t', 'app', '--no-pub-get', '--no-git']);
     expect(ran, isEmpty);
-    expect(out.text, contains('  dart pub get\n  dart run\n'));
+    expect(out.text, contains('  dart pub get\n  dart_tui dev\n  dart run\n'));
   });
 
   group('without a terminal a missing value exits 64 and names it', () {

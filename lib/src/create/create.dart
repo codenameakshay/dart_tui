@@ -215,6 +215,7 @@ class CreateCommand extends CliCommand<int> {
     for (final line in [
       if (cd != null) cd,
       if (!pubGet || failed.contains('dart pub get')) 'dart pub get',
+      if (template == 'app') 'dart_tui dev',
       template == 'cli' ? 'dart run $name --help' : 'dart run',
       'dart test',
     ]) {
