@@ -5,24 +5,30 @@ import { usePathname } from "next/navigation";
 import {
   componentsList,
   blocksList,
-  guidesList,
   examplesList,
+  guideGroups,
 } from "@/content";
 import type { DocEntry } from "@/content";
 import { cn } from "@/lib/utils";
 
 const sections: { title: string; base: string; items: DocEntry[] }[] = [
-  { title: "Guides", base: "guides", items: guidesList },
+  ...guideGroups.map((g) => ({ ...g, base: "guides" })),
   { title: "Components", base: "components", items: componentsList },
   { title: "Blocks", base: "blocks", items: blocksList },
   { title: "Examples", base: "examples", items: examplesList },
 ];
 
-export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
+export function SidebarNav({
+  onNavigate,
+  label = "Documentation",
+}: {
+  onNavigate?: () => void;
+  label?: string;
+}) {
   const pathname = usePathname();
 
   return (
-    <nav className="flex flex-col gap-7 pb-10 text-sm">
+    <nav aria-label={label} className="flex flex-col gap-7 pb-10 text-sm">
       {sections.map((section) => (
         <div key={section.title}>
           <p className="mb-2 px-2 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -36,6 +42,7 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
                 <li key={item.slug}>
                   <Link
                     href={href}
+                    aria-current={active ? "page" : undefined}
                     onClick={onNavigate}
                     className={cn(
                       "-ml-px flex items-center gap-2 border-l-2 py-1.5 pl-3 pr-2 transition-colors",
@@ -45,11 +52,6 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
                     )}
                   >
                     <span className="truncate">{item.name}</span>
-                    {item.isNew && (
-                      <span className="rounded-full bg-green/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-green">
-                        new
-                      </span>
-                    )}
                   </Link>
                 </li>
               );

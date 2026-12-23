@@ -79,7 +79,7 @@ enum LinkState {
   starting('waiting for the app to start'),
 
   /// The app runs, but no Program has registered the inspector extension.
-  noProgram('waiting for a Program (the app needs dart_tui 3.4.0 or later)'),
+  noProgram('waiting for a Program (the app needs dart_tui 3.6.0 or later)'),
 
   /// Events are arriving.
   connected('connected'),

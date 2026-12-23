@@ -61,7 +61,7 @@ depend on the package, so they do not count people.
 
 | Package | Latest version | First release | Releases in the last 12 months |
 |---|---|---|---|
-| [dart_tui](https://pub.dev/packages/dart_tui/versions) | 3.6.0, 23 Dec 2026 | Mar 2026 | 15 |
+| [dart_tui](https://pub.dev/packages/dart_tui/versions) | 3.6.0, 23 Dec 2026 | Mar 2026 | 13 |
 | [nocterm](https://pub.dev/packages/nocterm/versions) | 0.9.0, 10 Aug 2026 | Sep 2025 | 18 |
 | [mason_logger](https://pub.dev/packages/mason_logger/versions) | 0.3.6, 15 Sep 2026 | Nov 2021 (0.1.0 in Jul 2022) | 3 |
 | [interact](https://pub.dev/packages/interact/versions) | 2.2.0, 5 Feb 2023 | Dec 2020 | 0 |
@@ -137,7 +137,7 @@ unless you turn that off. dart_tui installs it only when the user runs
 
 | Package | Ready-made components |
 |---|---|
-| dart_tui | [28](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/README.md#component-library), including table, tree, tabs, filtered list, file picker, text area, charts, [modals, dialogs and toasts](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/bubbles/overlay.dart#L99), [a command palette](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/bubbles/command_palette.dart#L293) and [split panes](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/bubbles/split_pane.dart#L69). Also [markdown](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/markdown.dart#L260) and [images](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/bubbles/image.dart#L57): real pictures in Ghostty and kitty, half blocks or alt text elsewhere |
+| dart_tui | [See the list](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/README.md#component-library), with table, tree, tabs, filtered list, file picker, text area, charts, [modals, dialogs and toasts](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/bubbles/overlay.dart#L99), [a command palette](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/bubbles/command_palette.dart#L293) and [split panes](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/bubbles/split_pane.dart#L69). Also [markdown](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/markdown.dart#L260) and [images](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/bubbles/image.dart#L57): real pictures in Ghostty and kitty, half blocks or alt text elsewhere |
 | nocterm | [Text field, lists, scrollbars](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/nocterm.dart), [markdown](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/markdown_text.dart#L31), [images](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/image.dart#L346), [navigation](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/navigation/navigator.dart#L14), [dialogs](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/navigation/navigator.dart#L342), [text selection](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/selection_area.dart#L29), [an embedded terminal](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/terminal_xterm.dart#L12). Table, tree, tabs, toasts, a command palette and split panes: not found |
 | dart_console | [Table](https://github.com/onepub-dev/dart_console/blob/5.1.2/lib/src/table.dart#L56), [calendar](https://github.com/onepub-dev/dart_console/blob/5.1.2/lib/src/calendar.dart#L8), [progress bar](https://github.com/onepub-dev/dart_console/blob/5.1.2/lib/src/progressbar.dart#L25) |
 
@@ -194,7 +194,7 @@ The piped results are from small test programs run on macOS on 22 December 2026.
 - **It has few users.** It has the fewest downloads and likes on this page.
 - **One person maintains it.** On 22 December 2026, GitHub credited one account
   with all but 4 of the commits it linked to an account.
-- **Layout is newer.** Flexible rows and columns arrived in 3.4.0. nocterm has had
+- **Layout is newer.** Flexible rows and columns are new in 3.6.0. nocterm has had
   them for longer and has more layout components.
 - **Windows is proven only in part.** Windows 10, a real keyboard and mouse, and
   the terminal in VS Code were not tested.

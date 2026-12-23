@@ -4,6 +4,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { CommandMenu } from "@/components/command-menu";
+import { defaultSiteMetadata } from "@/lib/metadata";
 import { siteConfig } from "@/lib/utils";
 import "./globals.css";
 
@@ -19,36 +20,14 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+const title = `${siteConfig.name}: ${siteConfig.tagline}`;
+
 export const metadata: Metadata = {
+  // For pages that have no metadata of their own, such as the 404 page.
+  ...defaultSiteMetadata(title, siteConfig.description),
   metadataBase: new URL(siteConfig.url),
-  title: {
-    default: `${siteConfig.name} — ${siteConfig.tagline}`,
-    template: `%s — ${siteConfig.name}`,
-  },
-  description: siteConfig.description,
-  keywords: [
-    "dart",
-    "tui",
-    "terminal ui",
-    "cli",
-    "bubble tea",
-    "elm",
-    "lipgloss",
-    "dart_tui",
-  ],
+  title: { default: title, template: `%s | ${siteConfig.name}` },
   authors: [{ name: "codenameakshay" }],
-  openGraph: {
-    title: `${siteConfig.name} — ${siteConfig.tagline}`,
-    description: siteConfig.description,
-    url: siteConfig.url,
-    siteName: siteConfig.name,
-    type: "website",
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: `${siteConfig.name} — ${siteConfig.tagline}`,
-    description: siteConfig.description,
-  },
 };
 
 export const viewport: Viewport = {
@@ -75,8 +54,14 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <div className="relative flex min-h-screen flex-col">
+            <a
+              href="#content"
+              className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-[60] focus:rounded-md focus:border focus:border-border focus:bg-card focus:px-3 focus:py-2"
+            >
+              Skip to the content
+            </a>
             <SiteHeader />
-            <main className="flex-1">{children}</main>
+            <main id="content" tabIndex={-1} className="flex-1 outline-none">{children}</main>
             <SiteFooter />
           </div>
           <CommandMenu />

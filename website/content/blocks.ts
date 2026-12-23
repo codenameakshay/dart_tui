@@ -7,10 +7,9 @@ export const blocks: DocEntry[] = [
     category: "blocks",
     order: 1,
     featured: true,
-    isNew: true,
-    tagline: "huh-style typed fields, validation and wizard pages.",
+    tagline: "Fields with types and checks, in columns or on pages.",
     description:
-      "A composable, huh-style form: typed fields grouped into (optionally conditional) wizard pages, per-field validation with inline errors, and dynamic fields whose visibility and options depend on other fields' values. Key-based and immutable — a `Form` is a `Model` you can embed, or run one-shot with `form.run()`.",
+      "A `Form` asks for several values. Its fields have types and checks, a group can be a page of its own, and a field can depend on the answers before it. Run it with `form.run()`, or put it into your own app: it is a `Model`. The style follows [huh](https://github.com/charmbracelet/huh) for Go.",
     gif: "form.gif",
     snippets: [
       {
@@ -111,7 +110,7 @@ final regions = values?.get<List<String>>('regions');`,
         md: "Any field or `Group` accepts a `hidden` predicate, and titles/options can be computed dynamically with `titleFor` and `optionsFor` — recomputed live as other fields change.",
       },
     ],
-    related: ["prompts", "themes", "text-input", "multi-select"],
+    related: ["ask-for-a-date", "prompts", "themes", "text-input", "multi-select"],
   },
   {
     slug: "prompts",
@@ -121,7 +120,7 @@ final regions = values?.get<List<String>>('regions');`,
     featured: true,
     tagline: "One-shot promptSelect / promptConfirm / promptInput.",
     description:
-      "Self-contained one-shot async flows built on `Program`. They need no model to write. Each returns a `Future` and accepts an `options` list, so you can script or test it headlessly. Async prompts return `null` when the user cancels with `Esc` or `Ctrl+C`.",
+      "Each async helper runs a one-shot `Program` and returns `null` on `Esc` or `Ctrl+C`. You write no model. Each returns a `Future` and accepts an `options` list, so you can script or test it headlessly.",
     gif: "prompts_chain.gif",
     snippets: [
       {
@@ -139,6 +138,7 @@ print('Hello, \$name!');`,
       title: "Helpers",
       rows: [
         { name: "promptSelect(items, {title})", type: "Future<String?>", description: "Single-choice picker." },
+        { name: "promptMultiSelect(items, ...)", type: "Future<List<String>?>", description: "Interactive checkbox list. Returns the selected items, or null on cancel." },
         { name: "promptConfirm(message)", type: "Future<bool?>", description: "Yes/no confirmation." },
         { name: "promptInput(label)", type: "Future<String?>", description: "Single-line text prompt." },
         { name: "promptSelectSync(choices, {title, initial})", type: "String?", description: "Sync twin of `promptSelect`. Blocks until answered." },
@@ -224,7 +224,7 @@ void main() {
     order: 3,
     tagline: "gum-style filter / spin / pager one-liners.",
     description:
-      "Interactive one-liners inspired by Charm's [gum](https://github.com/charmbracelet/gum): fuzzy-`filter` a list, `spin` a spinner while awaiting a `Future`, or `pager` through long text. Ideal for glue scripts and quick tooling.",
+      "Interactive one-liners inspired by Charm's [gum](https://github.com/charmbracelet/gum): fuzzy-`filter` a list, `spin` a spinner while awaiting a `Future`, or `pager` through long text. Use them for shell-script workflows and interactive CLI pipelines.",
     gif: "gum.gif",
     snippets: [
       {
@@ -243,7 +243,7 @@ await pager(longText);`,
     api: {
       title: "Helpers",
       rows: [
-        { name: "filter(items)", type: "Future<String?>", description: "Interactive fuzzy filter; returns the chosen item." },
+        { name: "filter(items)", type: "Future<String?>", description: "Interactive fuzzy filter. Returns the chosen item, or null on Esc, Ctrl+C or an empty list." },
         { name: "spin(future, {label})", type: "Future<T>", description: "Spinner while the future resolves; returns its value." },
         { name: "pager(text)", type: "Future<void>", description: "Scrollable full-screen viewer." },
         { name: "format(markdown)", type: "void", description: "Prints markdown, as plain text in a pipe." },
@@ -287,7 +287,6 @@ return newView(canvas.render());`,
     name: "Overlays",
     category: "blocks",
     order: 4.2,
-    isNew: true,
     featured: true,
     tagline: "Modals, dialogs and toasts over your app.",
     description:
@@ -356,14 +355,13 @@ return toasts.over(modal.over(newView(body)));`,
         md: "When the content returns a command with its answer, `ModalClosedMsg` comes first and the messages of the command after it. If your app quits on `ModalClosedMsg`, a command that still runs is cut off. To finish a save, quit after the message of the save.",
       },
     ],
-    related: ["command-palette", "canvas", "forms"],
+    related: ["ask-before-you-delete", "command-palette", "canvas"],
   },
   {
     slug: "command-palette",
     name: "Command palette",
     category: "blocks",
     order: 4.4,
-    isNew: true,
     tagline: "Find any command of your app with a few letters.",
     description:
       "Give your app one place to find every action. Open a `CommandPaletteModel` in your `ModalModel` when `CommandPaletteModel.openKey` (`ctrl+k`) matches, or use a key of your own. The search ignores case and accents and puts the best match first. The matched letters are underlined, so they show without colour too.",
@@ -398,7 +396,7 @@ case ModalClosedMsg(
     blocks: [
       {
         type: "prose",
-        md: "The chosen `PaletteCommand` comes back as `ModalClosedMsg.value`. One with a `cmd` also runs it. Build commands with `PaletteCommand.forBinding` to show the shortcuts from your `KeyMap`. Without a query, commands are listed in groups, with the ones you pass as `suggested` on top.",
+        md: "New to palettes? Start with [Add a command palette](/guides/add-a-command-palette). The chosen `PaletteCommand` comes back as `ModalClosedMsg.value`. One with a `cmd` also runs it. Build commands with `PaletteCommand.forBinding` to show the shortcuts from your `KeyMap`. Without a query, commands are listed in groups, with the ones you pass as `suggested` on top.",
       },
       {
         type: "callout",
@@ -413,7 +411,6 @@ case ModalClosedMsg(
     name: "App chrome",
     category: "blocks",
     order: 4.6,
-    isNew: true,
     tagline: "Split panes, a scrollbar, a status bar and clickable zones.",
     description:
       "Build the frame of a full-screen app from four parts. `SplitPaneModel.layout` puts two panes into a `CellLayout` with a divider to drag. `ScrollbarModel.follow` keeps a scrollbar in step with a viewport. `StatusBarModel` renders one full-width row and decides what gives way in a small window. `markZone` makes any text clickable, and `MouseZones` tells you which one was clicked.",
@@ -484,14 +481,13 @@ return (
         md: "For clicks on whole panes, `CellLayout.rects` is enough. Zones are for a part inside a pane: a button in a line of styled text, or a row in a scrolled list. A part that is clipped, scrolled away or covered cannot be clicked.",
       },
     ],
-    related: ["text-and-layout", "viewport", "overlays"],
+    related: ["split-the-screen", "text-and-layout", "viewport"],
   },
   {
     slug: "markdown",
     name: "Markdown",
     category: "blocks",
     order: 4.7,
-    isNew: true,
     featured: true,
     tagline: "READMEs, changelogs and highlighted code in the terminal.",
     description:
@@ -524,7 +520,7 @@ print(highlightCode(
       rows: [
         { name: "renderMarkdown(markdown, {width, styles, hyperlinks, plain})", type: "String", description: "No line is wider than width (default 80)." },
         { name: "format(markdown, {width, styles, hyperlinks, plain, output})", type: "void", description: "Prints markdown, by default at most 120 cells wide (80 in a pipe)." },
-        { name: "highlightCode(code, {language, styles})", type: "String", description: "Dart, JSON, YAML, shell and diffs. Other languages get no colours." },
+        { name: "highlightCode(code, {required language, styles})", type: "String", description: "Dart, JSON, YAML, shell and diffs. Other languages get no colours." },
         { name: "detectHyperlinks()", type: "bool", description: "Whether the terminal is known to support clickable links." },
       ],
     },
@@ -549,14 +545,13 @@ print(highlightCode(
         md: "Fenced code gets its colours by the language after the three backticks: `dart`, `json`, `yaml`, `sh` or `diff`, and their usual other names. `highlightCode()` keeps the text as it is, apart from escape codes, control characters and bidirectional overrides. It does not wrap lines.",
       },
     ],
-    related: ["viewport", "gum-helpers", "images"],
+    related: ["show-markdown", "viewport", "gum-helpers"],
   },
   {
     slug: "images",
     name: "Images",
     category: "blocks",
     order: 4.8,
-    isNew: true,
     tagline: "Pictures in a program or a script.",
     description:
       "`ImageModel` shows a PNG in your program, and `printImage()` prints one from a script. The terminal decides how it looks: a real picture, half blocks, or the alt text.",
@@ -602,7 +597,7 @@ printImage(File('cover.png').readAsBytesSync(), alt: 'Album cover');`,
         ],
       },
     ],
-    related: ["markdown", "canvas"],
+    related: ["show-a-picture", "markdown", "canvas"],
   },
   {
     slug: "package-manager",
@@ -633,25 +628,24 @@ printImage(File('cover.png').readAsBytesSync(), alt: 'Album cover');`,
     name: "Showcase gallery",
     category: "blocks",
     order: 6,
-    tagline: "The full-featured component gallery.",
+    tagline: "A gallery of the component library.",
     description:
-      "A single program that puts the whole library through its paces — styling, borders, gradients, components and animation together. It's the demo at the top of the README and the fastest way to feel what dart_tui can render.",
+      "This program shows styles, borders, gradients, components and animation together. Run it to see many parts of the library at once.",
     gif: "showcase.gif",
     snippets: [
       {
         label: "Run it",
         lang: "bash",
-        code: `# JIT (source)
-dart run example/showcase.dart
+        code: `dart run example/showcase.dart
 
-# Or the pre-built kernel snapshot (~3× faster startup)
+# The same, compiled first, so that it starts faster
 make kernel EXAMPLE=showcase && dart run tool/bin/showcase.dill`,
       },
     ],
     blocks: [
       {
         type: "prose",
-        md: "See also `example/all_features.dart` for a component-integration demo, and the [Examples](/guides/examples) guide for the full catalogue of 75 runnable programs.",
+        md: "See also `example/all_features.dart` for a component-integration demo, and the [Examples](/guides/examples) guide for more programs.",
       },
     ],
     related: ["canvas", "styling"],

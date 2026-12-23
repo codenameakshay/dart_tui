@@ -1,11 +1,12 @@
-import type { Metadata } from "next";
 import { CategoryIndex } from "@/components/category-index";
 import { CATEGORY_META } from "@/content";
+import { pageMetadata } from "@/lib/metadata";
 
-export const metadata: Metadata = {
-  title: CATEGORY_META.guides.title,
-  description: CATEGORY_META.guides.blurb,
-};
+export const metadata = pageMetadata(
+  "/guides",
+  CATEGORY_META.guides.title,
+  CATEGORY_META.guides.blurb,
+);
 
 export default function GuidesPage() {
   return <CategoryIndex category="guides" />;

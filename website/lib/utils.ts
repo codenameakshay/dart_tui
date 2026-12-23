@@ -7,9 +7,9 @@ export function cn(...inputs: ClassValue[]) {
 
 export const siteConfig = {
   name: "dart_tui",
-  tagline: "Elm-style terminal UI framework for Dart",
+  tagline: "Build terminal programs in Dart",
   description:
-    "Build command-line tools and full-screen terminal apps in pure Dart, with a Model–Update–View architecture, 28 ready-made components, and styling in the manner of Lipgloss.",
+    "Write a script that asks a few questions, a tool with commands, or an app that fills the screen. Make a project in a minute, and change it while it runs.",
   url: "https://dart-tui.vercel.app",
   github: "https://github.com/codenameakshay/dart_tui",
   pub: "https://pub.dev/packages/dart_tui",

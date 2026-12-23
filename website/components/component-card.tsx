@@ -12,7 +12,7 @@ export function ComponentCard({ entry }: { entry: DocEntry }) {
         {entry.gif ? (
           <Image
             src={`/gifs/${entry.gif}`}
-            alt={`${entry.name} preview`}
+            alt=""
             fill
             unoptimized
             sizes="(max-width: 768px) 100vw, 33vw"
@@ -22,11 +22,6 @@ export function ComponentCard({ entry }: { entry: DocEntry }) {
           <div className="flex h-full items-center justify-center font-mono text-sm text-term-fg/40">
             ❯ {entry.slug}
           </div>
-        )}
-        {entry.isNew && (
-          <span className="absolute right-3 top-3 rounded-full bg-green/90 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#11111b]">
-            new
-          </span>
         )}
       </div>
       <div className="flex flex-1 flex-col p-4">

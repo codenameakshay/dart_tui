@@ -9,7 +9,7 @@ export const components: DocEntry[] = [
     featured: true,
     tagline: "Animated indeterminate activity indicator.",
     description:
-      "An indeterminate activity indicator driven by `TickMsg`. Pick one of 12 presets (`Spinner.line`, `dot`, `miniDot`, `jump`, `pulse`, `points`, `globe`, `moon`, `monkey`, `meter`, `hamburger`, `ellipsis`), the same frames and speeds as Bubble Tea, or pass your own `frames`. Give it an `id` and it runs its own tick chain at the preset's speed, so several spinners can run at different speeds in one program. Without an `id` it follows the global tick from `withTickInterval`.",
+      "An indeterminate activity indicator driven by `TickMsg`. Pick a preset (`Spinner.line`, `dot`, `miniDot`, `jump`, `pulse`, `points`, `globe`, `moon`, `monkey`, `meter`, `hamburger`, `ellipsis`), the same frames and speeds as Bubble Tea, or pass your own `frames`. Give it an `id` and it runs its own tick chain at the preset's speed, so several spinners can run at different speeds in one program. Without an `id` it follows the global tick from `withTickInterval`.",
     gif: "spinners.gif",
     snippets: [
       {
@@ -58,7 +58,7 @@ final data = await spin(fetch(), label: 'Fetching…', spinner: Spinner.points);
     api: {
       title: "SpinnerModel",
       rows: [
-        { name: "spinner", type: "Spinner", description: "Frames and interval. One of the 12 `Spinner` presets or `Spinner(frames, interval)`. Defaults to `Spinner.miniDot`." },
+        { name: "spinner", type: "Spinner", description: "Frames and interval. One of the `Spinner` presets or `Spinner(frames, interval)`. Defaults to `Spinner.miniDot`." },
         { name: "frames", type: "List<String>", description: "Custom frames. They replace the preset's frames and keep its interval." },
         { name: "id", type: "Object?", description: "With an id, the spinner advances only on ticks with that id and returns its next tick at its own interval. A tick from an older chain is dropped, so calling `tick()` twice does not double the speed." },
         { name: "tick()", type: "Cmd", description: "Starts the spinner's own tick chain. Return it from `init`." },
@@ -236,7 +236,6 @@ final choice = list.items[list.cursor];`,
     category: "components",
     order: 6,
     featured: true,
-    isNew: true,
     tagline: "Full list with incremental fuzzy filtering and descriptions.",
     description:
       "A full-featured list: incremental fuzzy/subsequence filtering, item descriptions, a status bar, viewport scrolling and per-element styling. Press `/` to filter, type to narrow, `Esc` to clear.",
@@ -328,8 +327,8 @@ final choice = list.items[list.cursor];`,
         lang: "dart",
         code: `TableModel(
   columns: [
-    TableColumn('City', 20),
-    TableColumn('Population', 12),
+    TableColumn(title: 'City', width: 20),
+    TableColumn(title: 'Population', width: 12),
   ],
   rows: const [
     ['Tokyo', '37,400,068'],
@@ -346,7 +345,7 @@ final choice = list.items[list.cursor];`,
     api: {
       title: "TableModel",
       rows: [
-        { name: "columns", type: "List<TableColumn>", description: "Column definitions — each a (title, width)." },
+        { name: "columns", type: "List<TableColumn>", description: "Column definitions — each a title and a width." },
         { name: "rows", type: "List<List<String>>", description: "Row data; one inner list per row." },
         { name: "cursor", type: "int", description: "Index of the highlighted row." },
         { name: "height", type: "int", description: "Visible rows before scrolling. Defaults to 10." },
@@ -363,7 +362,6 @@ final choice = list.items[list.cursor];`,
     name: "Charts",
     category: "components",
     order: 8.5,
-    isNew: true,
     tagline: "Sparklines, bars and multi-series line charts.",
     description:
       "Display components for lists of numbers. `LineChartModel` draws several series with braille dots, axes and a legend. `BarChartModel` compares values, horizontally or vertically. `SparklineModel` shows a trend in one row. Each is `width` x `height` cells (or empty at 0 or less). Line charts and sparklines keep peaks visible when there are more values than columns.",
@@ -407,6 +405,7 @@ BarChartModel(
     name: "Tree",
     category: "components",
     order: 9,
+    featured: true,
     tagline: "Hierarchical, expandable list with box-drawing connectors.",
     description:
       "A hierarchical, expandable tree rendered with Unicode box-drawing connectors. Navigate with `↑↓`/`jk`, toggle with `Enter`/`Space`, and expand/collapse with `→l`/`←h`.",
@@ -450,7 +449,6 @@ BarChartModel(
     name: "Multi-select",
     category: "components",
     order: 10,
-    isNew: true,
     tagline: "Scrollable checkbox list with select-all.",
     description:
       "A scrollable checkbox list supporting multiple concurrent selections. Navigate with `↑↓`/`jk`, toggle with `Space`/`x`, select all/none with `a`, and confirm with `Enter`.",
@@ -471,17 +469,15 @@ BarChartModel(
   wrap: true,
 );
 
-// After the user presses Enter, read the checked items:
-final chosen = multi.items
-    .where((item) => item.selected)
-    .map((item) => item.value)
-    .toList();`,
+// After the user presses Enter, read the checked values:
+final chosen = multi.selectedValues; // e.g. ['dart', 'rust']`,
       },
     ],
     api: {
       title: "MultiSelectModel",
       rows: [
         { name: "items", type: "List<MultiSelectItem>", description: "Options; each has a label, value and selected flag." },
+        { name: "selectedValues", type: "List<String>", description: "Values of the selected items. It uses the label of an item when its value is empty." },
         { name: "title", type: "String", description: "Heading above the list." },
         { name: "height", type: "int", description: "Visible rows before scrolling. Defaults to 10." },
         { name: "showStatusBar", type: "bool", description: "Show the 'N/Total selected' status bar." },
@@ -587,6 +583,7 @@ final rendered = 'hello\${cursor.view().content}world'; // → hello█world`,
 // Start it, then forward ticks in update():
 timer = timer.start();
 final (next, cmd) = timer.update(tickMsg);
+timer = next as TimerModel;
 
 if (timer.finished) {
   // countdown complete
@@ -621,7 +618,7 @@ watch = watch.start();
 
 // each TickMsg:
 final (next, cmd) = watch.update(tickMsg);
-print(next.elapsed); // Duration since start`,
+print((next as StopwatchModel).elapsed); // Duration since start`,
       },
     ],
     api: {
@@ -673,22 +670,24 @@ print(next.elapsed); // Duration since start`,
     name: "Help",
     category: "components",
     order: 16,
-    tagline: "Compact / full keybinding reference from a KeyMap.",
+    tagline: "Keybinding reference built from a KeyMap.",
     description:
-      "A keybinding reference panel built from a `KeyMap`. Renders a compact single-line summary or a full multi-column view, so users can always see what keys do what.",
+      "A keybinding reference panel built from a `KeyMap`. It renders a titled list of key bindings and descriptions, with an optional border.",
     gif: "help.gif",
     snippets: [
       {
         label: "Usage",
         lang: "dart",
-        code: `final keyMap = KeyMap([
-  KeyBinding(['↑', 'k'], 'move up'),
-  KeyBinding(['↓', 'j'], 'move down'),
-  KeyBinding(['enter'], 'select'),
-  KeyBinding(['q'], 'quit'),
-]);
+        code: `final class AppKeys implements KeyMap {
+  @override
+  List<KeyBinding> get bindings => const [
+        KeyBinding(keys: ['up', 'k'], help: (key: '↑/k', description: 'up')),
+        KeyBinding(keys: ['down', 'j'], help: (key: '↓/j', description: 'down')),
+        KeyBinding(keys: ['q'], help: (key: 'q', description: 'quit')),
+      ];
+}
 
-final help = HelpModel.fromKeyMap(keyMap);`,
+final help = HelpModel.fromKeyMap(AppKeys());`,
       },
     ],
     api: {
@@ -715,7 +714,7 @@ final help = HelpModel.fromKeyMap(keyMap);`,
         label: "Usage",
         lang: "dart",
         code: `FilePickerModel(
-  currentDir: Directory.current,
+  currentDir: Directory.current.path,
   allowedExtensions: const ['.dart', '.yaml'],
   showHidden: false,
   height: 15,
@@ -725,7 +724,7 @@ final help = HelpModel.fromKeyMap(keyMap);`,
     api: {
       title: "FilePickerModel",
       rows: [
-        { name: "currentDir", type: "Directory", description: "Directory currently being browsed." },
+        { name: "currentDir", type: "String", description: "Path of the directory currently shown." },
         { name: "allowedExtensions", type: "List<String>", description: "Only show files with these extensions (empty = all)." },
         { name: "showHidden", type: "bool", description: "Include dotfiles." },
         { name: "height", type: "int", description: "Visible rows before scrolling. Defaults to 15." },
@@ -762,10 +761,11 @@ const target = 1.0;
     api: {
       title: "Spring",
       rows: [
-        { name: "fps", type: "int", description: "Frame rate the spring is driven at." },
+        { name: "fps", type: "num", description: "Frame rate the spring is driven at." },
         { name: "frequency", type: "double", description: "Angular frequency — higher is snappier." },
         { name: "damping", type: "double", description: "< 1 overshoots, 1 is critical, > 1 is over-damped." },
         { name: "update(pos, vel, target)", type: "(double, double)", description: "Advance one frame; returns the new (position, velocity)." },
+        { name: "fpsToDelta(fps)", type: "double", description: "The time of one frame." },
       ],
     },
     related: ["progress-bar"],

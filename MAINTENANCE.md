@@ -36,7 +36,7 @@ TODO (maintainer): say which kind of release can raise the lowest Dart version.
 |---|---|
 | Linux | Unit tests, and tests in a pseudo-terminal, in CI |
 | macOS | Unit tests, and tests in a pseudo-terminal, in CI. Version 3.0.0 also had a [longer check in pseudo-terminals](docs/quality/2026-10-17-macos-3.0.0-validation.md) |
-| Windows | Unit tests, and tests in a real console (ConPTY), in CI. Version 3.4.0 also passed the main tests in Windows Terminal and in the classic console, on Windows 11. Windows 10 is not tested |
+| Windows | Unit tests, and tests in a real console (ConPTY), in CI. In December 2026, the main tests also passed in Windows Terminal and in the classic console, on Windows 11. Windows 10 is not tested |
 
 pub.dev also lists Android and iOS, because the package does not limit its
 platforms. CI does not test them.
@@ -78,12 +78,11 @@ There is no fixed schedule. These are the dates on pub.dev:
 | 3.1.0 | 18 November | 32 |
 | 3.1.1 and 3.2.0 | 19 November | 1 |
 | 3.3.0 | 26 November | 7 |
-| 3.4.0 | 22 December | 26 |
-| 3.5.0 | 23 December | 1 |
-| 3.6.0 | 23 December | 0 |
+| 3.6.0 | 23 December | 27 |
 
-That is 15 releases in nine months. The gaps ran from the same day to 78
-days.
+That is 13 releases in nine months. The gaps ran from the same day to 78 days.
+Versions 3.4.0 and 3.5.0 are in the git history, but were not published on their
+own.
 
 ## Which versions get fixes
 

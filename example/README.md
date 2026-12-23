@@ -1,8 +1,15 @@
 # dart\_tui examples
 
-A complete port of the [Bubble Tea](https://github.com/charmbracelet/bubbletea) example gallery, implemented with `dart_tui`.
+Small programs, each for one component or feature. Many follow the examples of [Bubble Tea](https://github.com/charmbracelet/bubbletea). To make a project of your own, start with [`dart_tui create`](https://dart-tui.vercel.app/guides/get-started).
 
-GIFs are recorded with [VHS](https://github.com/charmbracelet/vhs). Run `vhs example/tapes/<name>.tape` from the project root to regenerate any recording.
+To run them, clone the repository:
+
+```bash
+git clone https://github.com/codenameakshay/dart_tui
+cd dart_tui
+dart pub get
+dart run example/simple.dart
+```
 
 ---
 
@@ -108,7 +115,7 @@ dart run example/textinputs.dart
 
 ### textarea
 
-A multi-line scrollable text editor backed by `TextareaModel`. Supports newlines, wrapping, and standard cursor movement. Press Ctrl+C to quit.
+A multi-line scrollable text editor backed by `TextAreaModel`. Supports newlines, wrapping, and standard cursor movement. Press Ctrl+C to quit.
 
 ![textarea](https://dart-tui.vercel.app/gifs/textarea.gif)
 
@@ -294,7 +301,7 @@ dart run example/spinner.dart
 
 ### spinners
 
-Shows all 12 `Spinner` presets at once. Each spinner has an `id` and runs its own tick chain at its preset's speed, with no `withTickInterval`. Press `q` to quit.
+Shows all `Spinner` presets at once. Each spinner has an `id` and runs its own tick chain at its preset's speed, with no `withTickInterval`. Press `q` to quit.
 
 ![spinners](https://dart-tui.vercel.app/gifs/spinners.gif)
 
@@ -490,7 +497,7 @@ dart run example/highlight.dart pubspec.yaml
 
 ### image
 
-A picture in a program. This recording shows half blocks, for terminals without a picture protocol; Ghostty (tested) and kitty show the real picture. `--print` prints it from a script, and also sends real pictures to iTerm2 and WezTerm.
+A picture in a program. This recording shows half blocks, for terminals without a picture protocol. Ghostty (tested) and kitty show the real picture. `--print` prints it from a script, and also sends real pictures to iTerm2 and WezTerm.
 
 ![image](https://dart-tui.vercel.app/gifs/image.gif)
 
@@ -629,7 +636,7 @@ dart run example/prevent_quit.dart
 
 ### sequence
 
-Issues a batch of commands in strict sequence using `Cmd.sequence`, showing each step complete before the next begins. Runs to completion automatically.
+Issues a batch of commands in strict sequence using `sequence`, showing each step complete before the next begins. Runs to completion automatically.
 
 ![sequence](https://dart-tui.vercel.app/gifs/sequence.gif)
 
@@ -689,7 +696,7 @@ dart run example/file_log.dart
 
 ### file\_picker
 
-An interactive file-system browser. Navigate directories with arrows, Enter to descend, Escape to go up. Press `q` to quit.
+An interactive file-system browser. Move with the up and down arrows, press Enter or right to open a folder, and press Backspace or left to go up. Press Esc to clear a choice or quit, or Ctrl+C to quit.
 
 ![file_picker](https://dart-tui.vercel.app/gifs/file_picker.gif)
 
@@ -713,7 +720,7 @@ dart run example/help.dart
 
 ### color\_profile
 
-Detects the terminal color profile (TrueColor, 256-color, ANSI, or no color) and renders a colour swatch for each supported level.
+Detects the terminal colour profile (TrueColor, 256-colour, ANSI, or no colour) and renders a colour swatch for each supported level.
 
 ![color_profile](https://dart-tui.vercel.app/gifs/color_profile.gif)
 
@@ -882,7 +889,7 @@ dart run example/all_features.dart
 
 ### showcase
 
-A comprehensive interactive demo that lets you navigate between themed sections demonstrating the full dart\_tui component library.
+An interactive demo that lets you navigate between themed sections demonstrating the full dart\_tui component library.
 
 ![showcase](https://dart-tui.vercel.app/gifs/showcase.gif)
 
@@ -956,20 +963,27 @@ dart run example/word_wrap.dart
 
 ## A complete app
 
-[pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade) upgrades the dependencies of a Dart or Flutter project, with a preview, tests and rollback. It is the largest app in the repository.
+[pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade) upgrades the dependencies of a Dart or Flutter project, with changelogs, tests and rollback. It is the largest app in the repository.
 
 ---
 
-## Recording GIFs
+## Working on the examples
 
-Install [VHS](https://github.com/charmbracelet/vhs) and run any tape file from the project root:
+These commands run in the root of the repository. `make help` lists all of them.
 
 ```bash
-# Record a single example
-vhs example/tapes/spinner.tape
-
-# Record all examples
-for tape in example/tapes/*.tape; do vhs "$tape"; done
+make new-example NAME=my_feature   # writes example/my_feature.dart: a model, keys and a view
+make run EXAMPLE=my_feature        # runs it
+make run-fast EXAMPLE=my_feature   # compiles it first, so that it starts faster
+make bench EXAMPLE=my_feature      # measures how fast it starts
 ```
 
-GIF output goes to `example/tapes/output/`. Copy a new recording to `website/public/gifs/`, where this page reads it from.
+The recordings need [VHS](https://github.com/charmbracelet/vhs) and [ffmpeg](https://ffmpeg.org):
+
+```bash
+make tape NAME=my_feature          # writes example/tapes/my_feature.tape
+make gif EXAMPLE=my_feature        # records it
+make gifs                          # builds all kernels, then records every GIF
+```
+
+A GIF goes to `example/tapes/output/`. Copy a new one to `website/public/gifs/`, where this page and the website read it from. Look at it first: a recording can show your user name or a folder of yours.
