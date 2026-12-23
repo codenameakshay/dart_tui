@@ -443,7 +443,7 @@ final class Logger {
     final fallback = defaultValue == null ? '' : '$defaultValue';
     final label = fallback.isEmpty
         ? '$message'
-        : '$message ${_paint(_out, _darkGray, '($fallback)')}';
+        : '${withSpace('$message')}${_paint(_out, _darkGray, '($fallback)')}';
     final answer = await _ask(() => promptInput(label,
         hidden: hidden, defaultValue: fallback, options: _options));
     final value = hidden ? answer : answer?.trim();
@@ -555,7 +555,7 @@ final class Logger {
     final fallback = defaultValue == null ? '' : '$defaultValue';
     final label = fallback.isEmpty
         ? '$message'
-        : '$message ${_paint(_out, _darkGray, '($fallback)')}';
+        : '${withSpace('$message')}${_paint(_out, _darkGray, '($fallback)')}';
     final answer = _askSync(
         'promptSync',
         () => promptInputSync(label,

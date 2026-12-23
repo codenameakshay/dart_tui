@@ -107,6 +107,25 @@ void main() {
           startsWith('Ship? [y/N]\nY = yes, N or Enter = no, Esc = cancel'));
     }, timeout: _timeout);
 
+    test('a question with a space at its end gets no second one', () async {
+      final bold = const Style(isBold: true).render;
+      for (final question in [
+        'Ship?',
+        'Ship? ',
+        bold('Ship?'),
+        bold('Ship? ')
+      ]) {
+        final out = _Out();
+        await promptConfirm(question, options: _plain('\n', out));
+        expect(await _noEscapes(out), 'Ship? (y/N) \n', reason: question);
+      }
+      for (final empty in ['', bold('')]) {
+        final out = _Out();
+        await promptConfirm(empty, options: _plain('\n', out));
+        expect(await _noEscapes(out), '(y/N) \n', reason: empty);
+      }
+    });
+
     test('empty input takes the default, no', () async {
       final out = _Out();
       expect(await promptConfirm('Ship?', options: _plain('\n', out)), isFalse);
@@ -167,6 +186,20 @@ void main() {
       expect(
           await promptInput('N: ', options: _plain('\x1b[Ahi\r\n', out)), 'hi');
       expect(await _noEscapes(out), 'N: hi\n');
+    }, timeout: _timeout);
+
+    test('a styled label with a space at its end gets no second one', () async {
+      final bold = const Style(isBold: true).render;
+      for (final label in ['N:', 'N: ', bold('N:'), bold('N: ')]) {
+        final out = _Out();
+        expect(await promptInput(label, options: _plain('hi\n', out)), 'hi');
+        expect(await _noEscapes(out), 'N: hi\n', reason: label);
+      }
+      for (final empty in ['', bold('')]) {
+        final out = _Out();
+        expect(await promptInput(empty, options: _plain('hi\n', out)), 'hi');
+        expect(await _noEscapes(out), 'hi\n', reason: empty);
+      }
     }, timeout: _timeout);
 
     test('a last line without a newline still counts; then EOF', () async {
@@ -370,6 +403,35 @@ void main() {
         'Enter numbers separated by commas (up to 1): 3\n'
         'D\n1. a\n2. b\nEnter numbers separated by commas [2]: \n',
       );
+    }, timeout: _timeout);
+
+    test('a title with a space at its end gets no second one', () async {
+      final bold = const Style(isBold: true).render;
+      for (final gap in ['', ' ']) {
+        for (final style in [(String s) => s, bold]) {
+          final out = _Out();
+          await Form([
+            Group([
+              Field.input(
+                key: 'name',
+                title: style('Name$gap'),
+                placeholder: 'your name',
+              ),
+              Field.input(
+                key: 'tag',
+                title: style('Tag$gap'),
+                initial: 'v1',
+              ),
+              Field.confirm(key: 'ok', title: style('OK?$gap')),
+            ]),
+          ]).run(options: _plain('Ada\n\n\n', out));
+          expect(
+            await _noEscapes(out),
+            'Name (your name): Ada\nTag [v1]: \nOK? (y/N) \n',
+            reason: 'gap="$gap"',
+          );
+        }
+      }
     }, timeout: _timeout);
 
     test('end of input cancels the form', () async {
