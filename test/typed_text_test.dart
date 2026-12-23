@@ -232,4 +232,11 @@ void main() {
       );
     }
   });
+
+  test('keypad keys that come as key codes type their text', () {
+    // Keypad 1 with Num Lock, keypad 2 with Ctrl, keypad Enter.
+    const keys = '\x1b[57400;129;49u\x1b[57401;5u';
+    expect(_after(TextInputModel(), keys).value, '1');
+    expect(_after(TextAreaModel(), keys).value, '1');
+  });
 }
