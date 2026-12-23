@@ -16,21 +16,36 @@ export const guides: DocEntry[] = [
       {
         type: "code",
         lang: "bash",
-        code: `dart pub global activate dart_tui\ndart_tui create`,
+        code: `dart pub global activate dart_tui
+export PATH="$PATH:$HOME/.pub-cache/bin"   # so that the shell finds dart_tui
+dart_tui create`,
       },
       {
         type: "prose",
-        md: "If your shell cannot find `dart_tui`, add pub's bin directory to your `PATH` (`dart pub global activate` prints it). The wizard asks for the project name, the starter and whether to run `git init`. Then it writes the files, runs `dart pub get` and prints the next steps:",
+        md: "In PowerShell, use this as the second line:",
+      },
+      {
+        type: "code",
+        lang: "text",
+        code: `$env:PATH += ";$env:LOCALAPPDATA\\Pub\\Cache\\bin"`,
+      },
+      {
+        type: "prose",
+        md: "The second line counts for this window only. To keep it, add it to the file that your shell reads at the start: `~/.zshrc`, `~/.bashrc`, or the file that `$PROFILE` names in PowerShell. If you moved pub's cache, use the folder that the first command prints.",
+      },
+      {
+        type: "prose",
+        md: "The wizard asks for the project name, the starter and whether to run `git init`. Then it writes the files, runs `dart pub get` and prints the next steps. For the `app` starter:",
       },
       {
         type: "code",
         lang: "bash",
-        code: `cd my_app\ndart run\ndart test`,
+        code: `cd my_app\ndart_tui dev    # run it, and reload it when you save\ndart test`,
       },
       { type: "heading", text: "Change it while it runs" },
       {
         type: "prose",
-        md: "Start the app with `dart_tui dev` instead of `dart run`, and keep it open. In the `app` starter, tick an item with Enter. Then change the title `Checklist` in `lib/my_app.dart` and save. The screen shows the new title, and the item stays ticked. [Hot reload](/guides/hot-reload) says what a reload keeps.",
+        md: "Keep the app open that you started with `dart_tui dev`. Tick an item with Enter. Then change the title `Checklist` in `lib/my_app.dart` and save. The screen shows the new title, and the item stays ticked. [Hot reload](/guides/hot-reload) says what a reload keeps.",
       },
       { type: "heading", text: "The starters" },
       {
@@ -105,12 +120,16 @@ export const guides: DocEntry[] = [
       },
       { type: "heading", text: "What a reload keeps" },
       {
+        type: "prose",
+        md: "After you save, the app draws itself again. No message says so: you see the change, or nothing. If you see nothing, look for your change in this table.",
+      },
+      {
         type: "table",
         headers: ["You change", "After you save"],
         rows: [
           ["`view()`", "The next frame uses the new code. The app redraws at once."],
           ["`update()`", "The next message uses the new code."],
-          ["Fields of the model, global variables, static fields", "They keep their values. The model object is the same object, so the state survives."],
+          ["Fields of the model, global variables, static fields", "They keep their values, so you do not see a new default. For example, an item that you add to the default list of the starter shows only after a restart."],
           ["`init()`", "It does not run again. Restart the app (quit and run `dart_tui dev` again) to run it."],
           ["A field added to or removed from a class, an enum, generic type parameters", "The VM can refuse some of these changes. Then the app restarts with the new code, its state is lost, and the banner shows `restarted: <reason>`."],
           ["Code with a compile error", "Nothing changes. The app keeps running the old code, and the banner shows the first error."],
@@ -120,7 +139,7 @@ export const guides: DocEntry[] = [
       { type: "heading", text: "Errors" },
       {
         type: "prose",
-        md: "On a compile error, a one-line banner at the bottom of the app shows the log path and the first error, for example `Compile error (.dart_tool/dart_tui/dev.log): bin/app.dart:12:30: Expected ';' after this.` The log file has the full compiler output. Fix the error and save: the banner goes away and the app reloads.",
+        md: "On a compile error, a one-line banner at the bottom of the app shows the first error and the path of the log file. The log file has the full compiler output. Fix the error and save: the banner goes away and the app reloads.",
       },
       { type: "heading", text: "Quitting" },
       {
@@ -887,6 +906,10 @@ await Program(options: [
 # stdout is a pipe: the form is plain, and you type the answers
 dart run example/form.dart | cat`,
       },
+      {
+        type: "prose",
+        md: "The questions go to stdout, like the result of your program. In `name=$(dart run bin/app.dart)`, the variable then holds both. If another program reads your output, take the answers from flags and ask nothing, or write the result to a file that the user names.",
+      },
       { type: "heading", text: "Force it on or off" },
       {
         type: "code",
@@ -1029,6 +1052,11 @@ void main() {
         type: "callout",
         variant: "note",
         md: "Each input call completes once the program has handled the message, so `screen` is current right after `await t.press(...)`. Commands still run asynchronously: use `waitFor` for what they send back.",
+      },
+      {
+        type: "callout",
+        variant: "note",
+        md: "`t.screen` has no escape codes. A `CaptureSink` can have them: text that your app styles itself keeps its codes, because a `Style` does not know where the text goes. Compare `stripAnsi(out.text)`. `stripAnsi` is in `package:dart_tui/dart_tui.dart`.",
       },
       { type: "heading", text: "Test a form or a prompt" },
       {
@@ -1499,6 +1527,59 @@ Future<void> main(List<String> args) {
         variant: "note",
         md: "A `CliCommand` that is not added to a `CliRunner` throws a `StateError` when you read `logger`.",
       },
+      { type: "heading", text: "Your own colours, and prompts without a user" },
+      {
+        type: "prose",
+        md: "This tool colours one word and asks a question. `Style` is in `package:dart_tui/dart_tui.dart`, so it needs a second import.",
+      },
+      {
+        type: "code",
+        lang: "dart",
+        code: `import 'dart:io';
+
+import 'package:dart_tui/cli.dart';
+import 'package:dart_tui/dart_tui.dart';
+
+const _good = Style(foreground256: 2, isBold: true);
+
+Future<void> main(List<String> args) =>
+    (CliRunner<int>('tool', 'Ships projects.')..addCommand(DeployCommand()))
+        .runAndExit(args);
+
+class DeployCommand extends CliCommand<int> {
+  DeployCommand() {
+    argParser.addOption('to', allowed: ['staging', 'production']);
+  }
+
+  @override
+  String get name => 'deploy';
+  @override
+  String get description => 'Upload the build.';
+
+  @override
+  Future<int> run() async {
+    var target = argResults!.option('to');
+    if (target == null && (!stdin.hasTerminal || !stdout.hasTerminal)) {
+      usageException('Say where to: --to staging or --to production.');
+    }
+    target ??= await logger.chooseOne<String>(
+      'Where to?',
+      choices: ['staging', 'production'],
+    );
+    logger.info('Deployed to \${_good.render(target)}.');
+    return 0;
+  }
+}`,
+      },
+      {
+        type: "prose",
+        md: "In a pipe, the logger removes colours and bold from your text (unless `--color` or `FORCE_COLOR` asks for colour). `--no-color` and `NO_COLOR` also turn colours off, while bold stays on a terminal.",
+      },
+      {
+        type: "callout",
+        variant: "warn",
+        md: "For a question that matters, take the answer from a flag. If there is no terminal, stop with `usageException`, as above. In plain mode (a pipe or CI), a `Logger` prompt returns its `defaultValue` (or `defaultValues` for `chooseAny`) when the input ends. Without a default, `chooseOne` returns the first choice, `prompt` returns an empty string, and `confirm` returns `false`. `chooseAny` and `promptAny` return an empty list. A tool in CI can then continue with an answer that nobody gave.",
+      },
       { type: "heading", text: "Group commands and add examples" },
       {
         type: "prose",
@@ -1746,7 +1827,7 @@ Usage:
       { type: "heading", text: "Test your CLI" },
       {
         type: "prose",
-        md: "Build the runner with a `Logger` that writes to `CaptureSink` objects from `package:dart_tui/testing.dart`. Pass `exit:` to catch the exit code, and `usageLineLength:` to fix the width. Compare help with a golden file using `expectScreen`. The [testing](/guides/testing) guide covers the tester.",
+        md: "Build the runner with a `Logger` that writes to `CaptureSink` objects from `package:dart_tui/testing.dart`. Pass `exit:` to catch the exit code, and `usageLineLength:` to fix the width. Compare help with a golden file using `expectScreen`. If the app styles text itself, compare `stripAnsi(out.text)`, from `package:dart_tui/dart_tui.dart`. The [testing](/guides/testing) guide covers the tester.",
       },
       {
         type: "code",
@@ -1791,6 +1872,27 @@ void main() {
     expect(err.text, contains('Did you mean this?\\n  list'));
   });
 }`,
+      },
+      {
+        type: "prose",
+        md: "A prompt in a test needs its input from the `Logger`. Give it the answer as `stdin:` with `utf8` from `dart:convert`. Set `ACCESSIBLE` so that it asks a plain question:",
+      },
+      {
+        type: "code",
+        lang: "dart",
+        code: `test('a prompt gets its answer', () async {
+  final logger = Logger(
+    stdout: CaptureSink(),
+    stderr: CaptureSink(),
+    stdin: Stream.value(utf8.encode('Buy milk\\n')),
+    environment: const {'ACCESSIBLE': '1'},
+  );
+  expect(await logger.prompt('What should the note say?'), 'Buy milk');
+});`,
+      },
+      {
+        type: "prose",
+        md: "To press keys in the terminal version of a prompt, use `TuiTester.run(() => logger.prompt(...))`. For a command that asks more than once, send each answer after its question, as `example/test/notes_test.dart` does.",
       },
       { type: "heading", text: "Shell completions" },
       {
