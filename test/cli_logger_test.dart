@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show stdin, stdout;
+import 'dart:io' show IOOverrides, Stdin, stdin, stdout, systemEncoding;
 
 import 'package:dart_tui/cli.dart';
 import 'package:dart_tui/dart_tui.dart';
@@ -696,6 +696,42 @@ void main() {
     });
   });
 
+  group('Logger sync prompts', () {
+    test('explicit process stdin works with sync prompts', () {
+      final fakeStdin = _PipedStdin(['y\n', 'Ada\n', 'a, b\n', '2\n', '1,2\n']);
+      IOOverrides.runZoned(
+        () {
+          final out = CaptureSink();
+          final logger = _logger(out, CaptureSink(), plain: true, stdin: stdin);
+          expect(logger.confirmSync('Ok?'), isTrue);
+          expect(logger.promptSync('Name?'), 'Ada');
+          expect(logger.promptAnySync('Tags?'), ['a', 'b']);
+          expect(logger.chooseOneSync('Pick', choices: ['a', 'b']), 'b');
+          expect(logger.chooseAnySync('Any', choices: ['a', 'b']), ['a', 'b']);
+          expect(out.text, contains('Ok? (y/N) y\n'));
+        },
+        stdin: () => fakeStdin,
+      );
+    });
+
+    test('a custom stdin stream still throws StateError', () {
+      final logger = _logger(
+        CaptureSink(),
+        CaptureSink(),
+        plain: true,
+        stdin: const Stream<List<int>>.empty(),
+      );
+      expect(
+        () => logger.confirmSync('Ok?'),
+        throwsA(isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('Logger.confirmSync'),
+        )),
+      );
+    });
+  });
+
   group('Progress', () {
     const fast = ProgressOptions(
       animation: Spinner(['A', 'B', 'C'], Duration(milliseconds: 5)),
@@ -946,4 +982,24 @@ void main() {
       expect((await t.done()).value, isTrue);
     });
   });
+}
+
+/// A piped stdin that answers [readLineSync] from [_lines].
+final class _PipedStdin implements Stdin {
+  _PipedStdin(this._lines);
+
+  final List<String> _lines;
+
+  @override
+  bool get hasTerminal => false;
+
+  @override
+  String? readLineSync({
+    Encoding encoding = systemEncoding,
+    bool retainNewlines = false,
+  }) =>
+      _lines.isEmpty ? null : _lines.removeAt(0);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

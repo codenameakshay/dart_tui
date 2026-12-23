@@ -526,7 +526,7 @@ final class Logger {
     T? Function() prompt, {
     void Function(List<int>)? onSelection,
   }) {
-    if (_in != null) {
+    if (_in != null && !identical(_in, io.stdin)) {
       throw StateError(
         'Logger.$name reads the process stdin, and this Logger was given a '
         'stdin stream. Use the async ${name.replaceAll('Sync', '')}.',
@@ -544,7 +544,7 @@ final class Logger {
   /// Like [prompt], but blocks and returns the answer, as mason_logger's
   /// `prompt` does. For code that is already synchronous. Sync prompts have
   /// limits: see [promptSelectSync]. Throws [StateError] when this logger was
-  /// given a stdin stream.
+  /// given a custom `stdin` stream (other than `dart:io`'s `stdin`).
   String promptSync(
     String? message, {
     Object? defaultValue,
