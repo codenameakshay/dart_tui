@@ -65,6 +65,12 @@ const int _infinite = 0xFFFFFFFF;
 
 final class _NativeIO extends IOOverrides {}
 
+/// Whether stdin is a console, or null when that is not known: off Windows, or
+/// when a test replaced `stdin`. `NUL` is not one.
+bool? windowsStdinIsConsole() => Platform.isWindows && _isNativeStdin
+    ? _mode(_stdInputHandle) != null
+    : null;
+
 bool get _isNativeStdin => identical(stdin, _NativeIO().stdin);
 bool get _isNativeStdout => identical(stdout, _NativeIO().stdout);
 

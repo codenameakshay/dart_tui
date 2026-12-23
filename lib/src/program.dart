@@ -42,11 +42,16 @@ const Duration _settleTimeout = Duration(seconds: 2);
 const int _testStdinDelayMs =
     int.fromEnvironment('dart_tui.test.stdin_delay_ms');
 
-/// [Stdin.hasTerminal], or false once fd 0 is closed: `dart:io` opens `stdin`
-/// on first use, and the reader closes fd 0 at the end of input.
+/// Whether stdin is a terminal; false once fd 0 is closed: `dart:io` opens
+/// `stdin` on first use, and the reader closes fd 0 at the end of input.
+///
+/// [Stdin.hasTerminal] is true for every character device, so also for
+/// `/dev/null` and `NUL`, which end at once. The real stdin is asked itself.
 bool _stdinHasTerminal() {
   try {
-    return stdin.hasTerminal;
+    if (!stdin.hasTerminal) return false;
+    if (Platform.isWindows) return windowsStdinIsConsole() ?? true;
+    return posixStdinIsTerminal() ?? true;
   } on FileSystemException {
     return false;
   } on StdinException {
@@ -883,6 +888,15 @@ final class Program {
   bool get _usesSharedStdin =>
       !_disableInput && (_input == null || identical(_input, stdin));
 
+  /// Whether the user can see this program but not type into it, as with
+  /// `app < /dev/null` in a terminal. What the terminal sends then, such as the
+  /// answer to a query, would reach the shell after the program.
+  bool get _isDeaf =>
+      _usesSharedStdin &&
+      identical(_output, stdout) &&
+      stdoutIsTerminal() &&
+      !_stdinHasTerminal();
+
   void _checkStdinIsolate() {
     if (_usesSharedStdin && Isolate.current.debugName != 'main') {
       // Each isolate would start its own reader on fd 0, and readers in
@@ -1138,6 +1152,13 @@ final class Program {
       if (!muted) _output.write(sequence);
     }
 
+    final isDeaf = _isDeaf;
+    // Without input nothing reads the reply, so [unknown] stands in for it.
+    void query(String sequence, [Msg Function()? unknown]) {
+      if (!isDeaf) control(sequence);
+      if ((isDeaf || _disableInput) && unknown != null) enqueue(unknown());
+    }
+
     // Process one message: update model / fire side-effects.
     // Returns true when the view may have changed and a re-render is needed.
     // Does NOT call render() — the event loop renders once per drained batch.
@@ -1184,45 +1205,39 @@ final class Program {
           scheduleResizeMsg();
           return false;
         case RequestForegroundColorMsg():
-          control('\x1b]10;?\x07');
-          if (_disableInput) enqueue(ForegroundColorMsg(0xFFFFFF));
+          query('\x1b]10;?\x07', () => ForegroundColorMsg(0xFFFFFF));
           return false;
         case RequestBackgroundColorMsg():
-          control('\x1b]11;?\x07');
-          if (_disableInput) {
+          query('\x1b]11;?\x07', () {
             final reply = BackgroundColorMsg(0x000000);
             syntheticBackgroundReplies.add(reply);
-            enqueue(reply);
-          }
+            return reply;
+          });
           return false;
         case RequestCursorColorMsg():
-          control('\x1b]12;?\x07');
-          if (_disableInput) enqueue(CursorColorMsg(0xFFFFFF));
+          query('\x1b]12;?\x07', () => CursorColorMsg(0xFFFFFF));
           return false;
         case RequestCursorPositionMsg():
-          control('\x1b[6n');
-          if (_disableInput) enqueue(CursorPositionMsg(x: 0, y: 0));
+          query('\x1b[6n', () => CursorPositionMsg(x: 0, y: 0));
           return false;
         case RequestTerminalVersionMsg():
-          control('\x1b[>0c');
-          if (_disableInput) enqueue(TerminalVersionMsg('unknown'));
+          query('\x1b[>0c', () => TerminalVersionMsg('unknown'));
           return false;
-        case RequestCapabilityMsg():
-          final encoded = _hexEncode(msg.name);
-          control('\x1bP+q$encoded\x1b\\');
-          if (_disableInput) enqueue(CapabilityMsg('${msg.name}=unknown'));
+        case RequestCapabilityMsg(:final name):
+          query('\x1bP+q${_hexEncode(name)}\x1b\\',
+              () => CapabilityMsg('$name=unknown'));
           return false;
         case SetClipboardMsg():
           control('\x1b]52;c;${_base64(msg.value)}\x07');
           return false;
         case ReadClipboardMsg():
-          control('\x1b]52;c;?\x07');
+          query('\x1b]52;c;?\x07');
           return false;
         case SetPrimaryClipboardMsg():
           control('\x1b]52;p;${_base64(msg.value)}\x07');
           return false;
         case ReadPrimaryClipboardMsg():
-          control('\x1b]52;p;?\x07');
+          query('\x1b]52;p;?\x07');
           return false;
         case RawMsg():
           control('${msg.value}');
@@ -1449,6 +1464,7 @@ final class Program {
                       defaultHideCursor: _hideCursor,
                       defaultMouseMode: _defaultMouseMode,
                       defaultReportFocus: _defaultReportFocus,
+                      takesInput: !isDeaf,
                     )
                   : AnsiRenderer(
                       output: frameBytes ?? _output,
@@ -1459,6 +1475,7 @@ final class Program {
                       defaultHideCursor: _hideCursor,
                       defaultMouseMode: _defaultMouseMode,
                       defaultReportFocus: _defaultReportFocus,
+                      takesInput: !isDeaf,
                     );
       if (!_disableRenderer) {
         _setRawMode(true);
@@ -1567,7 +1584,7 @@ final class Program {
 
       // Send capability queries AFTER the first frame so the first visible
       // output reaches the terminal without being delayed by query bytes.
-      if (!_disableInput && !muted) {
+      if (!_disableInput && !muted && !isDeaf) {
         pendingReplies.addAll(const [2026, 2027, 11]);
         control('\x1b[?2026\$p');
         control('\x1b[?2027\$p');

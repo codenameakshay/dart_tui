@@ -8,6 +8,12 @@ import 'view.dart';
 /// This state is separate from frame content: a view can change terminal
 /// colors or native progress while its text remains identical.
 final class TerminalViewState {
+  /// Creates the state. Without [takesInput] it leaves the keyboard alone.
+  TerminalViewState({this.takesInput = true});
+
+  /// Whether the program reads the terminal's input.
+  final bool takesInput;
+
   int? _foregroundColor;
   int? _backgroundColor;
   (ProgressBarState, int)? _progress;
@@ -114,9 +120,10 @@ final class TerminalViewState {
   }
 
   void _applyKeyboard(IOSink output, int flags, bool altScreen) {
-    if (_keyboardApplied &&
-        _keyboardFlags == flags &&
-        _keyboardScreen == altScreen) {
+    if (!takesInput ||
+        _keyboardApplied &&
+            _keyboardFlags == flags &&
+            _keyboardScreen == altScreen) {
       return;
     }
     output.write('\x1b[>4;2m');

@@ -153,6 +153,7 @@ Model? runModelSync(Program program, Model initial, {required String name}) {
               defaultHideCursor: program._hideCursor,
               defaultMouseMode: program._defaultMouseMode,
               defaultReportFocus: program._defaultReportFocus,
+              takesInput: !program._isDeaf,
             )
           : AnsiRenderer(
               output: program._output,
@@ -160,6 +161,7 @@ Model? runModelSync(Program program, Model initial, {required String name}) {
               defaultHideCursor: program._hideCursor,
               defaultMouseMode: program._defaultMouseMode,
               defaultReportFocus: program._defaultReportFocus,
+              takesInput: !program._isDeaf,
             );
   final raw = realStdin && !program._disableRenderer;
   var ended = false;

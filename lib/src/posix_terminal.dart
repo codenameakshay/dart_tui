@@ -52,6 +52,18 @@ void enablePosixRawInput() => _setRawInput(true);
 /// not active.
 void restorePosixRawInput() => _setRawInput(false);
 
+/// Whether fd 0 is a terminal, or null when that is not known: off macOS and
+/// Linux, or when a test replaced `stdin`.
+bool? posixStdinIsTerminal() {
+  if (!Platform.isMacOS && !Platform.isLinux) return null;
+  if (!identical(stdin, _NativeIO().stdin)) return null;
+  final isatty = DynamicLibrary.process()
+      .lookupFunction<Int32 Function(Int32), int Function(int)>('isatty');
+  return isatty(0) == 1;
+}
+
+final class _NativeIO extends IOOverrides {}
+
 /// Keeps stdin open while a Dart stdin reader is cancelled, which closes fd 0.
 ///
 /// Pass the returned descriptor to [restoreStdin] after cancelling the

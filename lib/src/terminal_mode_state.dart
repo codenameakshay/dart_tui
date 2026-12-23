@@ -12,10 +12,15 @@ final class TerminalModeState {
     required bool defaultHideCursor,
     MouseMode defaultMouseMode = MouseMode.none,
     bool defaultReportFocus = false,
+    this.takesInput = true,
   })  : _defaultAltScreen = defaultAltScreen,
         _defaultHideCursor = defaultHideCursor,
         _defaultMouseMode = defaultMouseMode,
         _defaultReportFocus = defaultReportFocus;
+
+  /// Whether the program reads the terminal's input. If not, the mouse, focus
+  /// and paste reports stay off.
+  final bool takesInput;
 
   final bool _defaultAltScreen;
   final bool _defaultHideCursor;
@@ -45,6 +50,8 @@ final class TerminalModeState {
 
     final wantsHiddenCursor = view.cursor == null && _defaultHideCursor;
     _setCursorHidden(output, wantsHiddenCursor);
+
+    if (!takesInput) return screenChanged;
 
     final wantsFocus = view.reportFocus || _defaultReportFocus;
     if (wantsFocus != _focusReportingEnabled) {
