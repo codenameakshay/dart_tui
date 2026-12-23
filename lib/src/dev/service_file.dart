@@ -119,6 +119,11 @@ final class ServiceFileWriter {
         // can open the file before chmod runs.
         final dir = temp = file.parent.createTempSync('.service');
         next = File(p.join(dir.path, 'service.json'))..createSync();
+        // On macOS, access rules inherited from the folder outrank the mode.
+        if (Platform.isMacOS) {
+          final rules = await Process.run('chmod', ['-N', next.path]);
+          if (rules.exitCode != 0) return;
+        }
         final chmod = await Process.run('chmod', ['600', next.path]);
         // On a FAT drive, chmod can succeed and change nothing. The address is
         // written only after this check.

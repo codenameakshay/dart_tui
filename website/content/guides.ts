@@ -194,7 +194,7 @@ export const guides: DocEntry[] = [
       { type: "heading", text: "The service file" },
       {
         type: "prose",
-        md: "`dart_tui dev` writes the app's address to `.dart_tool/dart_tui/service.json`. Whoever has the address can run code in your app, so only you can open the file, on macOS, Linux and Windows. An administrator can still get at it. If `dart_tui dev` was killed, the file stays, and `devtools` tells you to start the app again.",
+        md: "`dart_tui dev` writes the app's address to `.dart_tool/dart_tui/service.json`. Whoever has the address can run code in your app, so only you can open the file, on macOS, Linux and Windows. An administrator can still get at it. On an external drive on macOS, other accounts on the same Mac may be able to open it. If `dart_tui dev` was killed, the file stays, and `devtools` tells you to start the app again.",
       },
       {
         type: "prose",

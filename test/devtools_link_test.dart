@@ -276,6 +276,21 @@ void main() {
       expect(file.existsSync(), isFalse, reason: 'closed');
     });
 
+    test('drops access rules that it inherits from the folder', () async {
+      final rule = await Process.run('chmod', [
+        '+a',
+        'everyone allow read,file_inherit,directory_inherit',
+        dir.path,
+      ]);
+      expect(rule.exitCode, 0);
+      final writer = ServiceFileWriter(dir.path);
+      await writer.write(Uri.parse('http://127.0.0.1:1/t=/'));
+      final list = await Process.run('ls', ['-le', serviceFilePath(dir.path)]);
+      expect(list.exitCode, 0);
+      expect(list.stdout, isNot(contains('everyone')));
+      await writer.close();
+    }, testOn: 'mac-os');
+
     test('is not written where chmod works but changes nothing', () async {
       // As on a FAT drive on macOS.
       final written = <String>[];
