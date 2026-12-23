@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 /// Writes lines with a time to a file, for debugging.
@@ -17,14 +18,13 @@ final class FileLog {
   /// Opens the file at [path] and adds to its end. It is created when it does
   /// not exist; its folder must exist.
   ///
-  /// The constructor does not throw when the file cannot be opened. The error
-  /// comes from [close], or, when the program does other work first, as an
-  /// unhandled error that ends it. So make sure that the folder exists.
+  /// Nothing is thrown when the file cannot be opened or written: a message on
+  /// stderr says so once, and the app goes on without the log.
   ///
   /// [clock] gives the times, by default [DateTime.now]. Pass a fixed one
   /// in tests.
   FileLog(String path, {DateTime Function()? clock})
-      : _sink = File(path).openWrite(mode: FileMode.append),
+      : _sink = openLogFile(File(path)),
         _clock = clock ?? DateTime.now;
 
   FileLog._none()
@@ -50,7 +50,23 @@ final class FileLog {
   ///
   /// Lines can be missing from the file when the process ends without it.
   Future<void> close() async {
-    await _sink?.flush();
-    await _sink?.close();
+    try {
+      await _sink?.close();
+    } catch (_) {
+      // openLogFile has said it.
+    }
   }
+}
+
+/// Internal: opens [file] for lines at its end. When that or a write fails, it
+/// says so once on stderr, and the sink drops what comes after.
+///
+/// `File.openWrite` opens the file later, so its error would otherwise reach
+/// the app as an unhandled one.
+IOSink openLogFile(File file) {
+  final sink = file.openWrite(mode: FileMode.append);
+  unawaited(sink.done.then((_) {}, onError: (Object error) {
+    stderr.writeln('The log is not written: $error');
+  }));
+  return sink;
 }

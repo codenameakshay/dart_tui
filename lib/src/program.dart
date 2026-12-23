@@ -12,6 +12,7 @@ import 'color_detect.dart';
 import 'dev/describe.dart';
 import 'image.dart' show KittyImageMsg, kittyDelete;
 import 'input_splitter.dart';
+import 'log.dart' show openLogFile;
 import 'model.dart';
 import 'msg.dart';
 import 'posix_terminal.dart';
@@ -594,8 +595,9 @@ ProgramOption withTickInterval(Duration interval) =>
 /// with its ANSI codes.
 ///
 /// Frames that change nothing are left out. In plain mode and with
-/// [withoutRenderer] nothing is written. For lines of your own, use a
-/// [FileLog].
+/// [withoutRenderer] nothing is written. When the file cannot be opened, a
+/// message on stderr says so and the program runs without it. For lines of
+/// your own, use a [FileLog].
 ProgramOption withLogFile(File file) => (p) => p._logFile = file;
 
 /// Turns on mouse clicks, the wheel, and motion while a button is held
@@ -1380,7 +1382,10 @@ final class Program {
     try {
       final profile = _resolveProfile();
       restorePrevious = _applyStyleDefaults(profile);
-      _logSink = _logFile?.openWrite(mode: FileMode.append);
+      _logSink = switch (_logFile) {
+        final file? => openLogFile(file),
+        null => null,
+      };
       runLogSink = _logSink;
       _renderer = _disableRenderer
           ? NilRenderer()
@@ -1581,7 +1586,9 @@ final class Program {
       }
       await externalMsgSub.cancel();
       await inputCancelled;
-      if (runLogSink != null) await runLogSink.done;
+      if (runLogSink != null) {
+        await runLogSink.done.then((_) {}, onError: (_) {});
+      }
     }
 
     return (_killed ? StateError('program killed') : null, runModel);
