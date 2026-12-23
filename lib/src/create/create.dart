@@ -199,9 +199,11 @@ class CreateCommand extends CliCommand<int> {
       if (code != 0) {
         failed.add(command);
         output.forEach(logger.err);
-        isDependency |= output.any((line) =>
-            line.contains(RegExp('which depends on $name\\b')) ||
-            line.contains('may not list itself as a dependency'));
+        if (command == 'dart pub get') {
+          isDependency |= output.any((line) =>
+              line.contains(RegExp('depends on $name\\b')) ||
+              line.contains('may not list itself as a dependency'));
+        }
         throw 'exited with code $code';
       }
     }

@@ -27,6 +27,7 @@ void main() {
       'solving failed.';
   var pubGetOutput = usualFailure;
   var failGit = false;
+  var gitInitOutput = '';
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('dart_tui_create');
@@ -37,6 +38,7 @@ void main() {
     failPubGet = false;
     pubGetOutput = usualFailure;
     failGit = false;
+    gitInitOutput = '';
   });
 
   Future<int> fakeRun(
@@ -51,7 +53,10 @@ void main() {
       pubGetOutput.split('\n').forEach(log);
       return 69;
     }
-    if (command == 'git init' && failGit) return 1;
+    if (command == 'git init' && failGit) {
+      if (gitInitOutput.isNotEmpty) gitInitOutput.split('\n').forEach(log);
+      return 1;
+    }
     return 0;
   }
 
@@ -445,10 +450,41 @@ void main() {
       expect(err.text, contains('and "shelf" is one.'));
     }
     err.clear();
+    pubGetOutput =
+        'Because test >=1.25.15 <1.30.0 depends on matcher >=0.12.16 <0.12.18 '
+        'and test >=1.30.0 <1.31.1 depends on matcher >=0.12.16 <0.12.20, '
+        'test >=1.25.15 <1.31.1 requires matcher >=0.12.16 <0.12.20.\n'
+        'So, because matcher depends on test ^1.26.3 and matcher is 0.1.0, '
+        'version solving failed.';
+    expect(
+        await exitCodeOf([
+          'create',
+          dir('matcher_app'),
+          '-t',
+          'app',
+          '--name',
+          'matcher',
+          '--no-git',
+        ]),
+        1);
+    expect(err.text, contains('and "matcher" is one.'));
+
+    err.clear();
     pubGetOutput = usualFailure;
     expect(
         await exitCodeOf(['create', dir('demo'), '-t', 'app', '--no-git']), 1);
     expect(err.text, isNot(contains('is one.')));
+
+    // Output from git init must not trigger the dependency hint.
+    err.clear();
+    failPubGet = false;
+    failGit = true;
+    gitInitOutput = 'fatal: path which depends on demo';
+    expect(
+        await exitCodeOf(
+            ['create', dir('git_fail'), '-t', 'app', '--name', 'demo']),
+        1);
+    expect(err.text, isNot(contains('and "demo" is one.')));
   });
 
   test('--starter means --template', () async {
