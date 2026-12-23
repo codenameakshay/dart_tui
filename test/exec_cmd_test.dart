@@ -38,8 +38,10 @@ void main() {
     final dir = Directory.systemTemp.createTempSync('exec_cmd_test');
     addTearDown(() => dir.deleteSync(recursive: true));
     final notExecutable = File('${dir.path}/data.txt')..writeAsStringSync('x');
+    // The system cannot run a file like this. Older Dart SDKs give it to a
+    // shell then, which ends with the same code.
     final badBinary = File('${dir.path}/bad-binary')
-      ..writeAsStringSync('\x7fELFnot-a-real-binary');
+      ..writeAsStringSync('exit 126\n');
     if (!Platform.isWindows) {
       final chmod = Process.runSync('chmod', ['+x', badBinary.path]);
       expect(chmod.exitCode, 0);
