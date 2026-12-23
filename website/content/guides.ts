@@ -1326,7 +1326,7 @@ int select(String prompt, List<String> options) {
           ["`Input(validator:)` with `ValidationError`", "No equivalent in `promptInput`", "Ask again in a loop, or use `Field.input(validate:)` in a `Form`."],
           ["`Confirm(prompt:, defaultValue:).interact()`", "`await promptConfirm(prompt, defaultValue: ...)`, or `promptConfirmSync(...)` with no `await`", "`defaultValue` is `false` unless set. There is no \"no default\" mode, so Enter always answers."],
           ["`Confirm(waitForNewLine:)`", "No equivalent", "In the TUI, `y` and `n` answer at once."],
-          ["`Select(prompt:, options:, initialIndex:).interact()`", "`await promptSelect(options, title: prompt, initial: index)`", "interact returns the index. `promptSelect` returns the chosen string: use `options.indexOf(answer)` if you need the index. The cursor does not wrap. An empty list returns `null`."],
+          ["`Select(prompt:, options:, initialIndex:).interact()`", "`await promptSelect(options, title: prompt, initial: index)`", "interact returns the index. `promptSelect` returns the chosen string: use `options.indexOf(answer)` if you need the index. An empty list returns `null`."],
           ["`MultiSelect(prompt:, options:, defaults:).interact()`", "`await promptMultiSelect(options, title: prompt, initial: {0, 2})`", "`defaults` is a `List<bool>`. `initial` is a `Set<int>` of indexes. The result is a list of strings in list order, not indexes."],
           ["`Password(prompt:).interact()`", "`await promptInput(prompt, hidden: true)`", "Shows `•` for each character."],
           ["`Password(confirmation: true)`", "No equivalent", "Call `promptInput(hidden: true)` twice and compare the answers."],

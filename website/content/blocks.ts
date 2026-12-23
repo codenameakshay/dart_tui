@@ -151,7 +151,11 @@ print('Hello, \$name!');`,
       { type: "heading", text: "After the answer" },
       {
         type: "prose",
-        md: "On a terminal, the question folds to one line with its answer, so prompts that follow each other read like a list. A long line is cut to the terminal width. Esc cancels without folding the prompt. In plain mode, the question and the answer stay as they are.",
+        md: "On a terminal, the question folds to one line with its answer, so prompts that follow each other read like a list. A long line is cut to the terminal width. A cancelled question keeps its frame. In plain mode, the question and the answer stay as they are.",
+      },
+      {
+        type: "prose",
+        md: "In a list of choices, the arrow keys go from the last choice to the first one, and back.",
       },
       {
         type: "prose",
@@ -160,7 +164,7 @@ print('Hello, \$name!');`,
       { type: "heading", text: "Sync prompts" },
       {
         type: "prose",
-        md: "`promptSelectSync`, `promptMultiSelectSync`, `promptConfirmSync` and `promptInputSync` take the same parameters as the async prompts and return values directly, not a `Future`. Use them in code that already calls `prompts`, `interact` or mason_logger synchronously. Arrow navigation wraps only at the ends of interactive `promptSelectSync`, `Logger.chooseOne` and `Logger.chooseOneSync` prompts. `promptSelect` and the multi-select prompts stop at the ends.",
+        md: "`promptSelectSync`, `promptMultiSelectSync`, `promptConfirmSync` and `promptInputSync` take the same parameters as the async prompts and return values directly, not a `Future`. Use them in code that already calls `prompts`, `interact` or mason_logger synchronously.",
       },
       {
         type: "prose",

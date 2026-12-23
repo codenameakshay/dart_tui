@@ -427,7 +427,7 @@ final class Files extends Model {
       { type: "heading", text: "When rows go away" },
       {
         type: "prose",
-        md: "When you give the table fewer rows with `copyWith(rows: ...)`, a selected cursor stays on a row. If its own row is gone, it moves to the last one. An empty table has no selected row. Before you read `table.rows[table.cursor]`, check that `table.cursor >= 0 && table.cursor < table.rows.length`.",
+        md: "When you give the table fewer rows with `copyWith(rows: ...)`, a selected cursor stays on a row. If its own row is gone, it moves to the last one. Without rows, the cursor is 0 and there is no row to read. So check `table.rows.isEmpty` before you read `table.rows[table.cursor]`.",
       },
     ],
     related: ["tree", "list"],
