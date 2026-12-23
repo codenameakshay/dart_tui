@@ -342,8 +342,7 @@ final class TreeModel extends Model {
   /// down/j (one row, stopping at the ends), enter and space (toggle the node
   /// under the cursor), right/l (expand), left/h (collapse an expanded node; it
   /// never moves to the parent), the mouse wheel (one row), and a left click,
-  /// which selects the row at the click without scrolling. The parent must send
-  /// only clicks inside the tree, because clicks outside it are not ignored.
+  /// which selects the row at the click. Clicks above and below the tree are ignored.
   /// Returns a [TreeModel] as [Model], so cast it. The command is always null.
   @override
   (Model, Cmd?) update(Msg msg) {
@@ -357,7 +356,7 @@ final class TreeModel extends Model {
         case MouseButton.left:
           final relY = mouse.y - viewOffsetY;
           final idx = scrollOffset + relY;
-          if (idx >= 0 && idx < _flat.length) {
+          if (relY >= 0 && relY < height && idx >= 0 && idx < _flat.length) {
             final moved = _copyWith(
               cursor: idx,
               scrollOffset: scrollOffset,

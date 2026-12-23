@@ -262,4 +262,26 @@ void main() {
     final bg = RegExp(r'\x1b\[48;2;([\d;]+)m').allMatches(icon).lastOrNull;
     expect(bg?.group(1), isNot(fg));
   });
+
+  test('clicks outside the rows on screen select nothing', () {
+    final tree = TreeModel(
+      root: TreeNode(
+        label: 'root',
+        children: [for (var i = 0; i < 30; i++) TreeNode(label: '$i')],
+      ),
+      height: 5,
+      viewOffsetY: 4,
+      cursor: 7,
+      scrollOffset: 5,
+    );
+    int click(int y) => (tree
+            .update(MouseClickMsg(Mouse(x: 0, y: y, button: MouseButton.left)))
+            .$1 as TreeModel)
+        .cursor;
+    expect(click(4), 5);
+    expect(click(8), 9);
+    for (final y in [0, 3, 9, 30]) {
+      expect(click(y), 7, reason: 'row $y');
+    }
+  });
 }

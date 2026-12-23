@@ -171,7 +171,7 @@ final class TableModel extends Model {
           // Header occupies 2 rows (header + separator line)
           const headerRows = 2;
           final relY = mouse.y - viewOffsetY - headerRows;
-          if (relY >= 0) {
+          if (relY >= 0 && relY < height) {
             final idx = scrollOffset + relY;
             if (idx >= 0 && idx < rows.length) {
               return (_moveCursor(idx - cursor), null);
@@ -195,9 +195,9 @@ final class TableModel extends Model {
       case 'pgdown':
         return (_moveCursor(height), null);
       case 'home':
-        return (_moveCursor(-rows.length), null);
+        return (_moveCursor(-cursor), null);
       case 'end':
-        return (_moveCursor(rows.length), null);
+        return (_moveCursor(rows.length - cursor), null);
       default:
         return (this, null);
     }

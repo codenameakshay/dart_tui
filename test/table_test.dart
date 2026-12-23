@@ -78,4 +78,35 @@ void main() {
     expect(lines[1].indexOf('┼'), lines[2].indexOf('│'));
     expect(lines[1].length, lines[2].length);
   });
+
+  test('clicks outside the rows on screen select nothing', () {
+    final table = TableModel(
+      columns: const [TableColumn(title: 'a', width: 3)],
+      rows: [
+        for (var i = 0; i < 30; i++) ['$i']
+      ],
+      height: 5,
+      viewOffsetY: 4,
+    );
+    int click(int y) => (table
+            .update(MouseClickMsg(Mouse(x: 0, y: y, button: MouseButton.left)))
+            .$1 as TableModel)
+        .cursor;
+    expect(click(6 + 4), 4);
+    for (final y in [0, 4, 5, 6 + 5, 30]) {
+      expect(click(y), 0, reason: 'row $y');
+    }
+  });
+
+  test('home and end work from a cursor past the end', () {
+    TableModel press(KeyCode code) => TableModel(
+          columns: const [TableColumn(title: 'a', width: 3)],
+          rows: [
+            for (var i = 0; i < 5; i++) ['$i']
+          ],
+          cursor: 100,
+        ).update(KeyPressMsg(TeaKey(code: code))).$1 as TableModel;
+    expect(press(KeyCode.home).cursor, 0);
+    expect(press(KeyCode.end).cursor, 4);
+  });
 }
