@@ -590,7 +590,13 @@ void main() {
   });
 
   test('the colours follow the background', () {
-    addTearDown(() => Style.hasDarkBackground = true);
+    final savedProfile = Style.defaultProfile;
+    final savedDark = Style.hasDarkBackground;
+    addTearDown(() {
+      Style.defaultProfile = savedProfile;
+      Style.hasDarkBackground = savedDark;
+    });
+    Style.defaultProfile = ColorProfile.trueColor;
     String frame({required bool dark}) {
       Style.hasDarkBackground = dark;
       final model = DevtoolsModel(log: _sample())
