@@ -30,7 +30,7 @@ cd my_app
 dart_tui dev
 ```
 
-The second line lets the shell find `dart_tui`, in this window only. To keep it, add it to `~/.zshrc`, `~/.bashrc` or [your PowerShell profile](https://dart-tui.vercel.app/guides/get-started#install-and-create).
+The second line lets the shell find `dart_tui`, in this window only. To keep it, add that line to `~/.zshrc`, `~/.bashrc` or [your PowerShell profile](https://dart-tui.vercel.app/guides/get-started#install-and-create).
 
 A checklist now runs in your terminal. Leave it open. Change the title `Checklist` in `lib/my_app.dart` and save. The running app changes, and the items you ticked stay ticked. A reload keeps the state, so a changed starting value, such as a new item in the list, shows only after a restart.
 

@@ -34,7 +34,7 @@ dart_tui create`,
       },
       {
         type: "prose",
-        md: "The second line lets the shell find `dart_tui`, in this window only. To keep it, add it to the file that your shell reads at the start: `~/.zshrc`, `~/.bashrc`, or the file that `$PROFILE` names in PowerShell. If you moved pub's cache, use the folder that the first command prints.",
+        md: "The second line lets the shell find `dart_tui`, in this window only. To keep it, add that line to the file that your shell reads at the start: `~/.zshrc`, `~/.bashrc`, or the file that `$PROFILE` names in PowerShell. If you moved pub's cache, use the folder that the first command prints.",
       },
       {
         type: "prose",
@@ -57,7 +57,7 @@ dart_tui create`,
         rows: [
           ["`script`", "One file in `bin/` that asks with `Logger` prompts and prints a result. Its test answers the prompts with `TuiTester`.", "`dart run`"],
           ["`cli`", "A `CliRunner` app with two commands in one category, a progress line, styled `--help`, `--plain`, `--no-color` and shell completions. Its tests check the help and run a command.", "`dart run my_app --help`"],
-          ["`app`", "A full-screen `Program`: a checklist with a help bar and quit keys. Its tests press keys with `TuiTester` and read the screen. In a pipe, it draws nothing until it ends.", "`dart run`"],
+          ["`app`", "A full-screen `Program`: a checklist with a help bar and quit keys. Its tests press keys with `TuiTester` and read the screen. In a pipe, it draws nothing until it ends. See [Pipes, CI and Windows](/guides/pipes-ci-and-windows).", "`dart run`"],
         ],
       },
       {
@@ -1573,9 +1573,11 @@ class DeployCommand extends CliCommand<int> {
       title: 'Where to?',
       options: [if (logger.isPlain) withPlainMode()], // for --plain
     );
-    // Nobody answered: the input ended, or the user pressed Esc.
     if (target == null) {
-      usageException('Say where to: --to staging or --to production.');
+      if (logger.isPlain) {
+        usageException('Say where to: --to staging or --to production.');
+      }
+      return 130; // cancelled with Esc or Ctrl+C
     }
     logger.info('Deployed to \${_good.render(target)}.');
     return 0;
@@ -1589,7 +1591,7 @@ class DeployCommand extends CliCommand<int> {
       {
         type: "callout",
         variant: "warn",
-        md: "Without a terminal, `logger` prompts can give you an answer that nobody chose. In plain mode (a pipe or CI), a `Logger` prompt returns its `defaultValue` (or `defaultValues` for `chooseAny`) when the input ends. Without a default, `chooseOne` returns the first choice, `prompt` returns an empty string, and `confirm` returns `false`. `chooseAny` and `promptAny` return an empty list. So use them only where that answer does no harm. For a question that matters, use `promptSelect`, `promptInput` or `promptConfirm`, as above: they return `null` when the input ends, and the tool can stop.",
+        md: "Without a terminal, `Logger` prompts can give an answer that nobody chose, so use them only where that does no harm. In plain mode (a pipe or CI), a `Logger` prompt returns its `defaultValue` (or `defaultValues` for `chooseAny`) when the input ends. Without a default, `chooseOne` returns the first choice, `prompt` returns an empty string, and `confirm` returns `false`. `chooseAny` and `promptAny` return an empty list. For a question that matters, use `promptSelect`, `promptInput` or `promptConfirm`, as above. They return `null` when the input ends, so the tool can stop.",
       },
       { type: "heading", text: "Group commands and add examples" },
       {

@@ -110,11 +110,19 @@ export default function HomePage() {
             <div className="min-w-0">
               <PreviewTabs
                 label="Your shell"
+                flush
                 tabs={shells.map((s) => ({
                   id: s.id,
                   label: s.label,
+                  copy: s.code,
                   content: (
-                    <CodeBlock code={s.code} lang={s.id} />
+                    <CodeBlock
+                      code={s.code}
+                      lang={s.id}
+                      showChrome={false}
+                      showCopy={false}
+                      framed={false}
+                    />
                   ),
                 }))}
               />
