@@ -47,6 +47,10 @@ No existing call breaks, but these change what happens:
   you compare screens with golden files, update them.
 - **A side button of a mouse is a button of its own,** such as `MouseButton.backward`.
   It arrived as a left, middle or right click.
+- **Enter and the arrows of the keypad have the names of the normal keys** in
+  terminals with the Kitty keyboard protocol. So do Page Up, Page Down, Home, End,
+  Insert and Delete there. If you match a name such as `keypadEnter`, compare the
+  `KeyCode` now: it still tells them apart.
 - With the Kitty keyboard protocol, Ctrl+Space has the name `ctrl+space`. It ended
   with a blank.
 
@@ -59,7 +63,7 @@ No existing call breaks, but these change what happens:
   `CLICOLOR_FORCE` ask for. It gave 16 colours.
 - **`dart_tui create`:** a new project asks for the version of dart_tui that made it,
   the next steps of the `app` starter name `dart_tui dev`, and a project cannot
-  have the name of one of its dependencies.
+  have the name of one of its dependencies, or one of underscores only.
 - `dart_tui dev` shows the compile error first in its banner, and then the log file.
 
 ### Fixed
@@ -98,6 +102,8 @@ No existing call breaks, but these change what happens:
 - `withInput(stdin)` writes plain text to a pipe, as a program without it does. It
   wrote escape codes.
 - `--no-color` and `--color` also apply to the message about a wrong option.
+- The help of `--quiet` says that it also hides what a command logs with
+  `logger.err`. It always did.
 - A `Logger` does not ask the terminal for its colours when a flag has decided.
 - `Logger(stdin: stdin)` works with sync prompts.
 - Blanks around the value of `ACCESSIBLE` do not turn plain mode on.

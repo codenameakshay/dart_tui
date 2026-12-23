@@ -90,7 +90,7 @@ win32.
 
 | Package | Prompts | Synchronous |
 |---|---|---|
-| dart_tui | [Text, yes/no, pick one, pick many](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/prompts.dart#L61), [forms](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/forms/form.dart#L150) and a [mason_logger-shaped `Logger`](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/cli.dart#L140) | [Yes](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/prompts.dart#L250) ([same for `Logger`](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/cli.dart#L549)), and async |
+| dart_tui | [Text, yes/no, pick one, pick many](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/prompts.dart#L61), [forms](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/forms/form.dart#L150) and a [mason_logger-shaped `Logger`](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/cli.dart#L141) | [Yes](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/prompts.dart#L250) ([same for `Logger`](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/cli.dart#L550)), and async |
 | nocterm | One-shot prompts: not found. You build the screen from parts such as [`TextField`](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/text_field.dart#L109) | Not found |
 | mason_logger | [Text, hidden text, list of texts, yes/no, pick one, pick many](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/mason_logger.dart#L185) | [Yes](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/mason_logger.dart#L185) |
 | interact | [Text, password, yes/no, pick one, pick many, sort](https://github.com/frencojobs/interact/blob/v2.2.0/README.md#components) | [Yes](https://github.com/frencojobs/interact/blob/v2.2.0/lib/src/framework/component.dart#L39) |
@@ -102,7 +102,7 @@ win32.
 
 | Package | Spinners and progress | Several tasks at once |
 |---|---|---|
-| dart_tui | [One-line progress](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/cli.dart#L385), [spinner](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/gum.dart#L78), [bar](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/bubbles/progress.dart#L57) | [Task list](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/cli.dart#L410) with nested steps and output |
+| dart_tui | [One-line progress](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/cli.dart#L386), [spinner](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/gum.dart#L78), [bar](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/bubbles/progress.dart#L57) | [Task list](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/cli.dart#L411) with nested steps and output |
 | nocterm | [Progress bar](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/progress_bar.dart#L15) for full-screen apps | Not found |
 | mason_logger | [One-line progress](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/progress.dart#L59) with elapsed time | Not found |
 | interact | [Spinner](https://github.com/frencojobs/interact/blob/v2.2.0/lib/src/spinner.dart#L11) and [bar](https://github.com/frencojobs/interact/blob/v2.2.0/lib/src/progress.dart#L12) | [Several spinners](https://github.com/frencojobs/interact/blob/v2.2.0/lib/src/multi_spinner.dart#L5) or [bars](https://github.com/frencojobs/interact/blob/v2.2.0/lib/src/multi_progress.dart#L5) |
@@ -118,7 +118,7 @@ here.
 
 | Package | Commands and help | Tab completion |
 |---|---|---|
-| dart_tui | [`CliRunner`](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/cli_runner.dart#L52), built on args | [bash, zsh and fish](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/cli_completion.dart#L6) |
+| dart_tui | [`CliRunner`](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/cli_runner.dart#L54), built on args | [bash, zsh and fish](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/cli_completion.dart#L6) |
 | cli_completion | [Your args `CommandRunner`](https://github.com/VeryGoodOpenSource/cli_completion/blob/v0.7.0/lib/src/command_runner/completion_command_runner.dart#L27) | [bash and zsh](https://github.com/VeryGoodOpenSource/cli_completion/blob/v0.7.0/lib/src/system_shell.dart#L10) |
 | The other five | Not found | Not found |
 
