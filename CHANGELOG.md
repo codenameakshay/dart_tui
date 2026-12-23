@@ -22,23 +22,32 @@ No existing call breaks, but these change what happens:
 - **A prompt is cancelled when its input ends.** It returns null, and a prompt of a
   `Logger` exits with 130, as after Esc. It waited forever. The same goes for
   `filter()`, `pager()` and `DialogModel.run()`. A `Form` still waits.
+- **An answered prompt leaves one line on the screen,** the title and the answer.
+  `promptSelect`, `promptMultiSelect`, `promptConfirm` and `promptInput` left the whole
+  menu there. The sync prompts and `Logger` left one line already. A cancelled prompt
+  still leaves its menu. If you compare the output with golden files, update them.
+- The cursor of `promptSelect` goes from the first option to the last, and back. In
+  `promptMultiSelect` it stops at the ends, as before.
 - **Ctrl+C stops a process that shows a `spin` spinner.** It did nothing. The
   terminal is restored first, and an app that handles SIGINT itself gets the
   signal. On Windows the process always stops.
 - **`spin` waits for its task when the run ends early,** for example because of
   `withContext`. It threw a `TypeError`.
 - **`execProcess` gives `onExit` a code when the program cannot start:** 127 when
-  it is not found, and 126 when it cannot be run, as a shell does. `Program.run`
-  ended with a `ProcessException`. If you caught that, look at the code now.
+  it is not found, and 126 when it cannot be run, as a shell does, on Windows too.
+  `Program.run` ended with a `ProcessException`. If you caught that, look at the code
+  now.
 - **A log file that cannot be opened no longer ends the app.** `FileLog` and
   `withLogFile` say it once on stderr, and the app goes on without the log.
 
 **Components**
 
 - **The selected row of a table, a tree or a file picker is always on screen,** also
-  when the height gets smaller. So `scrollOffset` alone no longer scrolls away from
-  it. To scroll a table without a selected row, set its `cursor` to -1. A tree and a
-  file picker always have one.
+  when the height gets smaller. When it grows, the rows above show again. So
+  `scrollOffset` alone no longer scrolls away from the selected row. To scroll a table
+  without one, set its `cursor` to -1. A tree and a file picker always have one.
+- **`TableModel.copyWith(rows: ...)` keeps the cursor on a row** when there are fewer
+  rows. It was past the end then, and no row was selected.
 - **A stopped timer or stopwatch does not count the time until it starts again.**
   `lastTick` is null after `stop()`.
 - **`TextInputModel` does not suggest text that is longer than `charLimit`.**
@@ -65,6 +74,8 @@ No existing call breaks, but these change what happens:
 - **`dart_tui create`:** a new project asks for the version of dart_tui that made it,
   the next steps of the `app` starter name `dart_tui dev`, and a project cannot
   have the name of one of its dependencies, or one of underscores only.
+- `Logger.success` and the answers of prompts have colours that can be read on a light
+  terminal.
 - The help of `--quiet` says that it hides logged errors too. The behaviour is the
   same as before. If you compare the help with golden files, update them.
 - `dart_tui dev` shows the compile error first in its banner, and then the log file.
@@ -75,7 +86,9 @@ No existing call breaks, but these change what happens:
 
 - With the Kitty keyboard protocol, components, prompts and forms no longer act a
   second time when a key is released. Letters with Shift, Caps Lock or Num Lock,
-  and digits of the keypad, type their text.
+  and the digits and signs of the keypad, type their text.
+- Input from `/dev/null`, or `NUL` on Windows, in a terminal: prompts and forms answer
+  as in a pipe, and nothing is typed into the shell afterwards.
 - The filter of a list can have a space, and `filter()` goes on after Backspace in an
   empty filter.
 - `TextInputModel`: a cursor past the end no longer throws a `RangeError`, and in a
@@ -91,17 +104,22 @@ No existing call breaks, but these change what happens:
 - `ViewportModel`: scrolling starts from what is shown, also when the offset was past
   the end, and a search on empty content is kept for content that comes later.
 - A bar chart of one cell shows values on both sides of zero.
+- The `app` starter and `dart_tui devtools` can be read on a light terminal, and
+  devtools shows `q quit` in 60 columns.
 - With 256 colours, the success colour of `Theme.catppuccinLatte`, and of `Theme.auto`
   on a light terminal, is green.
 
 **Forms and files**
 
 - A `Field.select` without `initial` starts on its first option, also when another
-  one is empty. A page without visible fields does not show its title.
-- File extensions match in capitals too, in the file picker and in `Field.file`.
+  one is empty. A form whose pages are all hidden shows no title.
+- `allowedExtensions` of the file picker and `extensions` of `Field.file` can be in
+  capitals, such as `.PNG`. No file matched them.
 
 **Output**
 
+- `dart_tui create` reports a command that fails with text that is not UTF-8. It ended
+  with 0. It also makes better package names from folders such as `my app é`.
 - `withInput(stdin)` writes plain text to a pipe, as a program without it does. It
   wrote escape codes.
 - `--no-color` and `--color` also apply to the message about a wrong option.
@@ -119,9 +137,10 @@ No existing call breaks, but these change what happens:
 
 - API docs for every public class, function and field, many with an example. CI
   checks that none is missing and that the examples compile.
-- A shorter README that starts with `dart_tui create`. The reference is on the
-  [website](https://dart-tui.vercel.app), with new guides for single tasks, such as
-  asking for a date, showing markdown or adding a command palette.
+- A shorter README that starts with `dart_tui create`, for zsh, bash and PowerShell.
+  The reference is on the [website](https://dart-tui.vercel.app), with new guides for
+  single tasks, such as asking for a date, showing markdown or adding a command
+  palette.
 - [Made with dart_tui](https://dart-tui.vercel.app/made-with) lists projects, and has
   a form to add yours.
 - Code samples on the website and in the READMEs that did not compile are corrected.
