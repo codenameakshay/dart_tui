@@ -434,7 +434,8 @@ final class TextInputModel extends Model {
 
       case 'tab':
         final suggestion = currentSuggestion;
-        if (suggestion != null) {
+        if (suggestion != null &&
+            (charLimit <= 0 || suggestion.characters.length <= charLimit)) {
           return (
             copyWith(
                 value: suggestion, cursorPos: suggestion.characters.length),
