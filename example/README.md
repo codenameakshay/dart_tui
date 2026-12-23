@@ -821,6 +821,8 @@ dart_tui devtools   # in a second terminal
 
 Prompts that return a value and not a `Future`, for code that is already synchronous.
 
+![sync_prompts](https://dart-tui.vercel.app/gifs/sync_prompts.gif)
+
 ```bash
 dart run example/sync_prompts.dart
 ```
