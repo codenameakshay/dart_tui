@@ -3,6 +3,7 @@ import '../cmd.dart';
 import '../grapheme_width.dart';
 import '../model.dart';
 import '../msg.dart';
+import '../typed_text.dart';
 import '../view.dart';
 import 'nested_style.dart';
 import 'style.dart';
@@ -453,15 +454,10 @@ final class TextInputModel extends Model {
 
       default:
         if (!focused) return (this, null);
-        // Insert the actual rune text — msg.key would be 'space' for the space
-        // key, 'f1' for F-keys, etc. Only unmodified printable runes are typed.
-        final ke = msg.keyEvent;
-        if (ke.code == KeyCode.rune &&
-            ke.text.isNotEmpty &&
-            ke.modifiers.isEmpty) {
-          return (_insert(ke.text), null);
-        }
-        return (this, null);
+        // Insert the actual rune text: msg.key would be 'space' for the space
+        // key, 'f1' for F-keys, etc.
+        final text = typedText(msg.keyEvent);
+        return (text == null ? this : _insert(text), null);
     }
   }
 

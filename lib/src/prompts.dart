@@ -9,6 +9,7 @@ import 'cmd.dart';
 import 'model.dart';
 import 'msg.dart';
 import 'program.dart';
+import 'typed_text.dart';
 import 'view.dart';
 
 /// Prompt helpers built on [Program] + [OutcomeModel] (optional sugar).
@@ -638,13 +639,8 @@ final class _InputPromptModel extends Model implements OutcomeModel<String> {
         return (_with(value.characters.skipLast(1).toString()), null);
       default:
         // Insert the rune text: msg.key is 'space' for the space key.
-        final ke = msg.keyEvent;
-        if (ke.code == KeyCode.rune &&
-            ke.text.isNotEmpty &&
-            ke.modifiers.isEmpty) {
-          return (_with(value + ke.text), null);
-        }
-        return (this, null);
+        final text = typedText(msg.keyEvent);
+        return (text == null ? this : _with(value + text), null);
     }
   }
 

@@ -4,6 +4,7 @@ import '../cmd.dart';
 import '../grapheme_width.dart';
 import '../model.dart';
 import '../msg.dart';
+import '../typed_text.dart';
 import '../view.dart';
 import 'nested_style.dart';
 import 'style.dart';
@@ -571,13 +572,8 @@ final class TextAreaModel extends Model {
           );
         }
         if (!focused) return (this, null);
-        final key = msg.keyEvent;
-        if (key.code == KeyCode.rune &&
-            key.text.isNotEmpty &&
-            key.modifiers.isEmpty) {
-          return (_insertText(key.text), null);
-        }
-        return (this, null);
+        final text = typedText(msg.keyEvent);
+        return (text == null ? this : _insertText(text), null);
     }
   }
 

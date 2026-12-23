@@ -13,6 +13,7 @@ import '../cmd.dart';
 import '../grapheme_width.dart';
 import '../msg.dart';
 import '../program.dart';
+import '../typed_text.dart';
 import '../view.dart';
 import 'async_check.dart';
 import 'date_time.dart';
