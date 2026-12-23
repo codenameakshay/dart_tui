@@ -107,6 +107,14 @@ void main() {
           startsWith('Ship? [y/N]\nY = yes, N or Enter = no, Esc = cancel'));
     }, timeout: _timeout);
 
+    test('a question with a space at its end gets no second one', () async {
+      for (final question in ['Ship?', 'Ship? ']) {
+        final out = _Out();
+        await promptConfirm(question, options: _plain('\n', out));
+        expect(await _noEscapes(out), 'Ship? (y/N) \n');
+      }
+    });
+
     test('empty input takes the default, no', () async {
       final out = _Out();
       expect(await promptConfirm('Ship?', options: _plain('\n', out)), isFalse);

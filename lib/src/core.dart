@@ -18,5 +18,5 @@ export 'program.dart'
         promptExitKey,
         runModelSync,
         setDevHooksForTesting;
-export 'prompts.dart' hide promptSelectionKey;
+export 'prompts.dart' hide promptSelectionKey, withSpace;
 export 'view.dart';

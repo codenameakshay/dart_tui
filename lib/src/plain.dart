@@ -364,7 +364,8 @@ _Question<bool> _confirmQuestion(
   String no = 'No',
 }) {
   final hint = defaultValue ? '(Y/n)' : '(y/N)';
-  final prompt = question.isEmpty ? '$hint ' : '$question $hint ';
+  final gap = question.isEmpty || question.endsWith(' ') ? '' : ' ';
+  final prompt = '$question$gap$hint ';
   return _Question(const [], prompt, (line) {
     final answer = line.trim().toLowerCase();
     if (answer.isEmpty) return defaultValue;

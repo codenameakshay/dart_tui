@@ -30,13 +30,17 @@ void _reportSelection(List<int> indexes) {
   if (value is void Function(List<int>)) value(indexes);
 }
 
+/// Internal: [label] with one space after it, for what comes next on its line.
+/// A label that ends with a space, and an empty one, stay as they are.
+String withSpace(String label) =>
+    label.isEmpty || label.endsWith(' ') ? label : '$label ';
+
 String _answered(String title, String answer) {
   final lineBreaks = RegExp(r'\r\n|[\r\n]');
   String oneLine(String text) => text.replaceAll(lineBreaks, ' ');
-  final oneLineTitle = oneLine(title);
   final shown =
       faintWithoutColour(const Style(foreground256: 6)).render(oneLine(answer));
-  return oneLineTitle.isEmpty ? shown : '$oneLineTitle $shown';
+  return '${withSpace(oneLine(title))}$shown';
 }
 
 /// Single-choice list; returns the selected string, or `null` if cancelled.
@@ -194,7 +198,7 @@ Future<String?> promptInput(
   final program = Program(options: [endsWithInput(), ...options]);
   final plain = PlainSession.open(program);
   if (plain != null) {
-    final prompt = label.isEmpty || label.endsWith(' ') ? label : '$label ';
+    final prompt = withSpace(label);
     return plain.run(
       (io) => io.askText(prompt, initial: defaultValue, secret: hidden),
     );
@@ -380,7 +384,7 @@ String? promptInputSync(
   final program = Program(options: options);
   final plain = SyncPlainSession.open(program, 'promptInputSync');
   if (plain != null) {
-    final prompt = label.isEmpty || label.endsWith(' ') ? label : '$label ';
+    final prompt = withSpace(label);
     return plain.run(
       (io) => io.askText(prompt, initial: defaultValue, secret: hidden),
     );
@@ -560,8 +564,8 @@ final class _ConfirmPromptModel extends Model implements OutcomeModel<bool> {
       return newView(_answered(question, result! ? 'Yes' : 'No'));
     }
     return newView(defaultValue
-        ? '$question [Y/n]\nY or Enter = yes, N = no, Esc = cancel'
-        : '$question [y/N]\nY = yes, N or Enter = no, Esc = cancel');
+        ? '${withSpace(question)}[Y/n]\nY or Enter = yes, N = no, Esc = cancel'
+        : '${withSpace(question)}[y/N]\nY = yes, N or Enter = no, Esc = cancel');
   }
 }
 
@@ -627,6 +631,6 @@ final class _InputPromptModel extends Model implements OutcomeModel<String> {
       return newView(_answered(label, hidden ? '******' : result!));
     }
     final shown = hidden ? '•' * value.characters.length : value;
-    return newView('$label $shown█');
+    return newView('${withSpace(label)}$shown█');
   }
 }

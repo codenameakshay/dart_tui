@@ -192,6 +192,13 @@ void main() {
             : false,
   );
 
+  test('a label with a space at its end draws like one without', () {
+    String out(String label) =>
+        _sync((o) => promptInputSync(label, options: o), ['a', '\r']).out;
+    expect(out('Notes: '), out('Notes:'));
+    expect(plainScreen(out('Notes: ')), contains('Notes: a'));
+  });
+
   // Both twins draw the same frames, also the folded one at the end.
   group('frames equal the async prompt', () {
     final cases = <(
