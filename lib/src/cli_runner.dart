@@ -284,7 +284,15 @@ class CliRunner<T> extends CommandRunner<T> {
         }
       });
     } catch (error, stack) {
-      code = report(error, stack);
+      final profile = logger._profile;
+      final styleProfile = Style.defaultProfile;
+      try {
+        if (_colorFlagBeforeError(args) case final on?) _applyColorProfile(on);
+        code = report(error, stack);
+      } finally {
+        logger._profile = profile;
+        Style.defaultProfile = styleProfile;
+      }
     }
     for (final sink in [logger._out, logger._err]) {
       try {
@@ -308,27 +316,7 @@ class CliRunner<T> extends CommandRunner<T> {
       if (on('quiet')) logger.level = Level.quiet;
       if (on('verbose')) logger.level = Level.verbose;
       if (_globals.contains('color') && results.wasParsed('color')) {
-        // --color is FORCE_COLOR=1: at least 16 colours, more when the
-        // terminal says so, or when the environment forces more.
-        final out = logger._out;
-        ColorProfile atLeast16() {
-          final asked = detectColorProfileLazy(
-              environment: logger._env, isTerminal: () => false);
-          final ansi = detectColorProfileLazy(
-            environment: {...logger._env, 'FORCE_COLOR': '1'},
-            isTerminal: () =>
-                out is io.Stdout &&
-                (identical(out, io.stdout)
-                    ? stdoutIsTerminal()
-                    : out.hasTerminal),
-          );
-          return asked.index > ansi.index ? asked : ansi;
-        }
-
-        final forced =
-            results.flag('color') ? atLeast16() : ColorProfile.noColor;
-        logger._profile = forced;
-        Style.defaultProfile = forced;
+        _applyColorProfile(results.flag('color'));
       }
       if (on('plain')) logger._forcePlain = true;
       return await body(results);
@@ -339,6 +327,48 @@ class CliRunner<T> extends CommandRunner<T> {
         .._forcePlain = plain;
       Style.defaultProfile = styleProfile;
     }
+  }
+
+  void _applyColorProfile(bool on) {
+    // --color is FORCE_COLOR=1: at least 16 colours, more when the
+    // terminal says so, or when the environment forces more.
+    var forced = ColorProfile.noColor;
+    if (on) {
+      final out = logger._out;
+      final asked = detectColorProfileLazy(
+          environment: logger._env, isTerminal: () => false);
+      final ansi = detectColorProfileLazy(
+        environment: {...logger._env, 'FORCE_COLOR': '1'},
+        isTerminal: () =>
+            out is io.Stdout &&
+            (identical(out, io.stdout) ? stdoutIsTerminal() : out.hasTerminal),
+      );
+      forced = asked.index > ansi.index ? asked : ansi;
+    }
+    logger._profile = forced;
+    Style.defaultProfile = forced;
+  }
+
+  /// Scans [args] before the first command or `--` for `--[no-]color`.
+  bool? _colorFlagBeforeError(Iterable<String> args) {
+    if (!_globals.contains('color')) return null;
+    bool? value;
+    final it = args.iterator;
+    while (it.moveNext()) {
+      final arg = it.current;
+      if (arg == '--' || arg == '-' || !arg.startsWith('-')) break;
+      if (arg == '--color' || arg == '--no-color') {
+        value = arg == '--color';
+      } else {
+        final opt = arg.startsWith('--') && !arg.contains('=')
+            ? argParser.findByNameOrAlias(arg.substring(2))
+            : arg.length == 2
+                ? argParser.findByAbbreviation(arg[1])
+                : null;
+        if (opt != null && !opt.isFlag) it.moveNext();
+      }
+    }
+    return value;
   }
 
   /// Prints [error] to stderr and returns its exit code.

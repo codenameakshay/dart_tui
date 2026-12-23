@@ -3,6 +3,10 @@
 import 'package:dart_tui/cli.dart';
 
 class _Go extends CliCommand<int> {
+  _Go() {
+    argParser.addOption('mode', allowed: ['fast']);
+  }
+
   @override
   String get name => 'go';
   @override

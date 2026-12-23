@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dart_tui/cli.dart';
+import 'package:dart_tui/dart_tui.dart';
+import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
 
 /// Runs the script with its output in a pipe. Only [env] is set, apart from
@@ -73,4 +76,102 @@ void main() {
     expect(help, contains('\x1b['));
     expect(help.replaceAll(_sgr, ''), plainHelp);
   });
+
+  test('option parse errors respect --no-color and --color in a pipe',
+      () async {
+    final [(_, plainErr), (_, noColorErr), (_, colorErr)] = await Future.wait([
+      _run(['go', '--mode', 'bad']),
+      _run(['--no-color', 'go', '--mode', 'bad'], {'FORCE_COLOR': '3'}),
+      _run(['--color', 'go', '--mode', 'bad']),
+    ]);
+    expect(plainErr, isNot(contains('\x1b')));
+    expect(noColorErr, isNot(contains('\x1b')));
+    expect(noColorErr, plainErr);
+    expect(colorErr, contains('\x1b['));
+    expect(colorErr.replaceAll(_sgr, ''), plainErr);
+  });
+
+  test('option values and user options are not misread on parse errors',
+      () async {
+    final savedProfile = Style.defaultProfile;
+    addTearDown(() {
+      Style.defaultProfile = savedProfile;
+      exitCode = 0;
+    });
+
+    Future<String> runErr(
+      List<String> args, {
+      Map<String, String> env = const {},
+      bool customColor = false,
+    }) async {
+      final out = CaptureSink();
+      final err = CaptureSink();
+      final runner = CliRunner<int>(
+        'tool',
+        'Test.',
+        logger: Logger(
+          stdout: out,
+          stderr: err,
+          environment: env,
+          exit: (code) => throw _Exit(code),
+        ),
+      )
+        ..argParser.addOption('opt', abbr: 'o')
+        ..addCommand(_ModeCommand());
+      if (customColor) runner.argParser.addFlag('color');
+      try {
+        await runner.runAndExit(args);
+      } on _Exit catch (e) {
+        expect(e.code, 64);
+      }
+      return err.text;
+    }
+
+    const forced = {'FORCE_COLOR': '3'};
+    // Option values that look like --no-color do not turn colour off.
+    expect(
+      await runErr(['--opt', '--no-color', 'go', '--mode', 'bad'], env: forced),
+      contains('\x1b['),
+    );
+    expect(
+      await runErr(['-o', '--no-color', 'go', '--mode', 'bad'], env: forced),
+      contains('\x1b['),
+    );
+    // A flag after an option value still applies.
+    expect(
+      await runErr(
+        ['--opt', 'val', '--no-color', 'go', '--mode', 'bad'],
+        env: forced,
+      ),
+      isNot(contains('\x1b')),
+    );
+    // A user-defined --color flag is not treated as the runner's flag.
+    expect(
+      await runErr(
+        ['--no-color', 'go', '--mode', 'bad'],
+        env: forced,
+        customColor: true,
+      ),
+      contains('\x1b['),
+    );
+    expect(Style.defaultProfile, savedProfile);
+  });
+}
+
+final class _Exit implements Exception {
+  _Exit(this.code);
+  final int code;
+}
+
+final class _ModeCommand extends CliCommand<int> {
+  _ModeCommand() {
+    argParser.addOption('mode', allowed: ['fast']);
+  }
+
+  @override
+  String get name => 'go';
+  @override
+  String get description => 'Checks mode.';
+  @override
+  int run() => 0;
 }
