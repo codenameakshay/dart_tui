@@ -631,7 +631,11 @@ ProgramOption endsWithInput() => (p) => p._endsWithInput = true;
 void passSignalOn(Program program, {required bool ctrlC}) {
   if (ctrlC && program._usesSharedStdin && program._testHook == null) {
     if (Platform.isWindows) exit(130);
-    HiddenPosixInput.raise(ProcessSignal.sigint);
+    if (_stdinHasTerminal()) {
+      HiddenPosixInput.raise(ProcessSignal.sigint);
+    } else {
+      Process.killPid(pid, ProcessSignal.sigint);
+    }
   } else if (program._endSignal case final signal?) {
     if (posixSignalIsDefault(signal)) Process.killPid(pid, signal);
   }

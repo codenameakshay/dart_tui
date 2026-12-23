@@ -195,6 +195,50 @@ void main() {
       },
       skip: Platform.isWindows ? 'POSIX signal test' : null,
     );
+
+    test(
+      'does not signal the parent process group on Ctrl+C over a pipe',
+      () async {
+        final dir =
+            Directory.systemTemp.createTempSync('dart_tui_spin_pipe_sigint');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final sep = Platform.pathSeparator;
+        final parentScript = File('${dir.path}${sep}parent.dart')
+          ..writeAsStringSync(_spinPipeSigintParentProbe);
+        final childScript = File('${dir.path}${sep}child.dart')
+          ..writeAsStringSync(_spinPipeSigintChildProbe);
+        final packageConfig = (await Isolate.packageConfig)!.toFilePath();
+        final process = await Process.start(
+          Platform.resolvedExecutable,
+          [
+            '--packages=$packageConfig',
+            parentScript.path,
+            packageConfig,
+            childScript.path,
+          ],
+        );
+        addTearDown(() => process.kill(ProcessSignal.sigkill));
+
+        final stdoutFuture = process.stdout.transform(utf8.decoder).join();
+        final stderrFuture = process.stderr.transform(utf8.decoder).join();
+        final code =
+            await process.exitCode.timeout(const Duration(seconds: 20));
+        final out = await stdoutFuture;
+        final err = await stderrFuture;
+        final reason = 'stdout:\n$out\nstderr:\n$err';
+
+        expect(code, 0, reason: reason);
+        final lines = LineSplitter.split(out).toList();
+        expect(
+          lines,
+          contains('CHILD_CODE=${-ProcessSignal.sigint.signalNumber}'),
+          reason: reason,
+        );
+        expect(lines, contains('PARENT_SIGINT=0'), reason: reason);
+        expect(lines, isNot(contains('PARENT_GOT_SIGINT')), reason: reason);
+      },
+      skip: Platform.isWindows ? 'POSIX signal test' : null,
+    );
   });
 
   group('pager', () {
@@ -548,5 +592,98 @@ void main() async {
     ],
   );
   stdout.writeln('SURVIVED=$value');
+}
+''';
+
+const _spinPipeSigintParentProbe = r'''
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
+
+void main(List<String> args) async {
+  // Put this parent and its child in their own process group so signals stay
+  // inside this test and never reach the test runner.
+  final setpgid = DynamicLibrary.process()
+      .lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>(
+        'setpgid',
+      );
+  if (setpgid(0, 0) != 0) {
+    throw StateError('setpgid failed');
+  }
+
+  var parentSigintCount = 0;
+  final sigSub = ProcessSignal.sigint.watch().listen((_) {
+    parentSigintCount++;
+    stdout.writeln('PARENT_GOT_SIGINT');
+  });
+
+  final child = await Process.start(
+    Platform.resolvedExecutable,
+    ['--packages=${args[0]}', args[1]],
+  );
+
+  final ready = Completer<bool>();
+  final childOut = child.stdout
+      .transform(utf8.decoder)
+      .transform(const LineSplitter())
+      .forEach((line) {
+    if (line == 'CHILD_READY' && !ready.isCompleted) ready.complete(true);
+  }).whenComplete(() {
+    if (!ready.isCompleted) ready.complete(false);
+  });
+  final childErr = child.stderr.transform(utf8.decoder).join();
+
+  final gotReady = await ready.future.timeout(
+    const Duration(seconds: 15),
+    onTimeout: () => false,
+  );
+  if (gotReady) {
+    child.stdin.add(const [0x03]);
+    await child.stdin.flush();
+  } else {
+    child.kill(ProcessSignal.sigkill);
+  }
+
+  final code = await child.exitCode.timeout(
+    const Duration(seconds: 15),
+    onTimeout: () {
+      child.kill(ProcessSignal.sigkill);
+      return -999;
+    },
+  );
+  await childOut;
+  final errText = await childErr;
+  if (errText.isNotEmpty) stderr.write(errText);
+  await Future<void>.delayed(const Duration(milliseconds: 100));
+  stdout.writeln('CHILD_CODE=$code');
+  stdout.writeln('PARENT_SIGINT=$parentSigintCount');
+  await sigSub.cancel();
+}
+''';
+
+const _spinPipeSigintChildProbe = r'''
+import 'dart:async';
+import 'dart:io';
+
+import 'package:dart_tui/dart_tui.dart';
+import 'package:dart_tui/testing.dart';
+
+void main() async {
+  var ready = false;
+  await spin(
+    Future<void>.delayed(const Duration(seconds: 30)),
+    options: [
+      withPlainMode(false),
+      withOutput(CaptureSink()),
+      withFilter((model, msg) {
+        if (!ready && msg is EnvMsg) {
+          ready = true;
+          stdout.writeln('CHILD_READY');
+        }
+        return msg;
+      }),
+    ],
+  );
 }
 ''';
