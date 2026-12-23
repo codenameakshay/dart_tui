@@ -4,6 +4,7 @@ import '../cmd.dart';
 import '../fuzzy.dart';
 import '../model.dart';
 import '../msg.dart';
+import '../typed_text.dart';
 import '../view.dart';
 import 'nested_style.dart';
 import 'style.dart';
@@ -162,7 +163,6 @@ final class FullListStyles {
 /// While the user types a filter ([filterMode]), characters go to it, backspace
 /// removes one (or leaves filter mode when empty), `↑`/`ctrl+p` and
 /// `↓`/`ctrl+n` move the cursor, `Enter` keeps the filter, and `Esc` clears it.
-/// The space bar does nothing there: a filter cannot have a space.
 ///
 /// The wheel moves the cursor and a left click selects an item, see
 /// [viewOffsetY]. The list does not act on `Enter`: read [selected] in your
@@ -407,13 +407,12 @@ final class ListModel extends Model {
         final last = filteredItems.length - 1;
         return (_copy(cursor: cur < last ? cur + 1 : cur), null);
       default:
-        // Append printable characters to filter
-        final key = msg.key;
-        if (key.characters.length == 1 && !key.startsWith('\x1b')) {
-          final newFilter = filter + key;
-          return (_copy(filter: newFilter, cursor: 0, filterMode: true), null);
-        }
-        return (this, null);
+        final text = typedText(msg.keyEvent);
+        if (text == null) return (this, null);
+        return (
+          _copy(filter: filter + text, cursor: 0, filterMode: true),
+          null
+        );
     }
   }
 

@@ -21,7 +21,7 @@ import 'view.dart';
 /// Interactive fuzzy filter over [choices]. Type to narrow, `Enter` to pick the
 /// highlighted entry, `Esc`/`Ctrl+C` to cancel. Returns the chosen string, or
 /// `null` if cancelled, if [choices] is empty, or if `Enter` is pressed when no
-/// entry matches the typed text. The space bar types nothing.
+/// entry matches the typed text.
 ///
 /// ```dart
 /// final branch = await filter(['main', 'dev', 'docs'], title: 'Branch');
