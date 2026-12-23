@@ -1901,7 +1901,7 @@ void main() {
       },
       {
         type: "prose",
-        md: "`notes completion [bash|zsh|fish]` prints the script. `notes completion install [shell]` and `notes completion uninstall [shell]` add and remove it. With no shell named, the command uses `$SHELL`. `-y`, `--yes` skips the question in the zsh install.",
+        md: "`notes completion [bash|zsh|fish]` prints the script. `notes completion install [shell]` and `notes completion uninstall [shell]` add and remove it. With no shell named, the command uses `$SHELL`. `-y`, `--yes` skips the question in the zsh install and uninstall.",
       },
       {
         type: "table",
@@ -1914,7 +1914,7 @@ void main() {
       },
       {
         type: "prose",
-        md: "Only zsh needs a change in an rc file, which install makes and uninstall takes back. The block sits between `# >>> notes completion >>>` and `# <<< notes completion <<<`. It puts the directory on `fpath` and calls `compdef`, or runs `compinit` when it has not run. Before the edit, the command prints the lines and asks. `--yes` skips the question. In plain mode (a pipe, CI, `ACCESSIBLE=1` or `--plain`), it never edits the file. It prints the lines for you to add.\n\nInstall twice changes nothing. Uninstall removes what install added: the script, the zsh directory when it is empty, and the rc block. Your `.zshrc` is then byte for byte what it was.",
+        md: "Only zsh needs a change in an rc file, which install makes and uninstall takes back. The block sits between `# >>> notes completion >>>` and `# <<< notes completion <<<`. It puts the directory on `fpath` and calls `compdef`, or runs `compinit` when it has not run. Before the edit, the command prints the lines and asks. `--yes` skips the question. In plain mode (a pipe, CI, `ACCESSIBLE=1` or `--plain`), it never edits the file. It prints the lines for you to add or remove.\n\nInstall twice changes nothing. Uninstall removes what install added: the script, the zsh directory when it is empty, and the rc block. Your `.zshrc` is then byte for byte what it was.",
       },
       { type: "heading", text: "What Tab completes" },
       {
