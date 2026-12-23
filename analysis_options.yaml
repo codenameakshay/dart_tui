@@ -10,6 +10,9 @@ analyzer:
     - templates/**
     # Packages with their own pubspec, options and tests.
     - apps/**
+  errors:
+    # A warning, so that `dart analyze` fails for it.
+    public_member_api_docs: warning
   language:
     strict-casts: true
     strict-inference: true
@@ -19,3 +22,4 @@ linter:
   rules:
     - prefer_const_constructors
     - unawaited_futures
+    - public_member_api_docs

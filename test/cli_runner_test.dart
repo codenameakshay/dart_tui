@@ -42,10 +42,19 @@ _App _app(
     );
 
 final class _TerminalStdout implements io.Stdout {
-  _TerminalStdout({this.hasTerminal = true});
+  _TerminalStdout({bool hasTerminal = true}) : _hasTerminal = hasTerminal;
+
+  final bool _hasTerminal;
+
+  /// How many times [hasTerminal] was read.
+  int asked = 0;
 
   @override
-  final bool hasTerminal;
+  bool get hasTerminal {
+    asked++;
+    return _hasTerminal;
+  }
+
   @override
   int get terminalColumns => 80;
   @override
@@ -69,6 +78,7 @@ final class _ThrowingTerminalStdout implements io.Stdout {
 
 class _ReadProfile extends CliCommand<int> {
   ColorProfile? profile;
+  void Function()? action;
 
   @override
   String get name => 'profile';
@@ -77,6 +87,7 @@ class _ReadProfile extends CliCommand<int> {
   @override
   int run() {
     profile = Style.defaultProfile;
+    action?.call();
     return 0;
   }
 }
@@ -363,6 +374,48 @@ void main() {
       out.clear();
       logger.progress('After').complete();
       expect(out.text, contains('\r'));
+    });
+
+    test('--color gives at least 16 colours, and keeps more', () async {
+      for (final (env, expected) in [
+        (<String, String>{}, ColorProfile.ansi),
+        ({'FORCE_COLOR': '0'}, ColorProfile.ansi),
+        ({'FORCE_COLOR': '1'}, ColorProfile.ansi),
+        ({'FORCE_COLOR': '2'}, ColorProfile.ansi256),
+        ({'FORCE_COLOR': '3'}, ColorProfile.trueColor),
+        ({'CLICOLOR_FORCE': '3'}, ColorProfile.trueColor),
+        ({'FORCE_COLOR': '3', 'NO_COLOR': '1'}, ColorProfile.trueColor),
+        ({'NO_COLOR': '1'}, ColorProfile.ansi),
+        ({'FORCE_COLOR': '1', 'TERM': 'xterm-256color'}, ColorProfile.ansi256),
+      ]) {
+        final app = _app(out, err, env: env);
+        await app.run(['--color', 'probe']);
+        expect((app.commands['probe']! as _Probe).profile, expected,
+            reason: '$env');
+      }
+    });
+
+    test('--no-color and --color do not ask a terminal for colour', () async {
+      for (final flag in ['--no-color', '--color']) {
+        final stdout = _TerminalStdout();
+        await io.IOOverrides.runZoned(() async {
+          final cmd = _ReadProfile();
+          final app = CliRunner<int>(
+            'tool',
+            'Test.',
+            // An input of its own, so plain mode does not ask stdout either.
+            logger: Logger(
+              stdin: const Stream.empty(),
+              stderr: err,
+              environment: {'TERM': 'xterm'},
+            ),
+            usageLineLength: 80,
+          )..addCommand(cmd);
+          cmd.action = () => app.logger.success('done');
+          await app.run([flag, 'profile']);
+        }, stdout: () => stdout);
+        expect(stdout.asked, 0, reason: flag);
+      }
     });
 
     group('--color in a Windows console', () {
@@ -745,6 +798,15 @@ void main() {
     expect(await runner.run(['t', 'e', '--size', '3']), isNotEmpty);
     expect(await runner.run(['c', '--radius', '1']), isNotEmpty);
     expect(runner.usage, contains('square'));
+  });
+
+  test('--quiet hides logged errors, and its help says so', () async {
+    final out = CaptureSink(), err = CaptureSink();
+    final app = _app(out, err);
+    expect(app.usage, contains('Hide log output and logged errors.'));
+    app.logger.level = Level.quiet;
+    app.logger.err('logged');
+    expect(err.text, isEmpty);
   });
 }
 

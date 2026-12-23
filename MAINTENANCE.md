@@ -1,7 +1,7 @@
 # Maintenance
 
 This page says how dart_tui is maintained. It describes what the repository
-shows on 23 December 2026, at version 3.6.0. A **TODO** marks a promise that only
+shows on 23 December 2026, at version 3.7.0. A **TODO** marks a promise that only
 the maintainer can make.
 
 ## Versions
@@ -9,8 +9,8 @@ the maintainer can make.
 dart_tui follows [semantic versioning](https://semver.org):
 
 - A major version (4.0.0) can break your code.
-- A minor version (3.7.0) adds features.
-- A patch version (3.6.1) fixes bugs.
+- A minor version (3.8.0) adds features.
+- A patch version (3.7.1) fixes bugs.
 
 The [changelog](CHANGELOG.md) has a "Breaking changes" section for each version
 that has them. Versions 2.0.0 and 3.0.0 have one, with migration notes.
@@ -57,7 +57,8 @@ platforms. CI does not test them.
 | Projects made by `dart_tui create`: analyze and test | Linux |
 | Analysis and tests on Dart 3.5.4 | Linux |
 | The example app [pubgrade](apps/pubgrade): analyze and test | Linux, macOS, Windows |
-| Recording scripts and the website build | Linux |
+| Dart code in the READMEs, the website and the API docs, and `dart doc` without warnings | Linux |
+| Recording scripts, and lint, tests and build of the website | Linux |
 
 The coverage number leaves out code marked `coverage:ignore`. That includes the
 Windows and POSIX terminal code.
@@ -79,8 +80,9 @@ There is no fixed schedule. These are the dates on pub.dev:
 | 3.1.1 and 3.2.0 | 19 November | 1 |
 | 3.3.0 | 26 November | 7 |
 | 3.6.0 | 23 December | 27 |
+| 3.7.0 | 23 December | 0 |
 
-That is 13 releases in nine months. The gaps ran from the same day to 78 days.
+That is 14 releases in nine months. The gaps ran from the same day to 78 days.
 Versions 3.4.0 and 3.5.0 are in the git history, but were not published on their
 own.
 

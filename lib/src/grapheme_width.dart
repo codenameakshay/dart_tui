@@ -2,10 +2,11 @@ import 'package:characters/characters.dart';
 
 /// Returns the number of terminal cells occupied by one grapheme cluster.
 ///
-/// A control character, and a zero-width character such as U+200B on its own,
-/// takes none. An emoji takes two. Any other cluster takes one for its first
-/// letter, or two when that is wide, and one for each spacing mark or joined
-/// letter after it, so a cluster such as `न्दी` takes three.
+/// An empty string, a control character, or a zero-width character such as
+/// U+200B on its own takes none. An emoji with emoji presentation, or with
+/// U+FE0F, takes two. Any other cluster takes one for its first letter, or
+/// two when that is wide, and one for each spacing mark or joined letter
+/// after it, so a cluster such as `न्दी` takes three.
 ///
 /// Measured by cursor position, tmux 3.4, xterm, libvterm, Apple Terminal, and
 /// xterm.js without its grapheme addon do the same. Others differ: Ghostty 1.4
@@ -41,6 +42,7 @@ int graphemeWidth(String grapheme) {
 final _startsWithMark = RegExp(r'^[\p{Mn}\p{Me}\u200c\u200d]', unicode: true);
 
 /// Returns the terminal-cell width of [text], measured by grapheme cluster.
+/// Does not strip ANSI escape sequences.
 int textWidth(String text) {
   var width = 0;
   for (var i = 0; i < text.length; i++) {

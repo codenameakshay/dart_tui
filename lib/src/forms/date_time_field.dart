@@ -352,7 +352,7 @@ final class _PartsField<T extends Comparable<T>> extends FormField
       final pasted = kind.parse(msg.content);
       return pasted == null ? _copy(error: kind.help) : _set(pasted);
     }
-    if (msg is! KeyMsg) return this;
+    if (msg is! KeyMsg || msg is KeyReleaseMsg) return this;
     switch (msg.key) {
       case 'left':
         return _goTo(part - 1);
@@ -383,12 +383,16 @@ final class _PartsField<T extends Comparable<T>> extends FormField
               );
       default:
         final key = msg.keyEvent;
-        if (key.modifiers.isNotEmpty) return this;
-        final text = key.code == KeyCode.space
-            ? ' '
-            : key.code == KeyCode.rune
-                ? key.text
-                : '';
+        final text = typedText(
+              key.code == KeyCode.space
+                  ? TeaKey(
+                      code: KeyCode.rune,
+                      text: ' ',
+                      modifiers: key.modifiers,
+                    )
+                  : key,
+            ) ??
+            '';
         if (RegExp(r'^\d$').hasMatch(text)) return _type(text);
         // The digits before it can have moved on to the next part already.
         final isSeparator =

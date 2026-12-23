@@ -30,10 +30,7 @@ final class PlainSession {
   }
 
   static bool _flag(String? value) =>
-      value != null &&
-      value.isNotEmpty &&
-      value != '0' &&
-      value.toLowerCase() != 'false';
+      !const {'', '0', 'false'}.contains((value ?? '').trim().toLowerCase());
 
   final Program _program;
   final IOSink _out;
@@ -47,8 +44,11 @@ final class PlainSession {
   /// A terminal echoes what the user types; anything else does not.
   bool get _echoedByTerminal => _shared && _stdinHasTerminal();
 
+  /// Writes [text] without escape codes or ESC characters.
   void write(String text) =>
       _out.write(stripAnsiSequences(text).replaceAll('\x1b', ''));
+
+  /// Writes [text] and a newline, without escape codes.
   void writeln([String text = '']) => write('$text\n');
 
   /// Runs [body], then gives unread input back to the stdin owner.
@@ -60,6 +60,8 @@ final class PlainSession {
     }
   }
 
+  /// Stops reading, and gives the bytes that were not used back to the stdin
+  /// owner. A second call does nothing.
   Future<void> close() async {
     final sub = _sub;
     _sub = null;
@@ -74,10 +76,12 @@ final class PlainSession {
 
   /// Reads one answer, or null at the end of input. Escape sequences and
   /// control characters are dropped. Input that is not echoed by a terminal
-  /// is echoed here, so the output reads like a transcript.
+  /// is echoed here, so the output reads like a transcript, unless [secret] is
+  /// true. With [secret], terminal echo is also turned off.
   ///
   /// [prompt] is written first, and again after Ctrl+Z and `fg` in a [secret]
-  /// answer, which starts over then.
+  /// answer on POSIX, which starts over then. Throws [StateError] when reading
+  /// process stdin outside the main isolate.
   Future<String?> readLine({bool secret = false, String prompt = ''}) async {
     if (_shared && _sub == null && !_ended) _program._checkStdinIsolate();
     final echoedByTerminal = _echoedByTerminal;
@@ -160,11 +164,11 @@ final class PlainSession {
     if (wake != null && !wake.isCompleted) wake.complete();
   }
 
-  /// Writes [heading] and the numbered [labels], then asks for a number.
-  /// Empty input takes [defaultIndex] when there is one. With [matchText],
-  /// text that matches exactly one label (case-insensitively, exactly or as
-  /// a substring) is accepted too. Returns the index, or null at the end of
-  /// input.
+  /// Writes non-empty lines of [heading] and 1-based [labels], then asks for a
+  /// number. Empty input takes the 0-based [defaultIndex] when set. With
+  /// [matchText], a case-insensitive exact match (first if repeated) or a
+  /// substring matching only one label is accepted too. Returns the 0-based
+  /// index, or null at the end of input.
   Future<int?> askChoice(
     List<String> heading,
     List<String> labels, {
@@ -174,8 +178,10 @@ final class PlainSession {
       _ask(_choiceQuestion(heading, labels,
           defaultIndex: defaultIndex, matchText: matchText));
 
-  /// Like [askChoice], for several answers given as comma-separated numbers.
-  /// Empty input keeps [defaults].
+  /// Like [askChoice], for several answers given as comma-separated 1-based
+  /// numbers. Empty input keeps the 0-based [defaults]. When [limit] is set,
+  /// choosing more than [limit] distinct items asks again. Returns 0-based
+  /// indexes, or null at the end of input.
   Future<Set<int>?> askMany(
     List<String> heading,
     List<String> labels, {
@@ -195,7 +201,8 @@ final class PlainSession {
   }) =>
       _ask(_confirmQuestion(question, defaultValue, yes: yes, no: no));
 
-  /// Writes [prompt] and reads one line; empty input takes [initial].
+  /// Writes [prompt] and reads one line; empty input takes [initial]. With
+  /// [secret], input is not echoed. Returns null at the end of input.
   Future<String?> askText(
     String prompt, {
     String initial = '',
@@ -357,7 +364,9 @@ _Question<bool> _confirmQuestion(
   String no = 'No',
 }) {
   final hint = defaultValue ? '(Y/n)' : '(y/N)';
-  final prompt = question.isEmpty ? '$hint ' : '$question $hint ';
+  final plain = stripAnsiSequences(question).replaceAll('\x1b', '');
+  final gap = plain.isEmpty || plain.endsWith(' ') ? '' : ' ';
+  final prompt = '$question$gap$hint ';
   return _Question(const [], prompt, (line) {
     final answer = line.trim().toLowerCase();
     if (answer.isEmpty) return defaultValue;

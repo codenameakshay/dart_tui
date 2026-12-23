@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { DocPage } from "@/components/doc-page";
 import { getEntries, getEntry, type ContentBlock } from "@/content";
+import { pageMetadata } from "@/lib/metadata";
 import { readExampleSource } from "@/lib/examples";
 
 export function generateStaticParams() {
@@ -16,10 +17,7 @@ export async function generateMetadata({
   const { slug } = await params;
   const entry = getEntry("examples", slug);
   if (!entry) return {};
-  return {
-    title: entry.name,
-    description: entry.tagline,
-  };
+  return pageMetadata(`/examples/${slug}`, entry.name, entry.tagline);
 }
 
 export default async function ExamplePage({

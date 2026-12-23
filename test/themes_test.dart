@@ -1,8 +1,6 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:dart_tui/dart_tui.dart';
-import 'package:dart_tui/src/prompts.dart' show promptSummaryKey;
 import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
 
@@ -240,10 +238,7 @@ void main() {
     // The answer of a finished prompt is faint only without colours.
     for (final profile in ColorProfile.values) {
       final t = TuiTester.run(
-        () => runZoned(
-          () => promptConfirm('ok?'),
-          zoneValues: {promptSummaryKey: true},
-        ),
+        () => promptConfirm('ok?'),
         profile: profile,
       );
       addTearDown(t.dispose);
@@ -1877,6 +1872,37 @@ void main() {
     expect(compound[2].dim, isFalse);
     expect(compound[2].underline, isFalse);
     expect(compound[2].foreground, isNull);
+  });
+
+  test('success is green on a light terminal with 256 colours', () {
+    addTearDown(() => Style.hasDarkBackground = true);
+    Style.hasDarkBackground = false;
+    for (final theme in [Theme.auto, Theme.catppuccinLatte]) {
+      expect(theme.success.withProfile(ColorProfile.ansi256).render('x'),
+          contains('\x1b[38;5;22m'),
+          reason: theme.name);
+    }
+    expect(
+      Theme.catppuccinLatte.success.foregroundRgb,
+      Theme.auto.success.adaptiveForeground?.light,
+    );
+    expect(
+      Theme.catppuccinLatte.success.foregroundRgb,
+      const RgbColor(36, 104, 36),
+    );
+    final overridden = Theme.catppuccinLatte.success
+        .foregroundColorRgb(255, 0, 0)
+        .withProfile(ColorProfile.ansi256)
+        .render('x');
+    expect(overridden, isNot(contains('\x1b[38;5;22m')));
+    expect(overridden, contains('\x1b[38;5;196m'));
+
+    final overriddenToast = Theme.catppuccinLatte.toastStyles.success
+        .withBorderForeground(const RgbColor(255, 0, 0))
+        .withProfile(ColorProfile.ansi256)
+        .render('x');
+    expect(overriddenToast, isNot(contains('\x1b[38;5;22m')));
+    expect(overriddenToast, contains('\x1b[38;5;196m'));
   });
 }
 

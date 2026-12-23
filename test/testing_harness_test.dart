@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dart_tui/dart_tui.dart';
@@ -289,4 +290,70 @@ void main() {
     sink.clear();
     expect(sink.text, '');
   });
+
+  test('terminal queries do not reach the stdout of the tests', () async {
+    final out = _CountingStdout();
+    await IOOverrides.runZoned(() async {
+      final t = TuiTester(_Queries());
+      await t.waitFor((screen) => screen == 'dark');
+      await t.quit();
+    }, stdout: () => out);
+    expect(out.text.toString(), isEmpty);
+
+    // An app that writes somewhere else keeps its output.
+    final own = CaptureSink();
+    final t = TuiTester(_Queries(), options: [withOutput(own)]);
+    await t.waitFor((screen) => screen == 'dark');
+    await t.quit();
+    expect(own.text, contains('\x1b]11;?'));
+  });
+
+  test('startup queries with custom input stay out of test stdout', () async {
+    final out = _CountingStdout();
+    final input = StreamController<List<int>>();
+    addTearDown(input.close);
+    await IOOverrides.runZoned(() async {
+      final t = TuiTester(_Queries(), options: [withInput(input.stream)]);
+      addTearDown(t.dispose);
+      await t.send(WindowSizeMsg(80, 24));
+      await t.quit();
+    }, stdout: () => out);
+    expect(out.text.toString(), isEmpty);
+
+    // Passing a custom output sink still writes the startup queries there.
+    final own = CaptureSink();
+    final ownInput = StreamController<List<int>>();
+    addTearDown(ownInput.close);
+    final t = TuiTester(
+      _Queries(),
+      options: [withInput(ownInput.stream), withOutput(own)],
+    );
+    addTearDown(t.dispose);
+    await t.send(WindowSizeMsg(80, 24));
+    await t.quit();
+    expect(own.text, contains('\x1b[?2026\$p'));
+    expect(own.text, contains('\x1b]11;?'));
+  });
+}
+
+final class _Queries extends Model {
+  _Queries([this.text = '']);
+  final String text;
+  @override
+  Cmd? init() => batch([requestBackgroundColor, setClipboard('x')]);
+  @override
+  (Model, Cmd?) update(Msg msg) =>
+      (msg is BackgroundColorMsg ? _Queries('dark') : this, null);
+  @override
+  View view() => newView(text);
+}
+
+class _CountingStdout implements Stdout {
+  final text = StringBuffer();
+  @override
+  bool get hasTerminal => false;
+  @override
+  void write(Object? object) => text.write(object);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

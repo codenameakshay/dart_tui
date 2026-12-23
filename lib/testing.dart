@@ -30,9 +30,13 @@ import 'src/program.dart';
 import 'src/prompts.dart' show promptSelect;
 import 'src/view.dart';
 
-/// A failed [TuiTester.waitFor] or [expectScreen].
+/// A failed wait or check from [TuiTester] or [expectScreen].
 final class TuiTestFailure implements Exception {
+  /// Creates a failure that reports [message].
   TuiTestFailure(this.message);
+
+  /// What failed. [TuiTester.waitFor] and [TuiTester.done] include the last
+  /// screen; [expectScreen] mismatches show the first differing line.
   final String message;
   @override
   String toString() => 'TuiTestFailure: $message';
@@ -40,8 +44,11 @@ final class TuiTestFailure implements Exception {
 
 /// An [IOSink] that keeps everything written to it in memory, as text.
 ///
-/// Bytes passed to [add] are decoded as UTF-8.
+/// Bytes passed to [add] are decoded with [encoding], which is UTF-8 unless it
+/// is set. A character split across two [add] calls is kept until its last
+/// bytes arrive. [addError] does nothing.
 final class CaptureSink implements IOSink {
+  /// Creates a sink that appends to [buffer], or to a new buffer.
   CaptureSink([StringBuffer? buffer]) : buffer = buffer ?? StringBuffer();
 
   /// The text written so far.
@@ -50,7 +57,7 @@ final class CaptureSink implements IOSink {
   /// [buffer] as a string.
   String get text => buffer.toString();
 
-  /// Empties [buffer].
+  /// Empties [buffer] and drops any partly decoded character.
   void clear() {
     buffer.clear();
     _decoder = null;
@@ -128,14 +135,26 @@ final class TuiResult {
 
 /// Runs a [Model] in a real [Program], headless, for tests.
 ///
+/// ```dart
+/// test('up adds one', () async {
+///   final t = TuiTester(CounterModel());
+///   addTearDown(t.dispose);
+///   await t.press('up');
+///   expect(t.screen, contains('Count: 1'));
+/// });
+/// ```
+///
 /// Each program gets a fixed [width] x [height] (also its first
-/// [WindowSizeMsg]), an empty environment, plain mode off, no renderer, no
-/// stdin and no signal handlers. [Style.defaultProfile] is pinned to
-/// [profile] and [Style.hasDarkBackground] starts as [darkBackground]
-/// (a `COLORFGBG` in [environment] or a sent [BackgroundColorMsg] changes it,
-/// as in a terminal); both are restored when the run ends. Requests that need a terminal reply (such as
-/// [RequestBackgroundColorMsg]) get fixed answers. [options] are applied
-/// last, for example `withTickInterval`.
+/// [WindowSizeMsg]), the `environment` (empty by default), plain mode off, no
+/// renderer, no stdin and no signal handlers. [Style.defaultProfile] is
+/// pinned to `profile` and [Style.hasDarkBackground] starts as
+/// `darkBackground`. A `COLORFGBG` in `environment` or a sent
+/// [BackgroundColorMsg] changes it, as in a terminal. Both are restored when
+/// the run ends. Colour, cursor position, terminal version and capability
+/// queries get fixed answers: a black background, a white foreground and
+/// cursor, column 0 and row 0, `unknown`, and `<name>=unknown`. That made-up
+/// background does not change [Style.hasDarkBackground]. Clipboard reads get
+/// no reply. `options` are applied last, for example `withTickInterval`.
 ///
 /// Every view is recorded after each update, so [screen] is current as soon
 /// as a call such as [press] completes. Commands still run asynchronously:
@@ -199,7 +218,7 @@ final class TuiTester {
     _run = Future<Object?>.sync(
       () => runZoned(body, zoneValues: {programTestHookKey: hook}),
     ).whenComplete(_ended);
-    // A failing run is reported by press, waitFor, quit, done and dispose.
+    // A failing run is reported by send, press, waitFor, quit and done.
     unawaited(_run.then((_) {}, onError: (Object _) {}));
   }
 
@@ -260,9 +279,9 @@ final class TuiTester {
   /// The current model (after the last update); null before any program.
   Model? get model => _model;
 
-  /// The current view as text: escape codes removed, trailing spaces trimmed
-  /// on every line. This is the view's text, not a terminal emulation: it is
-  /// not cut to [width] or [height].
+  /// The current view as text: escape codes removed, trailing whitespace
+  /// trimmed on every line. This is the view's text, not a terminal emulation:
+  /// it is not cut to [width] or [height].
   String get screen => plainScreen(_view.content);
 
   /// The current view's content with its escape codes.
@@ -273,7 +292,10 @@ final class TuiTester {
   bool get isRunning => _running;
 
   /// Sends [msg] and completes once the program has handled it.
-  /// Throws [StateError] after [dispose].
+  ///
+  /// Throws [StateError] after [dispose] or when the run ended normally,
+  /// rethrows an error the run ended with, and throws [TuiTestFailure] when no
+  /// program starts within 2 s.
   Future<void> send(Msg msg) => _sendAll([msg]);
 
   /// Presses one key, given as its keystroke name, for example `enter`,
@@ -336,8 +358,9 @@ final class TuiTester {
 
   /// Waits until [test] is true for [screen], and returns that screen.
   ///
-  /// Throws [TuiTestFailure] with the last screen when [timeout] passes or
-  /// the run ends first, and rethrows an error the run ended with.
+  /// [test] runs at once, then after each update. [timeout] is 2 s by
+  /// default. Throws [TuiTestFailure] with the last screen when [timeout]
+  /// passes or the run ends first, and rethrows an error the run ended with.
   Future<String> waitFor(
     bool Function(String screen) test, {
     Duration timeout = const Duration(seconds: 2),
@@ -360,7 +383,7 @@ final class TuiTester {
     }
   }
 
-  /// Sends [QuitMsg] to the running program, then waits as [done] does.
+  /// Sends [QuitMsg] if a program is running, then waits as [done] does.
   Future<TuiResult> quit({Duration timeout = const Duration(seconds: 2)}) {
     if (_programRunning) _program?.quit();
     return done(timeout: timeout);
@@ -437,8 +460,8 @@ final class _Hook implements ProgramTestHook {
 String _frame(String screen) => 'Last screen:\n'
     '──────────\n$screen\n──────────';
 
-/// [content] without escape codes, and with trailing spaces trimmed on every
-/// line. This is [TuiTester.screen] for any string, such as a `view()`.
+/// [content] without escape codes, and with trailing whitespace trimmed on
+/// every line. This is [TuiTester.screen] for any string, such as a `view()`.
 String plainScreen(String content) => stripAnsiSequences(content)
     .split('\n')
     .map((line) => line.trimRight())
@@ -446,6 +469,9 @@ String plainScreen(String content) => stripAnsiSequences(content)
 
 /// The [KeyPressMsg] a terminal produces for the keystroke [key] (see
 /// [TuiTester.press]).
+///
+/// Throws [ArgumentError] for an unknown modifier, or for a keystroke that
+/// the input decoder does not read.
 KeyPressMsg keyPressFor(String key) {
   final cut = key.length > 1 ? key.lastIndexOf('+', key.length - 2) : -1;
   final base = key.substring(cut + 1);
@@ -554,6 +580,10 @@ List<Msg> _decode(List<int> bytes) {
 }
 
 /// Compares [actual] with the golden file at [path].
+///
+/// ```dart
+/// expectScreen('Count: 1', 'test/goldens/counter.txt');
+/// ```
 ///
 /// When [update] is true (by default when the environment variable
 /// `DART_TUI_UPDATE_GOLDENS` is `1`), it writes [actual] to [path] instead.

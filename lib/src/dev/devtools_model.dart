@@ -6,6 +6,7 @@ library;
 import '../bubbles/style.dart';
 import '../bubbles/tabs.dart';
 import '../bubbles/text_input.dart';
+import '../bubbles/themes.dart';
 import '../bubbles/viewport.dart';
 import '../cmd.dart';
 import '../model.dart';
@@ -15,13 +16,22 @@ import 'inspect_log.dart';
 
 /// The log has new entries or a new connection state.
 final class LogChangedMsg extends Msg {
+  /// Creates the message.
   const LogChangedMsg();
 }
 
-/// What `ext.dart_tui.model` answered; null when the app did not.
+/// What `ext.dart_tui.model` answered; [models] is null when the app did not.
 final class ModelsMsg extends Msg {
+  /// Creates the message with the [models] that were fetched, and the [visit]
+  /// they were asked for.
   ModelsMsg(this.models, {this.visit});
+
+  /// The model types, each with an optional description, or null when the app
+  /// did not answer.
   final List<(String, String?)>? models;
+
+  /// The visit of the model tab that asked for them, or null to match any
+  /// visit. Non-null visits that are no longer current are ignored.
   final int? visit;
 }
 
@@ -30,16 +40,17 @@ final class _RefreshModelMsg extends Msg {
   final int visit;
 }
 
-const _muted = Style(foregroundRgb: RgbColor(147, 153, 178));
-const _accent = Style(foregroundRgb: RgbColor(203, 166, 247), isBold: true);
-const _good = Style(foregroundRgb: RgbColor(166, 227, 161));
-const _warn = Style(foregroundRgb: RgbColor(249, 226, 175));
-const _bad = Style(foregroundRgb: RgbColor(243, 139, 168));
+final _muted = Theme.auto.muted;
+final _accent = Theme.auto.accent;
+final _good = Theme.auto.success;
+final _warn = Theme.auto.warning;
+final _bad = Theme.auto.error;
 const _selected = Style(isReverse: true);
 
 /// Tabs for messages, commands, frames and the model, with a filter, pause
 /// and a detail view.
 final class DevtoolsModel extends Model {
+  /// Creates the model over [log]. [fetchModels] asks the app for its models.
   DevtoolsModel({
     required this.log,
     this.raw = false,
@@ -51,6 +62,9 @@ final class DevtoolsModel extends Model {
 
   /// Whether the app was asked for its text too.
   final bool raw;
+
+  /// Asks the app for its models as `(type, text)` pairs. When null, nothing
+  /// is asked.
   final Future<List<(String, String?)>?> Function()? fetchModels;
 
   // 0 until the terminal size is known. The first frame comes before that,
@@ -58,7 +72,7 @@ final class DevtoolsModel extends Model {
   int _width = 0;
   int _height = 0;
 
-  /// 0–2 are [LogTab]s, 3 is the model.
+  /// 0 to 2 are [LogTab]s, 3 is the model.
   int _tab = 0;
 
   /// The selected entry, or null to follow the newest one.
@@ -234,7 +248,7 @@ final class DevtoolsModel extends Model {
       'pgup' || 'ctrl+b' => at - _bodyHeight,
       'pgdown' || 'ctrl+f' => at + _bodyHeight,
       'home' || 'g' => 0,
-      'end' || 'G' => rows.length,
+      'end' || 'G' || 'shift+G' => rows.length,
       _ => null,
     };
     if (next == null) return;
@@ -291,7 +305,7 @@ final class DevtoolsModel extends Model {
             ? '$type\n\n'
                 "The model's text is hidden: it can hold what the user "
                 'typed. To see it, run dart_tui devtools --raw. It shows '
-                'what toString() returns, so give the model one.'
+                "what the model's toString() returns."
             : '$type\n\n$text',
     ].join('\n\n');
   }
@@ -352,6 +366,7 @@ final class DevtoolsModel extends Model {
             ('${i + 1} ${_tabNames[i]}', ''),
         ],
         activeTab: _tab,
+        styles: Theme.auto.tabsStyles,
       ).tabBar();
 
   String _headerLine() {
@@ -427,7 +442,8 @@ final class DevtoolsModel extends Model {
     if (_editingFilter) return 'enter keep · esc clear';
     if (_onModel) return 'tab next · ↑↓ scroll · q quit';
     if (_text != null) return 'esc back · ↑↓ scroll · q quit';
-    return 'tab next · ↑↓ select · enter details · / filter · '
-        'p ${_paused == null ? 'pause' : 'resume'} · c clear · q quit';
+    // A narrow terminal cuts the end.
+    return 'tab next · ↑↓ select · enter details · q quit · / filter · '
+        'p ${_paused == null ? 'pause' : 'resume'} · c clear';
   }
 }

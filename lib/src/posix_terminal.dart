@@ -52,6 +52,32 @@ void enablePosixRawInput() => _setRawInput(true);
 /// not active.
 void restorePosixRawInput() => _setRawInput(false);
 
+/// Whether fd 0 is a terminal, or null when that is not known: off macOS and
+/// Linux, when `stdin` is overridden, or when `isatty` cannot be looked up.
+bool? posixStdinIsTerminal() {
+  if (!Platform.isMacOS && !Platform.isLinux || !_isNativeStdin) return null;
+  final int Function(int) isatty;
+  try {
+    isatty = DynamicLibrary.process()
+        .lookupFunction<Int32 Function(Int32), int Function(int)>('isatty');
+  } on ArgumentError {
+    return null;
+  }
+  return isatty(0) == 1;
+}
+
+final class _NativeIO extends IOOverrides {}
+
+bool get _isNativeStdin {
+  if (IOOverrides.current == null) return true;
+  final current = stdin;
+  try {
+    return identical(current, _NativeIO().stdin);
+  } on IOException {
+    return false;
+  }
+}
+
 /// Keeps stdin open while a Dart stdin reader is cancelled, which closes fd 0.
 ///
 /// Pass the returned descriptor to [restoreStdin] after cancelling the
@@ -63,11 +89,13 @@ int? preserveStdin() {
   return saved < 0 ? null : saved;
 }
 
-/// Reclaims fd 0 from [savedFd] after a Dart stdin reader closes it.
+/// Reclaims fd 0 from [savedFd] after a Dart stdin reader closes it,
+/// returning whether it succeeded within two seconds.
 ///
-/// Each `dup` atomically chooses the lowest unused descriptor. If fd 0 is
-/// still occupied, only the descriptor allocated by that attempt is closed
-/// before yielding and retrying. The saved descriptor is closed on every exit.
+/// Throws [UnsupportedError] off macOS/Linux. Each `dup` atomically chooses
+/// the lowest unused descriptor. If fd 0 is still occupied, only the
+/// descriptor allocated by that attempt is closed before yielding and
+/// retrying. On macOS/Linux, [savedFd] is closed on every exit.
 Future<bool> restoreStdin(int savedFd) async {
   if (!Platform.isMacOS && !Platform.isLinux) {
     throw UnsupportedError('restoreStdin is only available on macOS/Linux');
@@ -195,8 +223,9 @@ final class HiddenPosixInput {
     _waitForGuard(_guardWatches);
   }
 
-  /// Turns echo off, or returns null off macOS/Linux or when stdin is not a
-  /// terminal.
+  /// Turns echo off, or returns null off macOS/Linux, when stdin is not a
+  /// terminal, or when settings cannot be changed (including if echo and
+  /// `ISIG` are already off).
   static HiddenPosixInput? start() {
     final settings = posixTerminalSettings();
     if (settings == null) return null;
@@ -387,6 +416,15 @@ void _guardHiddenInput((int, Uint8List) message) {
 
 const int _sigDfl = 0;
 const int _sigIgn = 1;
+
+/// Whether [signal] still uses the default OS action (`SIG_DFL`).
+///
+/// Returns true off macOS/Linux, or when `sigaction` cannot be queried.
+bool posixSignalIsDefault(ProcessSignal signal) {
+  if (!Platform.isMacOS && !Platform.isLinux) return true;
+  final handler = _signalHandler(signal);
+  return handler == null || handler == _sigDfl;
+}
 
 /// The address of the handler for [signal] (one with the same number on macOS
 /// and Linux), [_sigDfl], [_sigIgn], or null when it is not known.

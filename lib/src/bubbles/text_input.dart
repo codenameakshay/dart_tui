@@ -3,6 +3,7 @@ import '../cmd.dart';
 import '../grapheme_width.dart';
 import '../model.dart';
 import '../msg.dart';
+import '../typed_text.dart';
 import '../view.dart';
 import 'nested_style.dart';
 import 'style.dart';
@@ -19,8 +20,10 @@ enum EchoMode {
   none,
 }
 
-/// Style configuration for [TextInputModel] and [TextAreaModel].
+/// Style configuration for [TextInputModel].
 final class InputStyles {
+  /// Creates styles for the label, the focused label, the text, the placeholder
+  /// and the suggestion.
   const InputStyles({
     this.label = const Style(),
     this.focusedLabel = const Style(),
@@ -29,12 +32,16 @@ final class InputStyles {
     this.suggestion = const Style(),
   });
 
+  /// Returns [dark] when [isDark] is true, and [light] otherwise.
   factory InputStyles.forDarkBackground(bool isDark) => isDark ? dark : light;
 
+  /// Picks [dark] or [light] from a packed RGB background colour, such as the
+  /// `rgb` of `BackgroundColorMsg`. A colour with a luminance under 128 counts
+  /// as dark.
   factory InputStyles.forBackground(int rgb) =>
       InputStyles.forDarkBackground(isDarkRgb(rgb));
 
-  /// Applied to the label when unfocused.
+  /// Applied to the label when unfocused and the value is not empty.
   final Style label;
 
   /// Applied to the label when the field is focused.
@@ -43,14 +50,15 @@ final class InputStyles {
   /// Applied to the typed text.
   final Style text;
 
-  /// Applied to the placeholder when value is empty and unfocused. Where its
-  /// colour is not written, such as with `NO_COLOR`, it is faint.
+  /// Applied to the label and placeholder when value is empty and unfocused.
+  /// Where its colour is not written, such as with `NO_COLOR`, it is faint.
   final Style placeholder;
 
   /// Applied to the autocomplete suggestion after the text. Where its colour is
   /// not written, such as with `NO_COLOR`, it is faint, like [placeholder].
   final Style suggestion;
 
+  /// Colours for a dark terminal background.
   static const InputStyles dark = InputStyles(
     label: Style(
       foregroundRgb: RgbColor(166, 173, 200), // Subtext0
@@ -72,6 +80,7 @@ final class InputStyles {
     ),
   );
 
+  /// Colours for a light terminal background.
   static const InputStyles light = InputStyles(
     label: Style(foregroundRgb: RgbColor(108, 111, 133)),
     focusedLabel: Style(
@@ -92,8 +101,16 @@ final class InputStyles {
   static const InputStyles defaults = dark;
 }
 
-/// Single-line text field with full Bubbletea-compatible feature set.
+/// Single-line text field with autocomplete, a grapheme limit, and three echo
+/// modes: normal, password and hidden.
+///
+/// ```dart
+/// var name = TextInputModel(label: 'Name', placeholder: 'Ada');
+/// name = name.update(msg).$1 as TextInputModel;
+/// ```
 final class TextInputModel extends Model {
+  /// Creates an empty, focused field with no label, no limit and no
+  /// suggestions. The cursor starts before the first grapheme.
   TextInputModel({
     this.value = '',
     this.cursorPos = 0,
@@ -127,35 +144,53 @@ final class TextInputModel extends Model {
         _matchedSuggestionsCache = matchedSuggestionsCache,
         assert(suggestionIndex >= 0, 'suggestionIndex must not be negative');
 
+  /// The text in the field. [charLimit] and [cursorPos] count graphemes, so
+  /// one visible character counts once even across several code units.
   final String value;
 
   /// Grapheme index within [value] (zero is before the first grapheme).
   final int cursorPos;
 
+  /// The text drawn when the value is empty and the field is not focused.
   final String placeholder;
+
+  /// The text drawn before the field, followed by a space. Empty for no label.
+  /// Its width counts toward the cursor position.
   final String label;
+
+  /// How the value is drawn: as typed ([EchoMode.normal]), as bullets
+  /// ([EchoMode.password]), or not at all ([EchoMode.none]).
   final EchoMode echoMode;
 
-  /// Maximum number of characters. 0 = unlimited.
+  /// Maximum number of graphemes in the value. 0 means no limit.
   final int charLimit;
 
+  /// Whether the field takes typed text and pasted text. Editing keys still
+  /// work when it is false, and so does Enter.
   final bool focused;
 
-  /// Optional validation called on Enter. Return `false` to reject input and
-  /// emit [ValidationFailedMsg].
+  /// Optional check run on Enter. When it returns false, Enter emits a
+  /// [ValidationFailedMsg] and the value stays as it is.
   final bool Function(String value)? validate;
 
   /// Suggested completions. Prefix matches retain this ordering; the selected
-  /// match is shown with [InputStyles.suggestion] and accepted with Tab.
+  /// match is shown with [InputStyles.suggestion] and accepted with Tab. The
+  /// match is drawn only in normal echo mode.
   final List<String> suggestions;
 
-  /// Requested selection within [matchedSuggestions].
+  /// Requested selection within [matchedSuggestions]. Must not be negative
+  /// (asserted).
   final int suggestionIndex;
 
+  /// The colours of the label, the text, the placeholder and the suggestion.
   final InputStyles styles;
   List<String>? _graphemesCache;
   List<String>? _matchedSuggestionsCache;
 
+  /// Returns a copy with the given fields changed. A parameter that is left
+  /// out, or null, keeps the current value. [validate] cannot be cleared.
+  /// Passing [value] or [suggestions] resets [suggestionIndex] to 0, unless
+  /// [suggestionIndex] is passed too.
   TextInputModel copyWith({
     String? value,
     int? cursorPos,
@@ -187,7 +222,9 @@ final class TextInputModel extends Model {
           ((value != null || suggestions != null) ? 0 : this.suggestionIndex),
       styles: styles ?? this.styles,
       graphemesCache: nextValue == this.value ? _graphemesCache : null,
-      matchedSuggestionsCache: nextValue == this.value && suggestions == null
+      matchedSuggestionsCache: nextValue == this.value &&
+              suggestions == null &&
+              (charLimit ?? this.charLimit) == this.charLimit
           ? _matchedSuggestionsCache
           : null,
     );
@@ -196,20 +233,29 @@ final class TextInputModel extends Model {
   List<String> get _graphemes =>
       _graphemesCache ??= value.characters.toList(growable: false);
 
+  /// The suggestions that start with [value], ignoring letter case, in their
+  /// order. A suggestion equal to the value is left out. The list is empty when
+  /// the value is empty.
+  /// A suggestion longer than [charLimit] is left out.
   List<String> get matchedSuggestions =>
       _matchedSuggestionsCache ??= List<String>.unmodifiable(() {
         if (value.isEmpty) return const <String>[];
         final input = value.toLowerCase();
         return suggestions.where((suggestion) {
           final candidate = suggestion.toLowerCase();
-          return candidate.startsWith(input) && candidate != input;
+          return candidate.startsWith(input) &&
+              candidate != input &&
+              (charLimit <= 0 || suggestion.characters.length <= charLimit);
         });
       }());
 
+  /// The index in [matchedSuggestions] of the selected match. [suggestionIndex]
+  /// wraps into that list, so the result is 0 when nothing matches.
   int get currentSuggestionIndex => matchedSuggestions.isEmpty
       ? 0
       : suggestionIndex % matchedSuggestions.length;
 
+  /// The selected match, or null when nothing matches.
   String? get currentSuggestion => matchedSuggestions.isEmpty
       ? null
       : matchedSuggestions[currentSuggestionIndex];
@@ -217,10 +263,14 @@ final class TextInputModel extends Model {
   /// Cursor position as a grapheme index. Cell width is resolved by [view].
   int get cursorColumn => cursorPos.clamp(0, _graphemes.length);
 
+  /// Returns a field with the cursor before the first grapheme.
   TextInputModel moveToStart() => copyWith(cursorPos: 0);
 
+  /// Returns a field with the cursor after the last grapheme.
   TextInputModel moveToEnd() => copyWith(cursorPos: _graphemes.length);
 
+  /// Returns a field whose selected suggestion is the next match, wrapping
+  /// after the last one. With no matches it returns this.
   TextInputModel nextSuggestion() {
     if (matchedSuggestions.isEmpty) return this;
     return copyWith(
@@ -228,6 +278,8 @@ final class TextInputModel extends Model {
     );
   }
 
+  /// Returns a field whose selected suggestion is the previous match, wrapping
+  /// before the first one. With no matches it returns this.
   TextInputModel previousSuggestion() {
     if (matchedSuggestions.isEmpty) return this;
     return copyWith(
@@ -316,32 +368,38 @@ final class TextInputModel extends Model {
   static final _pasteWhitespace = RegExp(r'\r\n|[\r\n\t]');
   static final _pasteControls = RegExp(r'[\x00-\x1f\x7f-\x9f]');
 
+  /// Edits the value and moves the cursor. It handles backspace, delete, left
+  /// and right, home and end, ctrl+a and ctrl+e, ctrl+b and ctrl+f, alt+left
+  /// and alt+right (by word), ctrl+w and alt+backspace (delete the word before
+  /// the cursor), up and ctrl+p, down and ctrl+n (move through the
+  /// suggestions), tab (accepts the selected suggestion), and enter (runs
+  /// [validate]). Typed text and PasteMsg are ignored unless [focused]. Enter
+  /// returns a [ValidationFailedMsg] command when [validate] returns false, and
+  /// null otherwise. Returns a [TextInputModel] as [Model], so cast it.
   @override
   (Model, Cmd?) update(Msg msg) {
     if (msg is PasteMsg) return (focused ? _paste(msg.content) : this, null);
-    if (msg is! KeyMsg) return (this, null);
+    if (msg is! KeyMsg || msg is KeyReleaseMsg) return (this, null);
     final chars = _graphemes;
+    final pos = cursorColumn;
     switch (msg.key) {
       case 'backspace':
-        if (value.isEmpty || cursorPos == 0) return (this, null);
-        final nextChars = List<String>.from(chars)..removeAt(cursorPos - 1);
-        return (
-          copyWith(value: nextChars.join(), cursorPos: cursorPos - 1),
-          null
-        );
+        if (value.isEmpty || pos == 0) return (this, null);
+        final nextChars = List<String>.from(chars)..removeAt(pos - 1);
+        return (copyWith(value: nextChars.join(), cursorPos: pos - 1), null);
 
       case 'delete':
-        if (cursorPos >= chars.length) return (this, null);
-        final nextChars = List<String>.from(chars)..removeAt(cursorPos);
-        return (copyWith(value: nextChars.join()), null);
+        if (pos >= chars.length) return (this, null);
+        final nextChars = List<String>.from(chars)..removeAt(pos);
+        return (copyWith(value: nextChars.join(), cursorPos: pos), null);
 
       case 'left':
-        if (cursorPos == 0) return (this, null);
-        return (copyWith(cursorPos: cursorPos - 1), null);
+        if (pos == 0) return (this, null);
+        return (copyWith(cursorPos: pos - 1), null);
 
       case 'right':
-        if (cursorPos >= chars.length) return (this, null);
-        return (copyWith(cursorPos: cursorPos + 1), null);
+        if (pos >= chars.length) return (this, null);
+        return (copyWith(cursorPos: pos + 1), null);
 
       case 'home':
         return (moveToStart(), null);
@@ -355,20 +413,20 @@ final class TextInputModel extends Model {
       case 'ctrl+e':
         return (moveToEnd(), null);
       case 'ctrl+b':
-        if (cursorPos == 0) return (this, null);
-        return (copyWith(cursorPos: cursorPos - 1), null);
+        if (pos == 0) return (this, null);
+        return (copyWith(cursorPos: pos - 1), null);
       case 'ctrl+f':
-        if (cursorPos >= chars.length) return (this, null);
-        return (copyWith(cursorPos: cursorPos + 1), null);
+        if (pos >= chars.length) return (this, null);
+        return (copyWith(cursorPos: pos + 1), null);
       case 'alt+left': // Alt+B / ⌥←
-        return (copyWith(cursorPos: _wordStartBefore(chars, cursorPos)), null);
+        return (copyWith(cursorPos: _wordStartBefore(chars, pos)), null);
       case 'alt+right': // Alt+F / ⌥→
-        return (copyWith(cursorPos: _wordEndAfter(chars, cursorPos)), null);
+        return (copyWith(cursorPos: _wordEndAfter(chars, pos)), null);
       case 'ctrl+w':
       case 'alt+backspace':
-        final start = _wordStartBefore(chars, cursorPos);
-        if (start == cursorPos) return (this, null);
-        final next = [...chars.sublist(0, start), ...chars.sublist(cursorPos)];
+        final start = _wordStartBefore(chars, pos);
+        if (start == pos) return (this, null);
+        final next = [...chars.sublist(0, start), ...chars.sublist(pos)];
         return (copyWith(value: next.join(), cursorPos: start), null);
 
       case 'down':
@@ -401,18 +459,20 @@ final class TextInputModel extends Model {
 
       default:
         if (!focused) return (this, null);
-        // Insert the actual rune text — msg.key would be 'space' for the space
-        // key, 'f1' for F-keys, etc. Only unmodified printable runes are typed.
-        final ke = msg.keyEvent;
-        if (ke.code == KeyCode.rune &&
-            ke.text.isNotEmpty &&
-            ke.modifiers.isEmpty) {
-          return (_insert(ke.text), null);
-        }
-        return (this, null);
+        // Insert the actual rune text: msg.key would be 'space' for the space
+        // key, 'f1' for F-keys, etc.
+        final text = typedText(msg.keyEvent);
+        return (text == null ? this : _insert(text), null);
     }
   }
 
+  /// Draws the label and the value, then the rest of the selected suggestion
+  /// with [InputStyles.suggestion], in normal echo mode only. An unfocused
+  /// empty field draws the label and the placeholder with
+  /// [InputStyles.placeholder]. When focused, the terminal cursor sits after
+  /// the label and the first [cursorPos] graphemes, as they are drawn: after
+  /// the bullets with [EchoMode.password], and right after the label with
+  /// [EchoMode.none].
   @override
   View view() {
     final chars = _graphemes;
@@ -447,8 +507,12 @@ final class TextInputModel extends Model {
       // Calculate cursor position in cells, not characters
       final prefixWidth = textWidth(label.isEmpty ? '' : '$label ');
       var cursorX = prefixWidth;
-      for (var i = 0; i < cursorPos; i++) {
-        cursorX += graphemeWidth(chars[i]);
+      for (final char in chars.take(cursorColumn)) {
+        cursorX += switch (echoMode) {
+          EchoMode.normal => graphemeWidth(char),
+          EchoMode.password => 1, // A bullet.
+          EchoMode.none => 0,
+        };
       }
       view.cursor = Cursor(x: cursorX, y: 0, shape: CursorShape.bar);
     }

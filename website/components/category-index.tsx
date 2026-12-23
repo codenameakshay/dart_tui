@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { CATEGORY_META, getEntries, type Category } from "@/content";
+import { CATEGORY_META, getEntries, guideGroups, type Category } from "@/content";
 import { ComponentCard } from "@/components/component-card";
 
 export function CategoryIndex({ category }: { category: Category }) {
@@ -19,14 +19,14 @@ export function CategoryIndex({ category }: { category: Category }) {
         <p className="mt-3 max-w-2xl text-lg leading-relaxed text-muted-foreground">
           {meta.blurb}
         </p>
-        <p className="mt-4 font-mono text-sm text-muted-foreground">
-          {entries.length} {entries.length === 1 ? "entry" : "entries"}
-        </p>
       </header>
 
       {category === "guides" ? (
+        guideGroups.map((group) => (
+        <section key={group.title} className="mb-10">
+        <h2 className="mb-3 text-xl font-semibold tracking-tight">{group.title}</h2>
         <ul className="flex flex-col gap-2">
-          {entries.map((entry) => (
+          {group.items.map((entry) => (
             <li key={entry.slug}>
               <Link
                 href={`/guides/${entry.slug}`}
@@ -43,6 +43,8 @@ export function CategoryIndex({ category }: { category: Category }) {
             </li>
           ))}
         </ul>
+        </section>
+        ))
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {entries.map((entry) => (

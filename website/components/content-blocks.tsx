@@ -4,13 +4,7 @@ import type { ContentBlock } from "@/content";
 import { CodeBlock } from "@/components/code-block";
 import { TerminalFrame } from "@/components/terminal-frame";
 import { InlineMarkdown } from "@/components/markdown";
-
-function slugify(text: string) {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)/g, "");
-}
+import { slugifyHeading } from "@/lib/navigation";
 
 export async function ContentBlocks({ blocks }: { blocks: ContentBlock[] }) {
   const rendered = await Promise.all(
@@ -25,7 +19,7 @@ async function renderBlock(block: ContentBlock, key: number) {
       return (
         <h2
           key={key}
-          id={slugify(block.text)}
+          id={slugifyHeading(block.text)}
           className="scroll-mt-24 pt-2 text-xl font-semibold tracking-tight"
         >
           {block.text}
@@ -76,7 +70,7 @@ async function renderBlock(block: ContentBlock, key: number) {
           <TerminalFrame>
             <Image
               src={`/gifs/${block.src}`}
-              alt={block.caption ?? "dart_tui demo"}
+              alt={block.caption ?? "Recording of a terminal"}
               width={900}
               height={520}
               unoptimized
@@ -109,7 +103,8 @@ async function renderBlock(block: ContentBlock, key: number) {
       return (
         <div
           key={key}
-          className="overflow-x-auto rounded-lg border border-border"
+          tabIndex={0}
+          className="overflow-x-auto rounded-lg border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
           <table className="w-full border-collapse text-sm">
             <thead>
@@ -161,9 +156,9 @@ async function renderBlock(block: ContentBlock, key: number) {
           }
         >
           {warn ? (
-            <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-peach" />
+            <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-peach" aria-hidden="true" />
           ) : (
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky" />
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky" aria-hidden="true" />
           )}
           <div className="leading-relaxed text-muted-foreground">
             <InlineMarkdown text={block.md} />

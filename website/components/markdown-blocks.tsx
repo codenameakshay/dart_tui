@@ -32,7 +32,7 @@ async function renderBlock(block: Block, key: number) {
             breaking && "text-peach",
           )}
         >
-          {breaking && <TriangleAlert className="h-4 w-4 shrink-0" />}
+          {breaking && <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />}
           <InlineMarkdown text={block.text} />
         </h3>
       );
@@ -77,7 +77,8 @@ async function renderBlock(block: Block, key: number) {
       return (
         <div
           key={key}
-          className="overflow-x-auto rounded-lg border border-border"
+          tabIndex={0}
+          className="overflow-x-auto rounded-lg border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
           <table className="w-full border-collapse text-sm">
             <thead>

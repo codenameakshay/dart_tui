@@ -9,7 +9,7 @@ export const components: DocEntry[] = [
     featured: true,
     tagline: "Animated indeterminate activity indicator.",
     description:
-      "An indeterminate activity indicator driven by `TickMsg`. Pick one of 12 presets (`Spinner.line`, `dot`, `miniDot`, `jump`, `pulse`, `points`, `globe`, `moon`, `monkey`, `meter`, `hamburger`, `ellipsis`), the same frames and speeds as Bubble Tea, or pass your own `frames`. Give it an `id` and it runs its own tick chain at the preset's speed, so several spinners can run at different speeds in one program. Without an `id` it follows the global tick from `withTickInterval`.",
+      "An indeterminate activity indicator driven by `TickMsg`. Pick a preset (`Spinner.line`, `dot`, `miniDot`, `jump`, `pulse`, `points`, `globe`, `moon`, `monkey`, `meter`, `hamburger`, `ellipsis`), the same frames and speeds as Bubble Tea, or pass your own `frames`. Give it an `id` and it runs its own tick chain at the preset's speed, so several spinners can run at different speeds in one program. Without an `id` it follows the global tick from `withTickInterval`.",
     gif: "spinners.gif",
     snippets: [
       {
@@ -58,7 +58,7 @@ final data = await spin(fetch(), label: 'Fetching…', spinner: Spinner.points);
     api: {
       title: "SpinnerModel",
       rows: [
-        { name: "spinner", type: "Spinner", description: "Frames and interval. One of the 12 `Spinner` presets or `Spinner(frames, interval)`. Defaults to `Spinner.miniDot`." },
+        { name: "spinner", type: "Spinner", description: "Frames and interval. One of the `Spinner` presets or `Spinner(frames, interval)`. Defaults to `Spinner.miniDot`." },
         { name: "frames", type: "List<String>", description: "Custom frames. They replace the preset's frames and keep its interval." },
         { name: "id", type: "Object?", description: "With an id, the spinner advances only on ticks with that id and returns its next tick at its own interval. A tick from an older chain is dropped, so calling `tick()` twice does not double the speed." },
         { name: "tick()", type: "Cmd", description: "Starts the spinner's own tick chain. Return it from `init`." },
@@ -236,7 +236,6 @@ final choice = list.items[list.cursor];`,
     category: "components",
     order: 6,
     featured: true,
-    isNew: true,
     tagline: "Full list with incremental fuzzy filtering and descriptions.",
     description:
       "A full-featured list: incremental fuzzy/subsequence filtering, item descriptions, a status bar, viewport scrolling and per-element styling. Press `/` to filter, type to narrow, `Esc` to clear.",
@@ -342,19 +341,94 @@ final choice = list.items[list.cursor];`,
   ),
 );`,
       },
+      {
+        label: "Fill the window",
+        lang: "dart",
+        code: `import 'package:dart_tui/dart_tui.dart';
+
+Future<void> main() async {
+  await Program(options: [withAltScreen()]).run(Files());
+}
+
+final class Files extends Model {
+  Files([TableModel? table])
+      : table = table ??
+            TableModel(
+              columns: columnsFor(80),
+              rows: [
+                for (var i = 1; i <= 40; i++) ['file_$i.dart', '\${i * 3} KB'],
+              ],
+              styles: Theme.auto.tableStyles,
+            );
+
+  final TableModel table;
+
+  /// The first column takes the width that the rest leaves free.
+  static List<TableColumn> columnsFor(int width) {
+    const size = 8;
+    const extra = 2 + 3; // the cursor, and one separator
+    return [
+      TableColumn(title: 'Name', width: (width - extra - size).clamp(4, 200)),
+      const TableColumn(title: 'Size', width: size),
+    ];
+  }
+
+  @override
+  (Model, Cmd?) update(Msg msg) {
+    switch (msg) {
+      case WindowSizeMsg(:final width, :final height):
+        final next = table.copyWith(
+          columns: columnsFor(width),
+          height: (height - 2).clamp(1, 1000), // the header takes two rows
+        );
+        return (Files(next), null);
+      case KeyPressMsg(key: 'q' || 'ctrl+c'):
+        return (this, () => quit());
+    }
+    final (next, cmd) = table.update(msg);
+    return (Files(next as TableModel), cmd);
+  }
+
+  @override
+  View view() => table.view();
+}`,
+      },
     ],
     api: {
       title: "TableModel",
       rows: [
-        { name: "columns", type: "List<TableColumn>", description: "Column definitions — each a (title, width)." },
-        { name: "rows", type: "List<List<String>>", description: "Row data; one inner list per row." },
-        { name: "cursor", type: "int", description: "Index of the highlighted row." },
-        { name: "height", type: "int", description: "Visible rows before scrolling. Defaults to 10." },
-        { name: "styles", type: "TableStyles", description: "Header style plus a styleFunc(row, col) for per-cell styling." },
+        { name: "columns", type: "List<TableColumn>", description: "Each one has a title and a width. Longer text is cut." },
+        { name: "rows", type: "List<List<String>>", description: "One inner list of texts per row." },
+        { name: "cursor", type: "int", description: "The selected row, from 0. With -1, no row is selected." },
+        { name: "height", type: "int", description: "The most rows shown, without the header. Defaults to 10." },
+        { name: "scrollOffset", type: "int", description: "The first row shown, from 0. The keys and the mouse move it. The selected row stays on screen, so use cursor -1 to scroll freely." },
+        { name: "styles", type: "TableStyles", description: "Header, rows and separator, and a styleFunc(row, col) for single cells." },
+        { name: "viewOffsetY", type: "int", description: "The screen row where the table starts, from 0. Clicks need it when something is above the table." },
+        { name: "copyWith(...)", type: "TableModel", description: "The same table with other rows, columns, height, cursor, scrollOffset, styles or viewOffsetY." },
       ],
     },
     keybindings: [
-      { keys: "↑ / k, ↓ / j", action: "Move row cursor" },
+      { keys: "↑ / k, ↓ / j", action: "Move by one row" },
+      { keys: "pgup, pgdown", action: "Move by the height of the table" },
+      { keys: "home, end", action: "First and last row" },
+      { keys: "click", action: "Select a row" },
+      { keys: "mouse wheel", action: "Move by one row" },
+    ],
+    blocks: [
+      { type: "heading", text: "Size" },
+      {
+        type: "prose",
+        md: "A table does not follow the window by itself. When you get a `WindowSizeMsg`, give it new columns and a new height with `copyWith`, as in the second code tab. The header takes 2 rows on top of `height`. The width is 2, plus the widths of the columns, plus 3 between each two columns. Three columns of 10 take 2 + 30 + 6 = 38 cells.",
+      },
+      {
+        type: "prose",
+        md: "The mouse needs `withMouseCellMotion()`. Clicks also need `withAltScreen()`, so that row 0 is the top of the screen.",
+      },
+      { type: "heading", text: "When rows go away" },
+      {
+        type: "prose",
+        md: "When you give the table fewer rows with `copyWith(rows: ...)`, a selected cursor stays on a row. If its own row is gone, it moves to the last one. Without rows, the cursor is 0 and there is no row to read. So check `table.rows.isEmpty` before you read `table.rows[table.cursor]`.",
+      },
     ],
     related: ["tree", "list"],
   },
@@ -363,7 +437,6 @@ final choice = list.items[list.cursor];`,
     name: "Charts",
     category: "components",
     order: 8.5,
-    isNew: true,
     tagline: "Sparklines, bars and multi-series line charts.",
     description:
       "Display components for lists of numbers. `LineChartModel` draws several series with braille dots, axes and a legend. `BarChartModel` compares values, horizontally or vertically. `SparklineModel` shows a trend in one row. Each is `width` x `height` cells (or empty at 0 or less). Line charts and sparklines keep peaks visible when there are more values than columns.",
@@ -407,6 +480,7 @@ BarChartModel(
     name: "Tree",
     category: "components",
     order: 9,
+    featured: true,
     tagline: "Hierarchical, expandable list with box-drawing connectors.",
     description:
       "A hierarchical, expandable tree rendered with Unicode box-drawing connectors. Navigate with `↑↓`/`jk`, toggle with `Enter`/`Space`, and expand/collapse with `→l`/`←h`.",
@@ -450,7 +524,6 @@ BarChartModel(
     name: "Multi-select",
     category: "components",
     order: 10,
-    isNew: true,
     tagline: "Scrollable checkbox list with select-all.",
     description:
       "A scrollable checkbox list supporting multiple concurrent selections. Navigate with `↑↓`/`jk`, toggle with `Space`/`x`, select all/none with `a`, and confirm with `Enter`.",
@@ -471,17 +544,15 @@ BarChartModel(
   wrap: true,
 );
 
-// After the user presses Enter, read the checked items:
-final chosen = multi.items
-    .where((item) => item.selected)
-    .map((item) => item.value)
-    .toList();`,
+// After the user presses Enter, read the checked values:
+final chosen = multi.selectedValues; // e.g. ['dart', 'rust']`,
       },
     ],
     api: {
       title: "MultiSelectModel",
       rows: [
         { name: "items", type: "List<MultiSelectItem>", description: "Options; each has a label, value and selected flag." },
+        { name: "selectedValues", type: "List<String>", description: "Values of the selected items. It uses the label of an item when its value is empty." },
         { name: "title", type: "String", description: "Heading above the list." },
         { name: "height", type: "int", description: "Visible rows before scrolling. Defaults to 10." },
         { name: "showStatusBar", type: "bool", description: "Show the 'N/Total selected' status bar." },
@@ -674,9 +745,9 @@ print((next as StopwatchModel).elapsed); // Duration since start`,
     name: "Help",
     category: "components",
     order: 16,
-    tagline: "Compact / full keybinding reference from a KeyMap.",
+    tagline: "Keybinding reference built from a KeyMap.",
     description:
-      "A keybinding reference panel built from a `KeyMap`. Renders a compact single-line summary or a full multi-column view, so users can always see what keys do what.",
+      "A keybinding reference panel built from a `KeyMap`. It renders a titled list of key bindings and descriptions, with an optional border.",
     gif: "help.gif",
     snippets: [
       {
@@ -685,9 +756,8 @@ print((next as StopwatchModel).elapsed); // Duration since start`,
         code: `final class AppKeys implements KeyMap {
   @override
   List<KeyBinding> get bindings => const [
-        KeyBinding(keys: ['up', 'k'], help: (key: '↑/k', description: 'move up')),
-        KeyBinding(keys: ['down', 'j'], help: (key: '↓/j', description: 'move down')),
-        KeyBinding(keys: ['enter'], help: (key: 'enter', description: 'select')),
+        KeyBinding(keys: ['up', 'k'], help: (key: '↑/k', description: 'up')),
+        KeyBinding(keys: ['down', 'j'], help: (key: '↓/j', description: 'down')),
         KeyBinding(keys: ['q'], help: (key: 'q', description: 'quit')),
       ];
 }
@@ -729,7 +799,7 @@ final help = HelpModel.fromKeyMap(AppKeys());`,
     api: {
       title: "FilePickerModel",
       rows: [
-        { name: "currentDir", type: "String", description: "Directory currently being browsed." },
+        { name: "currentDir", type: "String", description: "Path of the directory currently shown." },
         { name: "allowedExtensions", type: "List<String>", description: "Only show files with these extensions (empty = all)." },
         { name: "showHidden", type: "bool", description: "Include dotfiles." },
         { name: "height", type: "int", description: "Visible rows before scrolling. Defaults to 15." },
@@ -766,10 +836,11 @@ const target = 1.0;
     api: {
       title: "Spring",
       rows: [
-        { name: "fps", type: "int", description: "Frame rate the spring is driven at." },
+        { name: "fps", type: "num", description: "Frame rate the spring is driven at." },
         { name: "frequency", type: "double", description: "Angular frequency — higher is snappier." },
         { name: "damping", type: "double", description: "< 1 overshoots, 1 is critical, > 1 is over-damped." },
         { name: "update(pos, vel, target)", type: "(double, double)", description: "Advance one frame; returns the new (position, velocity)." },
+        { name: "fpsToDelta(fps)", type: "double", description: "The time of one frame." },
       ],
     },
     related: ["progress-bar"],

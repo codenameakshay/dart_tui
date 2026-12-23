@@ -10,7 +10,6 @@ import 'dart:isolate';
 import 'package:dart_tui/cli.dart';
 import 'package:dart_tui/dart_tui.dart';
 import 'package:dart_tui/src/posix_terminal.dart' show posixInputReady;
-import 'package:dart_tui/src/prompts.dart' show promptSummaryKey;
 import 'package:dart_tui/src/program.dart'
     show
         ProgramTestHook,
@@ -193,8 +192,17 @@ void main() {
             : false,
   );
 
-  // The sync prompts draw the compact frames of the `Logger` prompts.
-  group('frames equal the async prompt in Logger style', () {
+  test('a label with a space at its end draws like one without', () {
+    final bold = const Style(isBold: true).render;
+    String out(String label) =>
+        _sync((o) => promptInputSync(label, options: o), ['a', '\r']).out;
+    expect(out('Notes: '), out('Notes:'));
+    expect(plainScreen(out('Notes: ')), contains('Notes: a'));
+    expect(plainScreen(out(bold('Notes: '))), plainScreen(out(bold('Notes:'))));
+  });
+
+  // Both twins draw the same frames, also the folded one at the end.
+  group('frames equal the async prompt', () {
     final cases = <(
       String,
       Object? Function(List<ProgramOption>),
@@ -240,8 +248,7 @@ void main() {
     ];
     for (final (name, sync, asyncPrompt, keys) in cases) {
       test(name, () async {
-        final expected = await runZoned(() => _async(asyncPrompt, keys),
-            zoneValues: {promptSummaryKey: true});
+        final expected = await _async(asyncPrompt, keys);
         final actual = _sync(sync, keys);
         expect(actual.value, expected.value);
         expect(actual.out, expected.out);
@@ -398,27 +405,23 @@ void main() {
       expect(summary.trimRight().split('\n'), ['Choose one b']);
     });
 
-    test('compact navigation wraps while bare async navigation clamps',
-        () async {
-      for (final (initial, key, compactValue, asyncValue) in [
-        (0, _up, 'c', 'a'),
-        (2, _down, 'a', 'c'),
-      ]) {
-        final compact = _sync(
-          (o) =>
-              promptSelectSync(['a', 'b', 'c'], initial: initial, options: o),
-          [key, '\r'],
-        );
-        final full = await _async(
-          (o) => promptSelect(['a', 'b', 'c'], initial: initial, options: o),
-          [key, '\r'],
-        );
-        expect(compact.value, compactValue);
-        expect(full.value, asyncValue);
-        expect(
-          plainScreen(full.out.substring(full.out.lastIndexOf('Choose one'))),
-          contains('↑/↓ navigate, Enter confirm, Esc cancel'),
-        );
+    test('navigation wraps, and both twins fold to the answer', () async {
+      for (final (initial, key, answer) in [(0, _up, 'c'), (2, _down, 'a')]) {
+        for (final done in [
+          _sync(
+            (o) =>
+                promptSelectSync(['a', 'b', 'c'], initial: initial, options: o),
+            [key, '\r'],
+          ),
+          await _async(
+            (o) => promptSelect(['a', 'b', 'c'], initial: initial, options: o),
+            [key, '\r'],
+          ),
+        ]) {
+          expect(done.value, answer);
+          final last = done.out.substring(done.out.lastIndexOf('Choose one'));
+          expect(plainScreen(last).trim(), 'Choose one $answer');
+        }
       }
     });
 
@@ -703,6 +706,27 @@ void main() {
       expect(out.text, contains('Go?'));
       expect(out.text, contains('Yes'));
       expect(out.text, isNot(contains('pw')));
+    });
+
+    test('promptSync draws one space before the default hint', () {
+      final bold = const Style(isBold: true).render;
+      String run(String label) {
+        final out = CaptureSink();
+        final l = logger(out: out);
+        expect(keys(['\r'], () => l.promptSync(label, defaultValue: 'app')),
+            'app');
+        return plainScreen(out.text);
+      }
+
+      final want = run('Notes:');
+      for (final label in ['Notes: ', bold('Notes:'), bold('Notes: ')]) {
+        expect(run(label), want, reason: label);
+      }
+      for (final empty in ['', bold('')]) {
+        final screen = run(empty);
+        expect(screen, contains('\r(app) '), reason: empty);
+        expect(screen, isNot(contains('\r ')), reason: empty);
+      }
     });
 
     test('Esc and Ctrl+C exit with 130', () {

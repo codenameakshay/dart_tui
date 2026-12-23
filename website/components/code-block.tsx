@@ -7,6 +7,7 @@ const langLabel: Record<string, string> = {
   bash: "bash",
   sh: "bash",
   shell: "bash",
+  powershell: "powershell",
   yaml: "yaml",
   yml: "yaml",
   text: "text",
@@ -15,7 +16,7 @@ const langLabel: Record<string, string> = {
 };
 
 /**
- * Server component: highlights `code` with shiki (dual Catppuccin themes) and
+ * Server component: highlights `code` with shiki (a light and a dark theme) and
  * renders it in a framed block with a copy button.
  */
 export async function CodeBlock({
@@ -23,18 +24,23 @@ export async function CodeBlock({
   lang = "dart",
   className,
   showChrome = true,
+  showCopy = true,
+  framed = true,
 }: {
   code: string;
   lang?: string;
   className?: string;
   showChrome?: boolean;
+  showCopy?: boolean;
+  framed?: boolean;
 }) {
   const html = await highlight(code, lang);
 
   return (
     <div
       className={cn(
-        "group relative overflow-hidden rounded-lg border border-border bg-card",
+        "group relative overflow-hidden",
+        framed && "rounded-lg border border-border bg-card",
         className,
       )}
     >
@@ -43,17 +49,18 @@ export async function CodeBlock({
           <span className="font-mono text-xs text-muted-foreground">
             {langLabel[lang] ?? lang}
           </span>
-          <CopyButton value={code} />
+          {showCopy && <CopyButton value={code} />}
         </div>
       )}
-      {!showChrome && (
+      {!showChrome && showCopy && (
         <CopyButton
           value={code}
-          className="absolute right-3 top-3 opacity-0 transition-opacity group-hover:opacity-100"
+          className="absolute right-3 top-3 opacity-0 transition-opacity focus:opacity-100 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
         />
       )}
       <div
-        className="overflow-x-auto p-4 font-mono text-[0.82rem] leading-relaxed [&_pre]:!bg-transparent [&_pre]:!m-0"
+        tabIndex={0}
+        className="overflow-x-auto p-4 font-mono text-[0.82rem] leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&_pre]:!bg-transparent [&_pre]:!m-0"
         dangerouslySetInnerHTML={{ __html: html }}
       />
     </div>

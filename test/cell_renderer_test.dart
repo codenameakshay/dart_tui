@@ -421,4 +421,131 @@ void main() {
       expect(buf.toString(), endsWith('\x1b[1;1H$drawn'), reason: content);
     }
   });
+
+  test('a style that a line leaves open goes on in the next one', () {
+    final out = CaptureSink();
+    CellRenderer(output: out, defaultAltScreen: true, defaultHideCursor: false)
+        .render(newView('\x1b[31mred\nstill\x1b[0m\nplain'));
+    final text = out.text;
+    final still = text.indexOf('still');
+    expect(
+        text.substring(text.indexOf('red'), still), isNot(contains('\x1b[0m')));
+    expect(text.substring(still, text.indexOf('plain')), contains('\x1b[0m'));
+  });
+
+  test('partial SGR reset at line end clears style and skips unchanged rows',
+      () {
+    final partialBuf = StringBuffer();
+    final partialRenderer = CellRenderer(
+      output: CaptureSink(partialBuf),
+      defaultAltScreen: true,
+      defaultHideCursor: false,
+    );
+    partialRenderer.render(newView('\x1b[31mred\x1b[39m\nplain'));
+
+    final fullBuf = StringBuffer();
+    CellRenderer(
+      output: CaptureSink(fullBuf),
+      defaultAltScreen: true,
+      defaultHideCursor: false,
+    ).render(newView('\x1b[31mred\x1b[0m\nplain'));
+
+    expect(
+      partialBuf.toString(),
+      endsWith('\x1b[1;1H\x1b[31mred\x1b[2;1H\x1b[0mplain'),
+    );
+    expect(partialBuf.toString(), equals(fullBuf.toString()));
+
+    // Changing row 1 color must not repaint row 2.
+    partialBuf.clear();
+    partialRenderer.render(newView('\x1b[32mred\x1b[39m\nplain'));
+    expect(partialBuf.toString(), equals('\x1b[1;1H\x1b[32mred\x1b[0m'));
+
+    // Other partial resets also clear ended SGR state at line end.
+    for (final line in ['\x1b[41mbg\x1b[49m', '\x1b[1mbold\x1b[22m']) {
+      final out = CaptureSink();
+      CellRenderer(
+        output: out,
+        defaultAltScreen: true,
+        defaultHideCursor: false,
+      ).render(newView('$line\nplain'));
+      expect(out.text, endsWith('\x1b[2;1H\x1b[0mplain'), reason: line);
+    }
+  });
+
+  test('open combined SGR keeps exact bytes across lines', () {
+    final out = CaptureSink();
+    CellRenderer(output: out, defaultAltScreen: true, defaultHideCursor: false)
+        .render(newView('\x1b[1;31mbold\nstill\x1b[0m'));
+    expect(
+      out.text,
+      endsWith('\x1b[1;1H\x1b[1;31mbold\x1b[2;1Hstill\x1b[0m'),
+    );
+  });
+
+  test('partial reset keeps open styles without leaking or quadratic growth',
+      () {
+    final out = CaptureSink();
+    CellRenderer(output: out, defaultAltScreen: true, defaultHideCursor: false)
+        .render(newView('\x1b[1;31mboldred\x1b[39m\nstillbold\x1b[0m'));
+    expect(
+      out.text,
+      endsWith(
+        '\x1b[1;1H\x1b[1;31mboldred\x1b[2;1H\x1b[1m\x1b[39mstillbold\x1b[0m',
+      ),
+    );
+
+    // Output across 100 lines stays linear instead of growing quadratically.
+    final lines = [
+      '\x1b[1;31mboldred\x1b[39m',
+      for (var i = 1; i < 100; i++) '\x1b[${31 + i % 6}mline\x1b[39m',
+    ];
+    final many = CaptureSink();
+    CellRenderer(output: many, defaultAltScreen: true, defaultHideCursor: false)
+        .render(newView(lines.join('\n')));
+    expect(many.text.length, lessThan(8000));
+  });
+
+  test('partial SGR reset clears styles while keeping an open OSC 8 hyperlink',
+      () {
+    final buf = StringBuffer();
+    final renderer = CellRenderer(
+      output: CaptureSink(buf),
+      defaultAltScreen: true,
+      defaultHideCursor: false,
+    );
+    renderer.render(
+      newView(
+        '\x1b]8;;https://example.com\x07\x1b[31mred\x1b[39m\nlink\x1b]8;;\x07',
+      ),
+    );
+    expect(
+      buf.toString(),
+      endsWith(
+        '\x1b[1;1H\x1b]8;;https://example.com\x07\x1b[31mred'
+        '\x1b[2;1H\x1b[0mlink\x1b]8;;\x1b\\',
+      ),
+    );
+
+    // Updating a cell on row 2 keeps the hyperlink and emits no leaked SGR.
+    buf.clear();
+    renderer.render(
+      newView(
+        '\x1b]8;;https://example.com\x07\x1b[31mred\x1b[39m\nlinK\x1b]8;;\x07',
+      ),
+    );
+    expect(
+      buf.toString(),
+      equals('\x1b[2;4H\x1b]8;;https://example.com\x07K\x1b]8;;\x1b\\'),
+    );
+
+    // Updating row 1 color does not repaint row 2.
+    buf.clear();
+    renderer.render(
+      newView(
+        '\x1b]8;;https://example.com\x07\x1b[32mred\x1b[39m\nlinK\x1b]8;;\x07',
+      ),
+    );
+    expect(buf.toString(), isNot(contains('\x1b[2;')));
+  });
 }

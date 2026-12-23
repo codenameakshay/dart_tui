@@ -71,6 +71,14 @@ void main() {
           'ab');
     });
 
+    test('delete normalizes a negative cursorPos', () {
+      final next = TextInputModel(value: 'ab', cursorPos: -5)
+          .update(KeyPressMsg(const TeaKey(code: KeyCode.delete)))
+          .$1 as TextInputModel;
+      expect(next.value, 'b');
+      expect(next.cursorPos, 0);
+    });
+
     test('left/right/home/end move the cursor with clamping', () {
       expect(
           _apply(TextInputModel(value: 'ab', cursorPos: 2), _k(KeyCode.left))
@@ -492,5 +500,37 @@ void main() {
       expect(m.update(PasteStartMsg()).$1, same(m));
       expect(m.update(PasteEndMsg()).$1, same(m));
     });
+  });
+
+  test('a cursor past the end of the value is at the end', () {
+    final cleared =
+        TextInputModel(value: 'hello', cursorPos: 5).copyWith(value: '');
+    expect(cleared.view().cursor!.x, 0);
+    for (final key in [
+      KeyCode.backspace,
+      KeyCode.delete,
+      KeyCode.left,
+      KeyCode.right,
+    ]) {
+      final next = cleared
+          .copyWith(value: 'ab')
+          .update(KeyPressMsg(TeaKey(code: key)))
+          .$1 as TextInputModel;
+      expect(next.value, key == KeyCode.backspace ? 'a' : 'ab');
+      expect(next.view().cursor!.x, key == KeyCode.right ? 2 : isIn([1, 2]));
+    }
+  });
+
+  test('the cursor follows what is drawn in a password or hidden field', () {
+    int column(EchoMode mode) => TextInputModel(
+          label: 'Key',
+          value: '日本',
+          cursorPos: 2,
+          echoMode: mode,
+        ).view().cursor!.x;
+    expect(column(EchoMode.normal), 8);
+    expect(column(EchoMode.password), 6);
+    // Its place would tell how long the secret is.
+    expect(column(EchoMode.none), 4);
   });
 }

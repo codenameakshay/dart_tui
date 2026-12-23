@@ -6,6 +6,7 @@ import 'style.dart';
 
 /// Style configuration for [SelectListModel].
 final class ListStyles {
+  /// Styles of a list. Each defaults to no styling; [defaults] has colours.
   const ListStyles({
     this.title = const Style(),
     this.selectedItem = const Style(),
@@ -25,7 +26,7 @@ final class ListStyles {
   /// Applied to the cursor indicator character (`›`).
   final Style cursor;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const ListStyles defaults = ListStyles(
     title: Style(
       foregroundRgb: RgbColor(205, 214, 244), // Text
@@ -47,7 +48,15 @@ final class ListStyles {
 }
 
 /// Vertical list with a cursor (arrow keys). Reusable building block.
+///
+/// ```dart
+/// final list = SelectListModel(items: ['Dart', 'Go', 'Rust'], wrap: true);
+/// final picked = list.items[list.cursor];
+/// ```
 final class SelectListModel extends Model {
+  /// A list of [items], with the cursor on [cursor] (default the first item).
+  /// [items] must not be empty: an assertion checks it, and without assertions
+  /// [view] and navigation in [update] throw an `ArgumentError`.
   SelectListModel({
     required this.items,
     this.cursor = 0,
@@ -56,9 +65,19 @@ final class SelectListModel extends Model {
     this.wrap = false,
   }) : assert(items.isNotEmpty, 'items must not be empty');
 
+  /// The lines of the list, in order.
   final List<String> items;
+
+  /// The index of the highlighted item, from 0, as it was given.
+  ///
+  /// A value past either end highlights the nearest item, and the next
+  /// navigation key (`up`/`k` or `down`/`j`) brings it back into the list.
   final int cursor;
+
+  /// A heading above the list, or `''` for none.
   final String title;
+
+  /// The colours. Defaults to [ListStyles.defaults].
   final ListStyles styles;
 
   /// When `true`, navigating past the first/last item wraps to the other end.
@@ -78,7 +97,7 @@ final class SelectListModel extends Model {
 
   @override
   (Model, Cmd?) update(Msg msg) {
-    if (msg is! KeyMsg) return (this, null);
+    if (msg is! KeyMsg || msg is KeyReleaseMsg) return (this, null);
     switch (msg.key) {
       case 'up':
       case 'k':

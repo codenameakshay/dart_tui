@@ -1,4 +1,5 @@
 import 'package:dart_tui/dart_tui.dart';
+import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
 
 KeyPressMsg _char(String ch) =>
@@ -126,5 +127,12 @@ void main() {
       final (next, _) = m.update(TickMsg(DateTime.now()));
       expect(identical(m, next), isTrue);
     });
+  });
+
+  test('keys do nothing in a list without items', () {
+    final list = MultiSelectModel(items: const [], wrap: true);
+    for (final key in ['up', 'down', 'space', 'a']) {
+      expect(list.update(keyPressFor(key)).$1, same(list), reason: key);
+    }
   });
 }

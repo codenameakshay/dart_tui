@@ -34,6 +34,8 @@ const starters = {
 
 /// The `dart_tui` command.
 class DartTuiRunner extends CliRunner<int> {
+  /// Creates the runner with the `create`, `dev` and `devtools` commands.
+  /// [runProcess] runs the processes that `create` starts.
   DartTuiRunner({super.logger, RunProcess? runProcess})
       : super('dart_tui', 'Make terminal apps with dart_tui.',
             version: packageVersion) {
@@ -48,10 +50,13 @@ class DartTuiRunner extends CliRunner<int> {
 
 /// `dart_tui create [directory]`.
 class CreateCommand extends CliCommand<int> {
+  /// Creates the `create` command. It starts its processes through the
+  /// function it is given.
   CreateCommand(this._run) {
     argParser
       ..addOption(
         'template',
+        aliases: ['starter'],
         abbr: 't',
         help: 'The starter to make.',
         allowed: starters.keys,
@@ -154,8 +159,9 @@ class CreateCommand extends CliCommand<int> {
     final shown = _shown(root);
     final files = {
       for (final entry in starterFiles[template]!.entries)
-        entry.key.replaceAll('__name__', name):
-            entry.value.replaceAll('__name__', name),
+        entry.key.replaceAll('__name__', name): entry.value
+            .replaceAll('__name__', name)
+            .replaceAll('__version__', packageVersion),
     };
     if (_refuseFiles(root, files.keys)) return 73;
     logger.info('Writing the $template starter in $shown:');
@@ -169,6 +175,9 @@ class CreateCommand extends CliCommand<int> {
 
     // Commands to run again by hand.
     final failed = <String>[];
+    // Whether pub says that the project is one of its own dependencies, as
+    // with `shelf`, which test depends on.
+    var isDependency = false;
     // The live list shows each command's last line. Plain output (CI,
     // agents) gets none. A failed command prints all of it to stderr.
     final echo = !plain || logger.level == Level.verbose;
@@ -186,10 +195,19 @@ class CreateCommand extends CliCommand<int> {
       } on ProcessException catch (e) {
         failed.add(command);
         throw 'could not start ${e.executable}: ${e.message}';
+      } catch (_) {
+        failed.add(command);
+        output.forEach(logger.err);
+        rethrow;
       }
       if (code != 0) {
         failed.add(command);
         output.forEach(logger.err);
+        if (command == 'dart pub get') {
+          isDependency |= output.any((line) =>
+              line.contains(RegExp('depends on $name\\b')) ||
+              line.contains('may not list itself as a dependency'));
+        }
         throw 'exited with code $code';
       }
     }
@@ -209,10 +227,19 @@ class CreateCommand extends CliCommand<int> {
     for (final line in [
       if (cd != null) cd,
       if (!pubGet || failed.contains('dart pub get')) 'dart pub get',
-      template == 'cli' ? 'dart run $name --help' : 'dart run',
+      switch (template) {
+        'app' => 'dart_tui dev',
+        'cli' => 'dart run $name --help',
+        _ => 'dart run',
+      },
       'dart test',
     ]) {
       logger.info('  $line');
+    }
+    if (isDependency) {
+      logger.err('A package cannot have the name of one of its dependencies, '
+          'and "$name" is one. Delete the project and make it again with '
+          'another --name.');
     }
     for (final command in failed) {
       logger.err('$command failed. The files are in place; fix the problem '
@@ -271,9 +298,11 @@ String? nameProblem(String name) {
     return 'use lowercase letters, digits and underscores, and do not start '
         'with a digit';
   }
+  if (RegExp(r'^_+$').hasMatch(name)) return 'it needs a letter or a digit';
   if (_reservedWords.contains(name)) return 'it is a reserved word in Dart';
-  if (name == 'dart_tui') {
-    return 'the starter depends on dart_tui, so it needs another name';
+  if (_dependencies.contains(name)) {
+    return 'the starter depends on $name, and a package cannot have the name '
+        'of one of its dependencies';
   }
   return null;
 }
@@ -284,11 +313,20 @@ String packageNameFor(String dir) {
   var name = p
       .basename(p.normalize(p.absolute(dir)))
       .toLowerCase()
-      .replaceAll(RegExp('[^a-z0-9_]+'), '_');
-  if (name.isEmpty || RegExp(r'^_*$').hasMatch(name)) return 'my_app';
-  if (RegExp('^[0-9]').hasMatch(name)) name = 'app_$name';
+      .replaceAll(RegExp('[^a-z0-9]+'), '_')
+      .replaceFirst(RegExp(r'_$'), '');
+  if (name.isEmpty) return 'my_app';
+  if (RegExp('^_?[0-9]').hasMatch(name)) {
+    name = name.startsWith('_') ? 'app$name' : 'app_$name';
+  }
   return nameProblem(name) == null ? name : '${name}_app';
 }
+
+/// The packages in the pubspec of a starter, and those of dart_tui.
+const _dependencies = {
+  'dart_tui', 'lints', 'test', //
+  'args', 'characters', 'ffi', 'path',
+};
 
 /// The words pub does not accept as a package name.
 const _reservedWords = {
@@ -344,7 +382,8 @@ Future<int> _runProcess(
   await Future.wait([
     for (final stream in [process.stdout, process.stderr])
       stream
-          .transform(utf8.decoder)
+          // cmd.exe writes its own messages in the code page of the console.
+          .transform(const Utf8Decoder(allowMalformed: true))
           .transform(const LineSplitter())
           .forEach(log),
   ]);

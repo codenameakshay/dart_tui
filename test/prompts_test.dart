@@ -1,3 +1,4 @@
+import 'package:dart_tui/cli.dart';
 import 'package:dart_tui/dart_tui.dart';
 import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
@@ -114,5 +115,65 @@ void main() {
       await t.press('ctrl+c');
       expect((await t.done()).value, isNull);
     });
+  });
+
+  test('an answered prompt leaves one line; a cancelled one its frame',
+      () async {
+    for (final (prompt, keys, line)
+        in <(Future<Object?> Function(), List<String>, String)>[
+      (() => promptSelect(['a', 'b'], title: 'Pick'), ['down'], 'Pick b'),
+      (() => promptMultiSelect(['a', 'b'], title: 'Any'), ['a'], 'Any [a, b]'),
+      (() => promptConfirm('Ok?', defaultValue: true), [], 'Ok? Yes'),
+      (() => promptInput('Name'), ['A', 'd', 'a'], 'Name Ada'),
+      (() => promptInput('Key', hidden: true), ['x'], 'Key ******'),
+    ]) {
+      for (final (end, folds) in [('enter', true), ('esc', false)]) {
+        final t = TuiTester.run(prompt);
+        addTearDown(t.dispose);
+        for (final key in keys) {
+          await t.press(key);
+        }
+        final before = t.screen;
+        await t.press(end);
+        final screen = (await t.done()).screen;
+        expect(screen, folds ? line : before, reason: '$line, $end');
+      }
+    }
+  });
+
+  test('a label with a space at its end draws like one without', () async {
+    final bold = const Style(isBold: true).render;
+    final prompts = <String, Future<Object?> Function(String, Logger?)>{
+      'input': (label, _) => promptInput(label),
+      'confirm': (label, _) => promptConfirm(label),
+      'confirm-yes': (label, _) => promptConfirm(label, defaultValue: true),
+      'select': (label, _) => promptSelect(['yes'], title: label),
+      'multi-select': (label, _) => promptMultiSelect(['yes'], title: label),
+      'logger': (label, logger) => logger!.prompt(label, defaultValue: 'app'),
+    };
+    Future<List<String>> frames(String name, String label) async {
+      final t = TuiTester.run(() => prompts[name]!(label, Logger()));
+      addTearDown(t.dispose);
+      final first = t.screen;
+      await t.press('y');
+      if (!name.startsWith('confirm')) await t.press('enter');
+      return [first, (await t.done()).screen];
+    }
+
+    for (final name in prompts.keys) {
+      final want = await frames(name, 'Notes:');
+      for (final label in ['Notes: ', bold('Notes:'), bold('Notes: ')]) {
+        expect(await frames(name, label), want, reason: '$name: $label');
+      }
+      expect(want.last, startsWith('Notes: '), reason: name);
+      expect(want.join(), isNot(contains('Notes:  ')), reason: name);
+    }
+    for (final name in ['input', 'confirm', 'confirm-yes', 'logger']) {
+      for (final label in ['', bold('')]) {
+        for (final frame in await frames(name, label)) {
+          expect(frame, isNot(startsWith(' ')), reason: '$name: $label');
+        }
+      }
+    }
   });
 }

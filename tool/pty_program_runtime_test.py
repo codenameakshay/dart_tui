@@ -61,6 +61,7 @@ class _Probe:
         in_shell: bool = False,
         ignore_sighup: bool = False,
         termios_cc: dict[int, bytes] | None = None,
+        no_input: bool = False,
     ):
         command = ["dart", str(PROBES[helper]), scenario]
         if in_shell:
@@ -73,6 +74,8 @@ class _Probe:
                 for index, value in termios_cc.items():
                     attrs[6][index] = value
                 termios.tcsetattr(0, termios.TCSANOW, attrs)
+            if no_input:
+                os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
             if ignore_sighup:
                 signal.signal(signal.SIGHUP, signal.SIG_IGN)
             env = os.environ.copy()
@@ -602,6 +605,86 @@ class ProgramRuntimePtyTest(unittest.TestCase):
                 self.assertTrue(probe.data.rfind(b"\x1b[?25h") > probe.data.rfind(b"\x1b[?25l"))
                 self.assert_cooked_mode(probe)
 
+    def test_ctrl_c_stops_a_process_that_shows_a_spinner(self) -> None:
+        for send in ("key", "SIGINT", "SIGTERM"):
+            with self.subTest(send=send):
+                probe = self._probe("logger-spin")
+                probe.read_until(b"SPIN_LABEL")
+                time.sleep(0.2)
+                if send == "key":
+                    probe.send(b"\x03")
+                else:
+                    os.kill(probe.pid, getattr(signal, send))
+                stopped_by = signal.SIGTERM if send == "SIGTERM" else signal.SIGINT
+                self.assertEqual(probe.exit_code(), -stopped_by)
+                output = bytes(probe.data)
+                self.assertNotIn(b"SPIN_WENT_ON", output)
+                self._assert_cursor_shown(output)
+                self.assert_cooked_mode(probe)
+
+    def test_ctrl_c_in_a_spinner_reaches_an_app_that_handles_it(self) -> None:
+        for send in ("key", "SIGINT"):
+            with self.subTest(send=send):
+                probe = self._probe("logger-spin-app")
+                probe.read_until(b"SPIN_LABEL")
+                time.sleep(0.2)
+                if send == "key":
+                    probe.send(b"\x03")
+                else:
+                    os.kill(probe.pid, signal.SIGINT)
+                probe.read_until(b"APP_GOT_SIGINT")
+                probe.read_until(b"\x1b[?25h")
+                self.assert_cooked_mode(probe)
+                self._assert_cursor_shown(bytes(probe.data))
+                output = probe.finish()
+                self.assertIn(b"APP_SIGINT_COUNT=1", output.splitlines())
+                self.assertIn(b"SPIN_VALUE=42", output)
+
+    def test_prompts_without_input_in_a_terminal_are_plain(self) -> None:
+        # As with `tool < /dev/null`.
+        probe = self._probe("logger-no-input", no_input=True)
+        output = probe.finish()
+        self.assertNotIn(b"\x1b", output)
+        for answer in (b"SELECT=null", b"INPUT=null", b"SYNC=null",
+                       b"CONFIRM=true", b"CHOICE=x", b"SPIN=42", b"FORM=null"):
+            self.assertIn(answer, output)
+        self.assert_cooked_mode(probe)
+
+    def test_app_without_input_asks_the_terminal_nothing(self) -> None:
+        # The answers would be typed into the shell after the app.
+        for scenario in ("alt-no-input", "alt-no-input-cell"):
+            with self.subTest(scenario=scenario):
+                probe = self._probe(scenario, no_input=True)
+                probe.read_until(b"6")
+                time.sleep(0.3)
+                probe.send(b"\x03")  # A signal: the terminal is not raw.
+                output = probe.finish()
+                self.assertIn(b"NO_INPUT_DONE", output)
+                for sequence in (b"$p", b";?", b"[6n", b"[>0c", b"P+q", b"?u",
+                                 b"[>4;2m", b"[=1;1u", b"?1003h", b"?1004h",
+                                 b"?2004h"):
+                    self.assertNotIn(sequence, output)
+                self.assert_terminal_restored(output)
+                self.assert_cooked_mode(probe)
+
+    def test_a_prompt_ends_when_its_input_closes(self) -> None:
+        probe = self._probe("logger-closed-stdin")
+        probe.read_until(b"LOGGER_CONFIRM")
+        self.assertEqual(probe.exit_code(), 130)
+        output = bytes(probe.data)
+        self.assertNotIn(b"LOGGER_NOT_CANCELLED", output)
+        self._assert_cursor_shown(output)
+        self.assert_cooked_mode(probe)
+
+    def test_a_missing_program_leaves_the_app_running(self) -> None:
+        probe = self._probe("exec-missing")
+        probe.read_until(b"EXEC_CODE=127")
+        probe.send(b"q")
+        output = probe.finish()
+        self.assertIn(b"EXEC_MISSING_DONE", output)
+        self.assert_terminal_restored(output)
+        self.assert_cooked_mode(probe)
+
     def _assert_cursor_shown(self, output: bytes) -> None:
         self.assertGreater(output.rfind(b"\x1b[?25h"), output.rfind(b"\x1b[?25l"))
 
@@ -1073,6 +1156,15 @@ class PlainPipeTest(unittest.TestCase):
         for n, answer in enumerate((b"one", b"two", b"three", b"null")):
             self.assertIn(b"GOT%d=[%s]" % (n, answer), result.stdout)
 
+    def test_explicit_stdin_keeps_plain_output_in_a_pipe(self) -> None:
+        result = subprocess.run(
+            ["dart", str(PROBES[""]), "logger-explicit-stdin"],
+            cwd=ROOT, input=b"q", capture_output=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(b"\x1b", result.stdout)
+        self.assertIn(b"SYNC_FOLLOWUP_READY", result.stdout)
+
     def test_prompts_chain_answers_from_a_pipe(self) -> None:
         out = self._run("example/prompts_chain.dart", b"2\ny\nAda\n")
         self.assertIn("1. Vanilla\n2. Chocolate\n3. Strawberry\n", out)
@@ -1209,12 +1301,14 @@ class LoggerTmuxTest(unittest.TestCase):
 class InlineRenderingTmuxTest(unittest.TestCase):
     """Inline frames keep the shell history above them (#18)."""
 
-    def _run(self, scenario: str, rows: int = 24, after: str = "") -> _Tmux:
+    def _run(
+        self, scenario: str, rows: int = 24, after: str = "", columns: int = 80
+    ) -> _Tmux:
         command = (
             "printf 'MARK_1\\nMARK_2\\nMARK_3\\n'; "
             f"dart {shlex.quote(str(PROBES['']))} {scenario}; {after}echo AFTER_MARK"
         )
-        pane = _Tmux(command, rows=rows)
+        pane = _Tmux(command, rows=rows, columns=columns)
         self.addCleanup(pane.close)
         return pane
 
@@ -1328,6 +1422,45 @@ class InlineRenderingTmuxTest(unittest.TestCase):
                 )
                 for n in (1, 2, 3):
                     self._index(lines, f"MARK_{n}")
+
+    def test_first_frame_wider_than_the_window_leaves_nothing(self) -> None:
+        # The first frame is drawn for 80 x 24, before the size is known.
+        want = ["NARROW_TITLE", "-" * 30]
+        want += [f"row {i}".ljust(30, ".") for i in range(6)]
+        want += ["NARROW_END 30 x 10"]
+        for scenario in ("alt-narrow", "alt-narrow-cell",
+                         "inline-narrow", "inline-narrow-cell"):
+            with self.subTest(scenario=scenario):
+                pane = self._run(scenario, rows=10, columns=30)
+                pane.wait_for("NARROW_END 30 x 10")
+                time.sleep(0.3)
+                lines = pane.history()
+                while lines and not lines[-1]:
+                    lines.pop()
+                self.assertEqual(lines[-len(want):], want)
+                if scenario.startswith("inline"):
+                    # What was on the screen above the app is still there.
+                    for n in (1, 2, 3):
+                        self._index(lines, f"MARK_{n}")
+                else:
+                    # The view has 9 of the 10 rows.
+                    self.assertEqual(pane.history()[-10:], [*want, ""])
+                pane.keys("q")
+                pane.wait_for("AFTER_MARK")
+
+    def test_first_frame_taller_than_alt_screen_leaves_nothing(self) -> None:
+        # Twenty short lines in ten rows, then a frame of three.
+        for scenario in ("alt-short", "alt-short-cell"):
+            with self.subTest(scenario=scenario):
+                pane = self._run(scenario, rows=10, columns=60)
+                pane.wait_for("SHORT_END")
+                time.sleep(0.3)
+                self.assertEqual(
+                    pane.history()[-10:],
+                    ["SHORT_TOP", "middle", "SHORT_END", *[""] * 7],
+                )
+                pane.keys("q")
+                pane.wait_for("AFTER_MARK")
 
     def test_first_frame_taller_than_alt_screen_keeps_the_last_row(self) -> None:
         for scenario in ("alt-tall", "alt-tall-cell"):

@@ -10,14 +10,31 @@ import 'terminal_mode_state.dart';
 import 'terminal_view_state.dart';
 import 'view.dart';
 
+/// Draws a program's views on a terminal, or as plain text.
 abstract interface class TeaRenderer {
+  /// Shows [view]. A plain renderer keeps it until [close].
   void render(View view);
+
+  /// Clears the alternate screen, or only the inline frame.
   void clearScreen();
+
+  /// Writes [line] above the view, as text that the view does not redraw.
   void insertAbove(String line);
+
+  /// Turns synchronized updates (mode 2026) on or off for the frames after.
   void setSyncUpdates(bool enabled);
+
+  /// Turns the terminal's Unicode core mode (`?2027`) on or off.
   void setUnicodeCore(bool enabled);
+
+  /// Gives the terminal back to the shell and resets its modes. With [reset]
+  /// the view is erased too.
   void release({bool reset = false});
+
+  /// Draws [view] again after the terminal was taken back, as after a suspend.
   void restore(View view);
+
+  /// Ends the renderer. It releases the terminal.
   void close();
 
   /// Imperatively enter or exit the alternate screen buffer.
@@ -34,6 +51,7 @@ abstract interface class TeaRenderer {
   void scroll(int n, {bool up = true});
 }
 
+/// A renderer that draws nothing, for programs without output, such as tests.
 final class NilRenderer implements TeaRenderer {
   @override
   bool get altScreenActive => false;
@@ -65,6 +83,7 @@ final class NilRenderer implements TeaRenderer {
 /// runs, then the final frame once, as plain text, on [close]. Printed lines
 /// go out at once, also as plain text.
 final class PlainRenderer implements TeaRenderer {
+  /// Creates a renderer that writes its output to [_output].
   PlainRenderer(this._output);
   final IOSink _output;
   String? _last;
@@ -298,9 +317,12 @@ final class _CursorRendererState {
 /// never push frame rows into scrollback.
 final class AnsiRenderer implements TeaRenderer {
   /// [terminalColumns] and [terminalLines] report the physical terminal size
-  /// used to fit frames; they default to stdout's size (0 = unknown, no
-  /// fitting). An alternate-screen frame taller than the terminal shows its
-  /// first rows.
+  /// used to fit frames. They default to `stdout`'s size when [output] is an
+  /// interactive `stdout`, or 0 otherwise (0 means unknown, no fitting). An
+  /// alternate-screen frame taller than the terminal shows its first rows.
+  ///
+  /// Without [takesInput] the terminal is not asked to report keys, the mouse,
+  /// focus or pastes: nobody would read them.
   AnsiRenderer({
     required IOSink output,
     IOSink? logSink,
@@ -308,6 +330,7 @@ final class AnsiRenderer implements TeaRenderer {
     required bool defaultHideCursor,
     MouseMode defaultMouseMode = MouseMode.none,
     bool defaultReportFocus = false,
+    bool takesInput = true,
     int Function()? terminalColumns,
     int Function()? terminalLines,
   })  : _output = output,
@@ -319,7 +342,9 @@ final class AnsiRenderer implements TeaRenderer {
           defaultHideCursor: defaultHideCursor,
           defaultMouseMode: defaultMouseMode,
           defaultReportFocus: defaultReportFocus,
-        );
+          takesInput: takesInput,
+        ),
+        _terminalViewState = TerminalViewState(takesInput: takesInput);
 
   final IOSink _output;
   final IOSink? _logSink;
@@ -332,7 +357,7 @@ final class AnsiRenderer implements TeaRenderer {
   bool _syncUpdates = false;
   bool _unicodeCoreEnabled = false;
   final _cursorState = _CursorRendererState();
-  final _terminalViewState = TerminalViewState();
+  final TerminalViewState _terminalViewState;
   final _frame = _InlineFrame();
   int _clippedRows = 0;
 
@@ -611,7 +636,7 @@ final class _Cell {
 /// This produces less flicker than the line-level [AnsiRenderer] on terminals
 /// that do not support synchronized updates (?2026).
 ///
-/// Activate via [withCellRenderer] program option.
+/// Activate via the `withCellRenderer` program option.
 final class CellRenderer implements TeaRenderer {
   /// See [AnsiRenderer.new] for [terminalColumns], [terminalLines] and inline
   /// rendering outside the alternate screen.
@@ -622,6 +647,7 @@ final class CellRenderer implements TeaRenderer {
     required bool defaultHideCursor,
     MouseMode defaultMouseMode = MouseMode.none,
     bool defaultReportFocus = false,
+    bool takesInput = true,
     int Function()? terminalColumns,
     int Function()? terminalLines,
   })  : _output = output,
@@ -633,7 +659,9 @@ final class CellRenderer implements TeaRenderer {
           defaultHideCursor: defaultHideCursor,
           defaultMouseMode: defaultMouseMode,
           defaultReportFocus: defaultReportFocus,
-        );
+          takesInput: takesInput,
+        ),
+        _terminalViewState = TerminalViewState(takesInput: takesInput);
 
   final IOSink _output;
   final IOSink? _logSink;
@@ -645,7 +673,7 @@ final class CellRenderer implements TeaRenderer {
   List<List<_Cell>>? _lastGrid;
   String? _lastContent;
   final _cursorState = _CursorRendererState();
-  final _terminalViewState = TerminalViewState();
+  final TerminalViewState _terminalViewState;
   final _frame = _InlineFrame();
   int _clippedRows = 0;
 
@@ -808,7 +836,7 @@ final class CellRenderer implements TeaRenderer {
   void close() => release();
 
   @override
-  void setSyncUpdates(bool enabled) {} // cell renderer handles its own sync
+  void setSyncUpdates(bool enabled) {} // no-op: does not use mode 2026
 
   @override
   void setUnicodeCore(bool enabled) {
@@ -850,9 +878,10 @@ final class CellRenderer implements TeaRenderer {
   List<List<_Cell>> _buildGrid(String content) {
     final lines = content.split('\n');
     final grid = <List<_Cell>>[];
+    // A style that a line leaves open goes on in the next one.
+    final state = AnsiStateTracker();
     for (final line in lines) {
       final cells = <_Cell>[];
-      final state = AnsiStateTracker();
       var i = 0;
       final raw = line; // raw string with ANSI codes
       while (i < raw.length) {
@@ -880,6 +909,7 @@ final class CellRenderer implements TeaRenderer {
         }
       }
       grid.add(cells);
+      state.compactLineEnd();
     }
     return grid;
   }

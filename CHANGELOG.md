@@ -1,5 +1,160 @@
 # Changelog
 
+## 3.7.0 - 2026-12-23
+
+Fixes for the first hour with dart_tui, and documentation for all of it. Every
+public class, function and field has API docs. The README starts with a first
+app, prompts and `spin` end when they should, and lists, trees and text fields handle
+more keys and sizes. A few of the fixes can surprise an app that works today:
+read **Changed** before you upgrade.
+
+### Features
+
+- `TreeModel.copyWith`, for example to change the height after a resize.
+- `dart_tui create --starter` is another name for `--template`.
+
+### Changed
+
+No existing call breaks, but these change what happens:
+
+**Programs and prompts**
+
+- **An async prompt is cancelled when its input ends.** It returns null, and one of a
+  `Logger` exits with 130, as after Esc. It waited forever; the sync prompts ended
+  already. `filter()` and `DialogModel.run()` return null too, and `pager()` ends. A
+  `Form` still waits. Plain mode is as before: a `Logger` takes the default answer, and
+  a `Form` returns null.
+- **Input from `/dev/null`, or `NUL` on Windows, turns plain mode on in a terminal too,**
+  as a pipe does. So `Logger.isPlain` is true, a `Logger` takes the default answer, and
+  a `Form` returns null. The sync prompts of a `Logger` exited with 130, and async
+  prompts and forms waited. Nothing is typed into the shell afterwards.
+- **An answered prompt leaves one line on the screen,** the title and the answer.
+  `promptSelect`, `promptMultiSelect` and `promptConfirm` left the whole menu or
+  question there, and `promptInput` its cursor. The sync prompts and `Logger` left one
+  line already. A cancelled prompt still leaves all of it. If you compare the output
+  with golden files, update them.
+- **A prompt label that ends with a space,** as in `promptInput('Name: ')`, is followed
+  by one space, not two. This can change golden files too.
+- The cursor of `promptSelect` goes from the first option to the last, and back. In
+  `promptMultiSelect` it stops at the ends, as before.
+- **Ctrl+C stops a process that shows a `spin` spinner.** It did nothing. The
+  terminal is restored first, and an app that handles SIGINT itself gets the
+  signal. On Windows the process stops also when the app handles it.
+- **A program with `withInput(stdin)` writes plain text to a pipe,** as one without it
+  does. It wrote escape codes. If you want them, add `withPlainMode(false)`.
+- **`spin` waits for its task when the run ends early,** for example because of
+  `withContext`. It threw a `TypeError`.
+- **`execProcess` gives `onExit` a code when the program cannot start:** 127 when
+  it is not found, and 126 when it cannot be run, as a shell does, on Windows too.
+  `Program.run` ended with a `ProcessException`. If you caught that, look at the code
+  now.
+- **A log file that cannot be opened no longer ends the app.** `FileLog` and
+  `withLogFile` say it once on stderr, and the app goes on without the log.
+
+**Components**
+
+- **The selected row of a table, a tree or a file picker is always on screen,** also
+  when the height gets smaller. When it grows, the rows above show again. So
+  `scrollOffset` alone no longer scrolls away from the selected row. To scroll a table
+  without one, set its `cursor` to -1. A tree and a file picker have no such setting.
+- **`TableModel.copyWith(rows: ...)` keeps the cursor on a row** when there are fewer
+  rows. It was past the end then, and no row was selected.
+- **A stopped timer or stopwatch does not count the time until it starts again.**
+  `lastTick` is null after `stop()`. A time below zero shows as zero.
+- **`TextInputModel` does not suggest text that is longer than `charLimit`.**
+  `matchedSuggestions` leaves it out, and Tab no longer goes over the limit.
+- **A `Field.select` without `initial` starts on its first option.** It started on an
+  empty one when there was one. To keep that, pass `initial: ''`.
+- **The footer of the file picker** no longer names Esc, which it does not take. If
+  you compare screens with golden files, update them.
+- **A side button of a mouse is a button of its own,** such as `MouseButton.backward`.
+  It arrived as another button, such as a left click.
+- **Enter and the arrows of the keypad have the names of the normal keys** in
+  terminals with the Kitty keyboard protocol. So do Page Up, Page Down, Home, End,
+  Insert and Delete there. If your app compares the old names, such as
+  `keypadEnter` or `keypadUp`, use the normal name, or compare `code`: `KeyCode`
+  still tells them apart.
+- With the Kitty keyboard protocol, Ctrl+Space has the name `ctrl+space`. It ended
+  with a blank.
+
+**Command-line tools**
+
+- **`--color`, `FORCE_COLOR` and `CLICOLOR_FORCE` colour the messages, tasks and help
+  of a `Logger` in a pipe too.** They had no effect there. Without them, a pipe
+  gets no colours, as before.
+- `--color` keeps the 256 colours or true colour that `FORCE_COLOR` or
+  `CLICOLOR_FORCE` ask for. It gave 16 colours.
+- **`dart_tui create`:** a new project depends on the version of dart_tui that made it,
+  the next steps of the `app` starter name `dart_tui dev`, and a project cannot
+  have the name of a package that it or dart_tui depends on, such as `test`, or one of
+  underscores only.
+- `Logger.success` and the answers of prompts have colours that can be read on a light
+  terminal.
+- The help of `--quiet` says that it hides logged errors too. The behaviour is the
+  same as before. If you compare the help with golden files, update them.
+- `dart_tui dev` shows the compile error first in its banner, and then the log file.
+
+### Fixed
+
+**Keys and text**
+
+- With the Kitty keyboard protocol, components, prompts and forms no longer act a
+  second time when a key is released. Letters with Shift, Caps Lock or Num Lock,
+  and the digits and signs of the keypad, type their text. `G`, `Y` and `N` work where
+  a list or a question takes them.
+- The filter of a list can have a space, and `filter()` goes on after Backspace in an
+  empty filter.
+- `TextInputModel`: a cursor past the end no longer throws a `RangeError`, and in a
+  password field the cursor is where the text is.
+
+**On screen**
+
+- A full-screen app that starts in a window narrower than its first frame leaves
+  nothing of that frame behind.
+- `withCellRenderer`: a style that is open at a line break goes on in the next line,
+  as without it.
+- Clicks above or below the rows of a table or tree select nothing.
+- `ViewportModel`: scrolling starts from what is shown, also when the offset was past
+  the end, and a search on empty content is kept for content that comes later.
+- A bar chart of one cell shows values on both sides of zero.
+- The `app` starter and `dart_tui devtools` can be read on a light terminal, and
+  devtools shows `q quit` in 60 columns.
+- With 256 colours, the success colour of `Theme.catppuccinLatte`, and of `Theme.auto`
+  on a light terminal, is green.
+
+**Forms and files**
+
+- A form whose pages are all hidden shows no title.
+- `allowedExtensions` of the file picker and `extensions` of `Field.file` can be in
+  capitals, such as `.PNG`. No file matched them.
+
+**Output**
+
+- `dart_tui create` reports a command that fails with text that is not UTF-8. It ended
+  with 0. It also makes better package names from folders such as `my app é`.
+- `--no-color` and `--color` also apply to the message about a wrong option.
+- A `Logger` does not ask the terminal for its colours when a flag has decided.
+- `Logger(stdin: stdin)` works with sync prompts.
+- Blanks around the value of `ACCESSIBLE` do not turn plain mode on.
+
+**Tests**
+
+- Under `TuiTester`, what an app asks the terminal, for example with
+  `requestBackgroundColor()`, no longer ends up in the output of your tests.
+- The error about a missing stdin says what to do in a test.
+
+### Documentation
+
+- API docs for every public class, function and field, many with an example. CI
+  checks that none is missing and that the examples have no errors.
+- A shorter README that starts with `dart_tui create`, for zsh, bash and PowerShell.
+  The reference is on the [website](https://dart-tui.vercel.app), with new guides for
+  single tasks, such as asking for a date, showing markdown or adding a command
+  palette.
+- [Made with dart_tui](https://dart-tui.vercel.app/made-with) lists projects, and has
+  a form to add yours.
+- Code samples on the website and in the READMEs that did not compile are corrected.
+
 ## 3.6.0 - 2026-12-23
 
 Everything for a full-screen app: rows and columns, modals, a command palette,

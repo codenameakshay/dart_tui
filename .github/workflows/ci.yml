@@ -33,6 +33,16 @@ jobs:
       # Linux/macOS: run the suite with coverage and enforce the lib/ floor.
       - if: runner.os != 'Windows'
         run: bash tool/coverage.sh 90
+      # The Dart code in the READMEs, the website and the doc comments.
+      - if: runner.os == 'Linux'
+        run: dart run tool/check_snippets.dart
+      # dart doc exits with 0 for warnings, such as a [name] that does not exist.
+      # It prints the count to stderr.
+      - if: runner.os == 'Linux'
+        run: |
+          set -o pipefail
+          dart doc --validate-links --output "$RUNNER_TEMP/api" 2>&1 | tee "$RUNNER_TEMP/api.log"
+          grep -q 'Found 0 warnings and 0 errors' "$RUNNER_TEMP/api.log"
       # The example tests show package:dart_tui/testing.dart in use.
       - run: dart test example/test
       # Builds each `dart_tui create` starter: pub get, analyze, test.
@@ -142,4 +152,6 @@ jobs:
       - run: npm ci
       - run: npm audit --omit=dev
       - run: npm run lint
+      # Links, versions and counts of the pages, and the parsers behind them.
+      - run: npm test
       - run: npm run build

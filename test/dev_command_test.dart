@@ -205,6 +205,12 @@ void main() {
       "lib/a.dart:3:4: Expected ';'.",
     );
     expect(firstErrorLine('no location'), 'no location');
+    expect(
+      firstErrorLine("lib/a.dart:1:2: Warning: w\r\nlib/a.dart:3:4: Error: "
+          "Expected ';'.\r\nmore"),
+      "lib/a.dart:3:4: Expected ';'.",
+    );
+    expect(firstErrorLine('no location\r\nmore'), 'no location');
   });
 
   test('shellExitCode maps a signal to 128 + N, except on Windows', () {

@@ -4,8 +4,8 @@ import 'ansi_state.dart';
 import 'bubbles/style.dart' show getWidth;
 import 'msg.dart' show Mouse;
 
-/// How many cells one child of a [CellLayout.row] or [CellLayout.column] gets along
-/// that row or column. See [splitCells] for the exact rules.
+/// How many cells one child of a [CellLayout.row] or [CellLayout.column] gets
+/// along that row or column. See [splitCells] for the exact rules.
 ///
 /// Bounds are in cells. When [min] is above [max], [min] wins. Negative
 /// values count as 0. Percentages are read to a thousandth and count as at
@@ -55,7 +55,8 @@ enum _Kind { fixed, percent, fill }
 /// Splits [total] cells between [sizes], in order, with [gap] empty cells
 /// between neighbours, and returns where each child starts and its size.
 ///
-/// This is the arithmetic behind [CellLayout], for code that only needs numbers:
+/// This is the arithmetic behind [CellLayout], for code that only needs
+/// numbers:
 ///
 /// ```dart
 /// final [label, input] = splitCells(width, const [
@@ -194,11 +195,19 @@ List<int> _divide(int space, int whole, List<int> shares) {
 /// A rectangle of terminal cells. [x] and [y] count from 0 at the top left,
 /// like the coordinates of a [Mouse] event.
 final class CellRect {
+  /// Makes a rectangle with its top left cell at [x], [y].
   const CellRect(this.x, this.y, this.width, this.height);
 
+  /// The first column.
   final int x;
+
+  /// The first row.
   final int y;
+
+  /// The number of columns.
   final int width;
+
+  /// The number of rows.
   final int height;
 
   /// The first column after this rectangle.
@@ -237,9 +246,13 @@ final class CellRect {
 ///
 /// ```dart
 /// CellLayout get screen => CellLayout.column([
-///       CellLayout((w, h) => header(w), size: const LayoutSize.fixed(1)),
+///       CellLayout(header, size: const LayoutSize.fixed(1)),
 ///       CellLayout.row(gap: 1, [
-///         CellLayout(id: 'list', size: const LayoutSize.percent(30, min: 20), list),
+///         CellLayout(
+///           list,
+///           id: 'list',
+///           size: const LayoutSize.percent(30, min: 20),
+///         ),
 ///         CellLayout(id: 'detail', detail),
 ///       ]),
 ///     ]);
@@ -256,8 +269,8 @@ final class CellRect {
 /// characters are dropped, because they would move the cursor.
 ///
 /// A child with no width or no height is not built. It still has a rectangle.
-/// A child can get 1 cell, so when you take a border off its size, write
-/// `max(0, height - 2)`: `Style.render` throws on a negative height.
+/// A child can get 1 cell, which is too small for a border. `Style` counts a
+/// negative width or height as 0, and what does not fit is clipped.
 ///
 /// A layout only makes strings: it adds no colours, so `NO_COLOR` needs no
 /// care, and it works the same in plain mode, at the size you pass.

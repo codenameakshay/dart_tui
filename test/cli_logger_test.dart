@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show stdin, stdout;
+import 'dart:io' show IOOverrides, Stdin, stdin, stdout, systemEncoding;
 
 import 'package:dart_tui/cli.dart';
 import 'package:dart_tui/dart_tui.dart';
@@ -379,7 +379,7 @@ void main() {
       expect(err.text, contains('\x1b['));
 
       final plainOut = CaptureSink(), plainErr = CaptureSink();
-      _logger(plainOut, plainErr, plain: true, env: {'FORCE_COLOR': '3'})
+      _logger(plainOut, plainErr, plain: true, env: {'TERM': 'xterm-256color'})
         ..success('ok')
         ..info('x', style: (m) => '\x1b[31m$m\x1b[0m')
         ..alert('bad')
@@ -696,6 +696,42 @@ void main() {
     });
   });
 
+  group('Logger sync prompts', () {
+    test('explicit process stdin works with sync prompts', () {
+      final fakeStdin = _PipedStdin(['y\n', 'Ada\n', 'a, b\n', '2\n', '1,2\n']);
+      IOOverrides.runZoned(
+        () {
+          final out = CaptureSink();
+          final logger = _logger(out, CaptureSink(), plain: true, stdin: stdin);
+          expect(logger.confirmSync('Ok?'), isTrue);
+          expect(logger.promptSync('Name?'), 'Ada');
+          expect(logger.promptAnySync('Tags?'), ['a', 'b']);
+          expect(logger.chooseOneSync('Pick', choices: ['a', 'b']), 'b');
+          expect(logger.chooseAnySync('Any', choices: ['a', 'b']), ['a', 'b']);
+          expect(out.text, contains('Ok? (y/N) y\n'));
+        },
+        stdin: () => fakeStdin,
+      );
+    });
+
+    test('a custom stdin stream still throws StateError', () {
+      final logger = _logger(
+        CaptureSink(),
+        CaptureSink(),
+        plain: true,
+        stdin: const Stream<List<int>>.empty(),
+      );
+      expect(
+        () => logger.confirmSync('Ok?'),
+        throwsA(isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('Logger.confirmSync'),
+        )),
+      );
+    });
+  });
+
   group('Progress', () {
     const fast = ProgressOptions(
       animation: Spinner(['A', 'B', 'C'], Duration(milliseconds: 5)),
@@ -946,4 +982,39 @@ void main() {
       expect((await t.done()).value, isTrue);
     });
   });
+
+  test('success and answers can be read on a white background', () async {
+    // The bright green and cyan (10 and 14) are nearly white there.
+    final out = CaptureSink();
+    _logger(out, CaptureSink(), env: {'FORCE_COLOR': '2'})
+      ..success('ok')
+      ..progress('work').complete();
+    expect(out.text, contains('\x1b[38;5;2mok\x1b[0m'));
+    expect(out.text, contains('\x1b[38;5;2m✓\x1b[0m'));
+    final t = TuiTester.run(() => promptConfirm('Ok?'),
+        profile: ColorProfile.ansi256);
+    addTearDown(t.dispose);
+    await t.press('y');
+    expect((await t.done()).styledScreen, contains('38;5;6m'));
+  });
+}
+
+/// A piped stdin that answers [readLineSync] from [_lines].
+final class _PipedStdin implements Stdin {
+  _PipedStdin(this._lines);
+
+  final List<String> _lines;
+
+  @override
+  bool get hasTerminal => false;
+
+  @override
+  String? readLineSync({
+    Encoding encoding = systemEncoding,
+    bool retainNewlines = false,
+  }) =>
+      _lines.isEmpty ? null : _lines.removeAt(0);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

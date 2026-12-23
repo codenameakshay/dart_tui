@@ -9,6 +9,8 @@ import 'style.dart';
 
 /// One bar of a [BarChartModel].
 final class ChartBar {
+  /// A bar named [label] with the length [value], in [style]. Without a
+  /// [style] it takes the first style of [ChartStyles.series].
   const ChartBar(this.label, this.value, {this.style});
 
   /// The name next to the bar. May hold wide characters and emoji.
@@ -47,15 +49,16 @@ enum BarChartDirection {
 /// A size of 0 or less gives an empty view. When space is short, the values go
 /// first, then the labels, then the axis; the bars stay to the end. Labels are
 /// cut to a third of the width (horizontal) or to the bar (vertical), and
-/// vertical bars show their values only when all of them fit. Bars have a gap of
-/// one cell between them when every bar fits with it.
+/// vertical bars show their values only when all of them fit. Bars have a gap
+/// of one cell between them when every bar fits with it.
 ///
 /// **Data.** Bars always start at zero, and negative values grow the other way
-/// from the axis. A value that is not zero always shows, however small. NaN
-/// has no bar and the value `n/a`; an infinite bar has the full length. Bars
-/// that do not fit are left out from the end, and counted where there is room
-/// for it, as in `+3 more`.
-/// Without bars the chart shows [emptyText].
+/// from the axis. A non-zero value always shows when its side of zero has cells
+/// in the scale, however small; one cell alone holds both sides of zero.
+/// NaN has no bar and the default value `n/a`; an infinite bar fills its side
+/// of the scale. Bars that do not fit are left out from the end, and counted
+/// where there is room for it, as in `+3 more`. Without bars the chart shows
+/// [emptyText].
 ///
 /// **Plain mode.** A program in plain mode prints the chart as it is. Use
 /// [plainText] for a log or a screen reader.
@@ -206,7 +209,11 @@ final class BarChartModel extends Model {
       final below = bar.value < 0;
       final cells = scale.cells(bar.value, below ? _left : _right);
       for (var step = 0; step < cells.length; step++) {
-        final x = below ? zero - 1 - step : zero + axis + step;
+        final x = scale.isShared
+            ? left
+            : below
+                ? zero - 1 - step
+                : zero + axis + step;
         grid.put(x, y, cells[step], style);
       }
       if (right > 0) {
@@ -255,7 +262,11 @@ final class BarChartModel extends Model {
       final below = bar.value < 0;
       final cells = scale.cells(bar.value, below ? _down : _up);
       for (var step = 0; step < cells.length; step++) {
-        final y = below ? zero + axis + step : zero - 1 - step;
+        final y = scale.isShared
+            ? valueRow
+            : below
+                ? zero + axis + step
+                : zero - 1 - step;
         for (var x = 0; x < barWidth; x++) {
           grid.put(left + x, y, cells[step], style);
         }
@@ -351,6 +362,7 @@ final class _BarScale {
     } else if (hi == 0) {
       cells = _size;
     } else if (_size == 1) {
+      _isShared = true;
       cells = down > up ? 1 : 0;
     } else {
       // Pick the integer zero position that maximises the shared bar scale.
@@ -372,10 +384,18 @@ final class _BarScale {
   /// Cells for negative and for positive values.
   late final int below, above;
 
+  /// Whether one cell has to hold both sides of zero.
+  bool get isShared => _isShared;
+  bool _isShared = false;
+
   /// The characters of the bar for [value], from zero outwards, out of the
   /// [steps] of one cell.
   List<String> cells(num value, List<String> steps) {
-    final side = value < 0 ? below : above;
+    final side = isShared
+        ? 1
+        : value < 0
+            ? below
+            : above;
     if (value.isNaN || value == 0 || side == 0 || _perUnit == 0) {
       return const [];
     }

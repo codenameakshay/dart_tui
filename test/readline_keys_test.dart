@@ -57,4 +57,22 @@ void main() {
       expect((m.update(_ctrl('w')).$1 as TextAreaModel).value, 'foo ');
     });
   });
+
+  test('tab does not accept a suggestion that is over charLimit', () {
+    TextInputModel tab(int limit) =>
+        TextInputModel(value: 'ap', suggestions: ['apple'], charLimit: limit)
+            .update(KeyPressMsg(const TeaKey(code: KeyCode.tab)))
+            .$1 as TextInputModel;
+    expect(tab(4).value, 'ap');
+    expect(tab(5).value, 'apple');
+    expect(tab(0).value, 'apple');
+  });
+
+  test('a suggestion over charLimit is not shown and hides no other', () {
+    final input = TextInputModel(
+        value: 'ap', suggestions: ['apple', 'ape'], charLimit: 4);
+    expect(input.matchedSuggestions, ['ape']);
+    expect(stripAnsi(input.view().content), isNot(contains('apple')));
+    expect(input.copyWith(charLimit: 5).matchedSuggestions, ['apple', 'ape']);
+  });
 }

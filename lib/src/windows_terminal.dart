@@ -65,7 +65,22 @@ const int _infinite = 0xFFFFFFFF;
 
 final class _NativeIO extends IOOverrides {}
 
-bool get _isNativeStdin => identical(stdin, _NativeIO().stdin);
+/// Whether stdin is a console, or null when that is not known: off Windows, or
+/// when `stdin` is overridden. `NUL` is not one.
+bool? windowsStdinIsConsole() => Platform.isWindows && _isNativeStdin
+    ? _mode(_stdInputHandle) != null
+    : null;
+
+bool get _isNativeStdin {
+  if (IOOverrides.current == null) return true;
+  final current = stdin;
+  try {
+    return identical(current, _NativeIO().stdin);
+  } on IOException {
+    return false;
+  }
+}
+
 bool get _isNativeStdout => identical(stdout, _NativeIO().stdout);
 
 final DynamicLibrary _k32 = DynamicLibrary.open('kernel32.dll');
@@ -262,7 +277,9 @@ final class WindowsConsoleInput {
   /// The first half of a surrogate pair whose second half has not come yet.
   int? _high;
 
-  /// Whether the last [read] returned a line typed in line mode.
+  /// Whether the last completed [read] came from line mode. Unchanged when
+  /// [read] returns null without reading, and stays true if a line read is
+  /// interrupted or hits EOF.
   bool readLine = false;
 
   /// Whether [holdWindowsConsoleInput] ended the last line read.
@@ -271,11 +288,11 @@ final class WindowsConsoleInput {
   /// The next input: null when nothing came within [timeout] (no limit
   /// without one), and an empty list at the end of input.
   ///
-  /// In raw mode it returns the keys typed so far. In line mode it waits for
-  /// a key without a limit past [timeout], then lets the console edit and
-  /// echo the line until Enter. It returns null when the mode changes between
-  /// raw and line mode while it waits, and when [holdWindowsConsoleInput]
-  /// stopped it.
+  /// In raw mode it returns the keys typed so far. In line mode it waits up
+  /// to [timeout] for a key, then lets the console edit and echo the line
+  /// until Enter with no timeout. It also returns null when [timeout] is set
+  /// and the mode changes between raw and line mode while waiting, or when
+  /// [holdWindowsConsoleInput] stops it.
   List<int>? read([Duration? timeout]) {
     final n = calloc<Uint32>();
     final records = calloc<Uint8>(_inputRecordBytes * _recordBatch);
@@ -562,7 +579,7 @@ bool restoreWindowsConsoleModes(({int input, int output}) modes) {
 
 /// Puts the Windows console **input** handle into raw virtual-terminal mode so
 /// arrow keys, Esc, Shift+Tab, function keys and the mouse arrive as the escape
-/// sequences [TerminalInputDecoder] understands.
+/// sequences `TerminalInputDecoder` understands.
 ///
 /// Flipping Dart's `stdin.lineMode`/`echoMode` alone is not enough on Windows:
 /// it leaves the console in legacy input mode, where those events never reach
@@ -576,8 +593,9 @@ bool restoreWindowsConsoleModes(({int input, int output}) modes) {
 /// turns them on at startup and restores the mode at exit, but a child process
 /// can turn them off in between.
 ///
-/// No-op on non-Windows platforms or when stdin is not a real console. Call it
-/// while entering raw mode; the previous mode is saved for [restoreWindowsVtInput].
+/// No-op off Windows. When stdin is not a console, only the output check
+/// runs. Call it while entering raw mode; the previous input mode is saved
+/// for [restoreWindowsVtInput].
 void enableWindowsVtInput() {
   if (!Platform.isWindows) return;
   final output = _mode(_stdOutputHandle);
@@ -599,8 +617,8 @@ void enableWindowsVtInput() {
   _setConsoleMode(_getStdHandle(_stdInputHandle), next);
 }
 
-/// Restores the console input mode captured by the first [enableWindowsVtInput]
-/// call. No-op on non-Windows platforms or if it was never enabled.
+/// Restores the console input mode saved by the first [enableWindowsVtInput]
+/// call since the last restore. No-op off Windows or when not enabled.
 void restoreWindowsVtInput() {
   if (!Platform.isWindows) return;
   final saved = _savedMode;

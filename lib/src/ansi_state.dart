@@ -7,13 +7,23 @@ const _osc8Close = '\x1b]8;;\x1b\\';
 
 /// A printable grapheme, line break, or zero-width terminal control sequence.
 final class AnsiToken {
+  /// Creates a token for [value], which is [width] cells wide.
   const AnsiToken(this.value, this.width, {this.isControl = false});
 
+  /// The text: one grapheme, a line break, or an escape sequence.
   final String value;
+
+  /// The width in terminal cells. Zero for an escape sequence.
   final int width;
+
+  /// Whether this is a whole escape sequence that a terminal acts on. False
+  /// for text, and for the start of a sequence that is cut short.
   final bool isControl;
 
+  /// Whether the token is a newline (`\n`).
   bool get isNewline => value == '\n';
+
+  /// Whether the token is a plain space.
   bool get isSpace => !isControl && value == ' ';
 }
 
@@ -80,15 +90,16 @@ String stripAnsiSequences(String input) {
   return output.toString();
 }
 
-/// Closes active SGR and OSC 8 state at newlines and reopens it afterwards.
+/// Closes active SGR and OSC 8 state at `\n` newlines and reopens it after.
 ///
 /// Active state is also closed at the end so callers cannot leak it into the
 /// rest of a terminal frame.
 ///
 /// Text that never fully resets opens every earlier style again on each line.
-/// With [limitStyles], lines open only what is still on once that has reached
-/// 256 characters. This changes bytes but not the picture, so the renderers do
-/// not ask for it.
+/// With [limitStyles], once the open SGR sequence reaches 256 characters,
+/// that newline and later ones collapse it via
+/// [AnsiStateTracker.dropEndedStyles] (`keepEnds: true`). Renderers leave it
+/// off to keep the bytes unchanged.
 String balanceAnsiState(String input, {bool limitStyles = false}) {
   if (!input.contains(_escape)) return input;
   final state = AnsiStateTracker();
@@ -117,6 +128,8 @@ final class AnsiStateTracker {
   String? _sgrOpenCache;
   String? _hyperlink;
 
+  /// Records [sequence] when it changes the state: an SGR sequence (colours
+  /// and styles) or an OSC 8 hyperlink. Other sequences are ignored.
   void accept(String sequence) {
     if (_isSgr(sequence)) {
       final parameters = sequence.substring(2, sequence.length - 1);
@@ -164,6 +177,32 @@ final class AnsiStateTracker {
   /// codes, as in `ESC[0;31m`, stays for the same reason.
   void dropEndedStyles({bool keepEnds = false}) {
     if (_sgr.isEmpty) return;
+    _replaceSgr(
+      _formatSgr(_activeSgr(keepEnds: keepEnds), keepEnds: keepEnds),
+    );
+  }
+
+  /// Drops ended SGR styles at the end of a line without clearing hyperlinks.
+  ///
+  /// Clears SGR when no style stays open. Otherwise replaces SGR only when
+  /// keeping end codes makes the sequence shorter.
+  void compactLineEnd() {
+    if (_sgr.isEmpty) return;
+    if (_activeSgr(keepEnds: false).isEmpty) {
+      _replaceSgr('');
+      return;
+    }
+    final compacted = _formatSgr(_activeSgr(keepEnds: true), keepEnds: true);
+    if (compacted.length < sgrOpenSequence.length) _replaceSgr(compacted);
+  }
+
+  void _replaceSgr(String value) {
+    _sgr.clear();
+    if (value.isNotEmpty) _sgr.write(value);
+    _sgrOpenCache = null;
+  }
+
+  Map<int, String> _activeSgr({required bool keepEnds}) {
     final active = <int, String>{}; // Values by what they set.
     void setOff(int key, String value) {
       active.remove(key);
@@ -229,7 +268,11 @@ final class AnsiStateTracker {
         }
       }
     }
-    _sgr.clear();
+    return active;
+  }
+
+  String _formatSgr(Map<int, String> active, {required bool keepEnds}) {
+    if (active.isEmpty) return '';
     final joined = active.values.join(';');
     // tmux ignores a sequence with more than 63 characters or 23 numbers.
     final isTooLong = joined.length > 63 || joined.split(';').length > 23;
@@ -238,22 +281,23 @@ final class AnsiStateTracker {
       // read again.
       final reset = active.length > 1 ? active.remove(0) : null;
       final codes = active.values.join('m\x1b[');
-      if (active.isNotEmpty) {
-        _sgr.write('\x1b[${reset == null ? '' : '$reset;'}${codes}m');
-      }
-    } else if (active.isNotEmpty) {
-      _sgr.write('\x1b[${joined}m');
+      return '\x1b[${reset == null ? '' : '$reset;'}${codes}m';
     }
-    _sgrOpenCache = null;
+    return '\x1b[${joined}m';
   }
 
+  /// What ends the open state: a reset when styles are open, and the end of
+  /// the hyperlink when one is open.
   String get closeSequence =>
       '${_sgr.length == 0 ? '' : '\x1b[0m'}${_hyperlink == null ? '' : _osc8Close}';
 
+  /// The SGR sequence that turns the open styles on again.
   String get sgrOpenSequence => _sgrOpenCache ??= _sgr.toString();
 
+  /// The OSC 8 sequence that reopens the hyperlink, or empty when none is open.
   String get hyperlinkOpenSequence => _hyperlink ?? '';
 
+  /// What reopens the open state: the hyperlink first, then the styles.
   String get openSequence => '$hyperlinkOpenSequence$sgrOpenSequence';
 }
 

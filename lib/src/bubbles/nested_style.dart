@@ -28,8 +28,9 @@ String renderAround(Style style, String text) {
   }));
 }
 
-/// [style], or a faint version of it where its text colour is not written, such
-/// as with `NO_COLOR`.
+/// [style], or a faint copy when it has a text colour that is not written
+/// under its active profile (such as with `NO_COLOR`) and [Style.isDim] is
+/// unset.
 ///
 /// For text that needs to look different, such as a placeholder. Faint on top
 /// of a muted colour is too dark: many terminals draw it at half brightness.

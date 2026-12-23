@@ -7,26 +7,48 @@ export const guides: DocEntry[] = [
     category: "guides",
     order: 0,
     featured: true,
-    isNew: true,
     tagline: "Install the dart_tui command and make a working app with tests.",
     description:
       "`dart_tui create` asks three questions and writes a starter project that runs, passes `dart analyze` and has tests. Pick a script, a CLI with commands, or a full-screen app.",
-    gif: "create.gif",
+    gif: "start.gif",
     blocks: [
       { type: "heading", text: "Install and create" },
       {
-        type: "code",
-        lang: "bash",
-        code: `dart pub global activate dart_tui && dart_tui create`,
+        type: "compare",
+        items: [
+          {
+            label: "zsh or bash",
+            lang: "bash",
+            code: `dart pub global activate dart_tui
+export PATH="$PATH:$HOME/.pub-cache/bin"
+dart_tui create`,
+          },
+          {
+            label: "PowerShell",
+            lang: "powershell",
+            code: `dart pub global activate dart_tui
+$env:PATH += ";$env:LOCALAPPDATA\\Pub\\Cache\\bin"
+dart_tui create`,
+          },
+        ],
       },
       {
         type: "prose",
-        md: "If your shell cannot find `dart_tui`, add pub's bin directory to your `PATH` (`dart pub global activate` prints it). The wizard asks for the project name, the starter and whether to run `git init`. Then it writes the files, runs `dart pub get` and prints the next steps:",
+        md: "The second line lets the shell find `dart_tui`, in this window only. To keep it, add that line to the file that your shell reads at the start: `~/.zshrc`, `~/.bashrc`, or the file that `$PROFILE` names in PowerShell. If you moved pub's cache, use the folder that the first command prints.",
+      },
+      {
+        type: "prose",
+        md: "The wizard asks for the project name, the starter and whether to run `git init`. Then it writes the files, runs `dart pub get` and prints the next steps. For the `app` starter:",
       },
       {
         type: "code",
         lang: "bash",
-        code: `cd my_app\ndart run\ndart test`,
+        code: `cd my_app\ndart_tui dev    # run it, and reload it when you save\ndart test`,
+      },
+      { type: "heading", text: "Change it while it runs" },
+      {
+        type: "prose",
+        md: "Keep the app open that you started with `dart_tui dev`. Tick an item with Enter. Then change the title `Checklist` in `lib/my_app.dart` and save. The screen shows the new title, and the item stays ticked. [Hot reload](/guides/hot-reload) says what a reload keeps.",
       },
       { type: "heading", text: "The starters" },
       {
@@ -35,7 +57,7 @@ export const guides: DocEntry[] = [
         rows: [
           ["`script`", "One file in `bin/` that asks with `Logger` prompts and prints a result. Its test answers the prompts with `TuiTester`.", "`dart run`"],
           ["`cli`", "A `CliRunner` app with two commands in one category, a progress line, styled `--help`, `--plain`, `--no-color` and shell completions. Its tests check the help and run a command.", "`dart run my_app --help`"],
-          ["`app`", "A full-screen `Program`: a checklist with a help bar and quit keys. Its tests press keys with `TuiTester` and read the screen.", "`dart run`"],
+          ["`app`", "A full-screen `Program`: a checklist with a help bar and quit keys. Its tests press keys with `TuiTester` and read the screen. In a pipe, it draws nothing until it ends. See [Pipes, CI and Windows](/guides/pipes-ci-and-windows).", "`dart run`"],
         ],
       },
       {
@@ -56,7 +78,7 @@ export const guides: DocEntry[] = [
         type: "table",
         headers: ["Flag", "Meaning"],
         rows: [
-          ["`-t, --template`", "`script`, `cli` or `app`."],
+          ["`-t, --template`", "`script`, `cli` or `app`. `--starter` is another name for it."],
           ["`--name`", "The package name. The default is made from the directory name (`My-App` becomes `my_app`)."],
           ["`--[no-]git`", "Run `git init` (default on)."],
           ["`--[no-]pub-get`", "Run `dart pub get` (default on)."],
@@ -66,12 +88,12 @@ export const guides: DocEntry[] = [
       },
       {
         type: "prose",
-        md: "In a pipe, in CI or with `--plain`, it never prompts. A missing directory or `--template` then exits with code 64 and names what is missing.",
+        md: "In a pipe, in CI or with `--plain`, it never prompts. A missing directory or `--template` then exits with code 64 and names what is missing. The exit code is the number that a program gives back to the shell: 0 means that all went well.",
       },
       { type: "heading", text: "Safety" },
       {
         type: "prose",
-        md: "The name must be a valid Dart package name, not a reserved word and not `dart_tui`. A directory that is not empty is refused (exit 73) unless you pass `--force`. Even then nothing is deleted: the starter's files are added or overwritten, and each one is listed. When `dart pub get` or `git init` fails, the files stay, the command's output and the command to run again are printed, and the exit code is 1.",
+        md: "The name must be a valid Dart package name and not a reserved word. It cannot be underscores only, or the name of a dependency of the starter, such as `dart_tui`, `lints` or `test`. A directory that is not empty is refused (exit 73) unless you pass `--force`. Even then nothing is deleted: the starter's files are added or overwritten, and each one is listed. When `dart pub get` or `git init` fails, the files stay, the command's output and the command to run again are printed, and the exit code is 1.",
       },
       {
         type: "prose",
@@ -84,7 +106,6 @@ export const guides: DocEntry[] = [
     name: "Hot reload with dart_tui dev",
     category: "guides",
     order: 0.5,
-    isNew: true,
     tagline: "Save a file and the running app redraws with the new code. Its state stays.",
     description:
       "`dart_tui dev` runs your app with the Dart VM service on, watches your code, and reloads it when you save. The model is kept, so a counter at 5 is still 5 after you change the view.",
@@ -102,12 +123,16 @@ export const guides: DocEntry[] = [
       },
       { type: "heading", text: "What a reload keeps" },
       {
+        type: "prose",
+        md: "After you save, the app draws itself again. No message says so: you see the change, or nothing. If you see nothing, look for your change in this table.",
+      },
+      {
         type: "table",
         headers: ["You change", "After you save"],
         rows: [
           ["`view()`", "The next frame uses the new code. The app redraws at once."],
           ["`update()`", "The next message uses the new code."],
-          ["Fields of the model, global variables, static fields", "They keep their values. The model object is the same object, so the state survives."],
+          ["Fields of the model, global variables, static fields", "They keep their values, so you do not see a new default. For example, an item that you add to the default list of the starter shows only after a restart."],
           ["`init()`", "It does not run again. Restart the app (quit and run `dart_tui dev` again) to run it."],
           ["A field added to or removed from a class, an enum, generic type parameters", "The VM can refuse some of these changes. Then the app restarts with the new code, its state is lost, and the banner shows `restarted: <reason>`."],
           ["Code with a compile error", "Nothing changes. The app keeps running the old code, and the banner shows the first error."],
@@ -117,7 +142,7 @@ export const guides: DocEntry[] = [
       { type: "heading", text: "Errors" },
       {
         type: "prose",
-        md: "On a compile error, a one-line banner at the bottom of the app shows the log path and the first error, for example `Compile error (.dart_tool/dart_tui/dev.log): bin/app.dart:12:30: Expected ';' after this.` The log file has the full compiler output. Fix the error and save: the banner goes away and the app reloads.",
+        md: "On a compile error, a one-line banner at the bottom of the app shows the first error and the path of the log file, for example `Compile error: bin/app.dart:12:30: Expected ';' after this. (.dart_tool/dart_tui/dev.log)`. The log file has the full compiler output. Fix the error and save: the banner goes away and the app reloads.",
       },
       { type: "heading", text: "Quitting" },
       {
@@ -142,7 +167,6 @@ export const guides: DocEntry[] = [
     name: "Inspect a running app",
     category: "guides",
     order: 0.6,
-    isNew: true,
     tagline: "Watch the messages, commands and frames of your app in a second terminal.",
     description:
       "`dart_tui devtools` shows what a running app does: each message with its update time, each command with its result and the message that caused it, and each frame with its times and bytes.",
@@ -153,6 +177,10 @@ export const guides: DocEntry[] = [
         type: "code",
         lang: "bash",
         code: `dart_tui dev         # terminal 1\ndart_tui devtools    # terminal 2, in the same directory`,
+      },
+      {
+        type: "prose",
+        md: "If the second terminal cannot find `dart_tui`, run the `PATH` line from [Get started](/guides/get-started#install-and-create) there too.",
       },
       {
         type: "prose",
@@ -215,6 +243,11 @@ export const guides: DocEntry[] = [
         type: "prose",
         md: "`dart_tui devtools --plain`, or a pipe, prints one line per event and exits when the app ends.",
       },
+      { type: "heading", text: "In a small terminal" },
+      {
+        type: "prose",
+        md: "`devtools` cuts long rows at the edge of the window. Make the window wider, or open the details with `enter`.",
+      },
       { type: "heading", text: "Limits" },
       {
         type: "prose",
@@ -231,14 +264,14 @@ export const guides: DocEntry[] = [
     featured: true,
     tagline: "Add dart_tui to your project and render your first view.",
     description:
-      "dart_tui is a pure-Dart package on pub.dev with no native build step. Add it, import it, and run a `Program`.",
+      "Add dart_tui to a project you already have. It is on pub.dev, is written in Dart only, and needs no native build step. For a new project, [dart_tui create](/guides/get-started) is quicker.",
     blocks: [
       { type: "heading", text: "Add the dependency" },
       { type: "prose", md: "Add dart_tui to your `pubspec.yaml`:" },
       {
         type: "code",
         lang: "yaml",
-        code: `dependencies:\n  dart_tui: ^3.6.0`,
+        code: `dependencies:\n  dart_tui: ^3.7.0`,
       },
       { type: "prose", md: "Then fetch it:" },
       { type: "code", lang: "bash", code: `dart pub get` },
@@ -251,16 +284,21 @@ export const guides: DocEntry[] = [
       },
       {
         type: "prose",
-        md: "**Windows.** dart_tui runs in Windows Terminal and in the classic console on Windows 11. CI drives it in a real Windows console: keys, emoji, resizing, prompts, child processes, `dart_tui create`, `dart_tui dev` and `dart_tui devtools`. Windows 10 is not tested. In Git Bash, set `MSYS=enable_pcon`; without it, programs do not get a real console.",
+        md: "**Windows.** dart_tui runs in Windows Terminal and in the classic console on Windows 11. CI drives it in a real Windows console: keys, emoji, resizing, prompts, child processes, `dart_tui create`, `dart_tui dev` and `dart_tui devtools`. Windows 10 is not tested. In Git Bash, set `MSYS=enable_pcon`. Without it, programs do not get a real console.",
       },
       {
         type: "prose",
         md: "Not sure dart_tui is the right package? See [Choosing a Dart terminal package](/guides/choosing-a-dart-terminal-package).",
       },
-      { type: "heading", text: "Quick start" },
+      { type: "heading", text: "From an older version" },
       {
         type: "prose",
-        md: "Every app is a `Program` running a `Model`. Here's a self-contained counter that ticks once a second and quits at 5:",
+        md: "- **From 2.x to 3.0:** Ctrl+C and Ctrl+Z reach `update` as keys, so your app decides what they do. Each Unicode code point is one key event. Timers and forms check their arguments when you create them. `View.setContent` is gone: assign `view.content`. Default stdin belongs to the main isolate, so pass `withInput` in other isolates. `SIGTERM` quits cleanly. `meta` is no longer a dependency.\n- **From 1.x to 2.0:** `TeaModel`, `LegacyKeyMsg`, `TuiStyle` and `ProgramOptions` are gone. Use `Model`, `KeyPressMsg` or `KeyMsg`, `Style`, and `Program(options: [...])`.\n\nThe [changelog](/changelog) has the full notes for each version.",
+      },
+      { type: "heading", text: "A first program" },
+      {
+        type: "prose",
+        md: "Every app is a `Program` that runs a `Model`. This one counts once a second and ends at 5:",
       },
       {
         type: "code",
@@ -315,7 +353,7 @@ final class _TickMsg extends Msg {}`,
     featured: true,
     tagline: "The Elm-style architecture at the heart of dart_tui.",
     description:
-      "dart_tui uses the same architecture as Elm and Bubble Tea: immutable state, a pure update function, and a pure view. This makes UIs predictable and trivially testable.",
+      "dart_tui uses the same architecture as Elm and Bubble Tea: immutable state, a pure update function, and a pure view. You can test a screen by calling `update` and reading `view`.",
     blocks: [
       { type: "heading", text: "The loop" },
       {
@@ -341,31 +379,48 @@ final class _TickMsg extends Msg {}`,
           ["Msg", "A tagged event: key press, window resize, tick or custom data."],
           ["Cmd", "FutureOr<Msg?> Function() — an async side-effect that delivers one message back."],
           ["View", "Declared output string plus optional cursor position, mouse mode and window title."],
-          ["Program", "Owns the event loop, terminal raw mode, renderer and signal handling."],
+          ["Program", "Owns the event loop, the renderer, the signals and the raw mode of the terminal. In raw mode, a program gets each key at once, and the terminal does not show it."],
         ],
       },
       {
         type: "prose",
-        md: "`update` is a **pure function**: given the current model and a message, it returns a new model and an optional command. It never mutates state or touches the terminal directly — that's what makes it testable.",
+        md: "`update` is a **pure function**: it gets the current model and a message, and returns a new model and an optional command. It does not change the old model and does not write to the terminal.",
       },
       { type: "heading", text: "Returning a value (prompt-style)" },
       {
         type: "prose",
-        md: "A model can implement `OutcomeModel<T>` to return a value when it exits — the basis for prompts:",
+        md: "A model that extends `OutcomeModel<T>` gives a value back when it ends. The prompts are built this way. After Esc, `ask()` gives `null`:",
       },
       {
         type: "code",
         lang: "dart",
-        code: `abstract class OutcomeModel<T> implements Model {
-  T? get outcome; // non-null → program exits and returns this value
+        code: `final class YesOrNo extends OutcomeModel<bool> {
+  YesOrNo([this.outcome]);
+
+  @override
+  final bool? outcome; // The program ends when this is not null.
+
+  @override
+  Cmd? init() => null;
+
+  @override
+  (Model, Cmd?) update(Msg msg) => switch (msg) {
+        KeyPressMsg(key: 'y') => (YesOrNo(true), null),
+        KeyPressMsg(key: 'n') => (YesOrNo(false), null),
+        KeyPressMsg(key: 'esc' || 'ctrl+c') => (this, () => quit()),
+        _ => (this, null),
+      };
+
+  @override
+  View view() => newView('Go on? y/n');
 }
 
-final String? result = await Program().runForResult<String>(MyPromptModel());`,
+Future<bool?> ask() => Program().runForResult<bool>(YesOrNo());`,
       },
       {
         type: "callout",
         variant: "note",
-        md: "Because `update` is pure, you can unit-test your UI by feeding it messages and asserting on the returned model — no terminal required.",
+        md: "Because `update` is pure, you can unit-test your UI by feeding it messages and asserting on the returned model, with no terminal. [Testing your app](/guides/testing) shows a tester that also runs the commands.",
       },
     ],
     related: ["installation", "commands", "architecture"],
@@ -377,38 +432,42 @@ final String? result = await Program().runForResult<String>(MyPromptModel());`,
     order: 3,
     tagline: "Run async work and control the terminal with Cmd.",
     description:
-      "A `Cmd` is a `FutureOr<Msg?> Function()` — fire-and-forget async work whose result arrives back as the next message. Commands are how you do timers, HTTP, subprocesses and terminal control without breaking purity.",
+      "A `Cmd` is a function that returns a message, now or later: `FutureOr<Msg?> Function()`. Return one from `update` or `init` for a timer, a request, another program or a change to the terminal. Its result comes back to `update` as a message.",
     blocks: [
       { type: "heading", text: "Built-in helpers" },
       {
         type: "code",
         lang: "dart",
-        code: `Msg quit()
-Msg interrupt()
-Cmd tick(Duration d, Msg Function(DateTime) fn)       // one-shot delay
-Cmd every(Duration d, Msg Function(DateTime) fn)      // repeating, wall-clock aligned
-Cmd? batch(List<Cmd?> cmds)                           // concurrent
-Cmd? sequence(List<Cmd?> cmds)                        // sequential
-Cmd execProcess(String exe, List<String> args, {...}) // external process
-Msg requestBackgroundColor()                          // fire OSC 11 query manually`,
+        code: `quit; // end the program
+interrupt; // also ends the program and sends InterruptMsg instead of QuitMsg
+tick(const Duration(seconds: 1), (time) => TickMsg(time)); // once
+every(const Duration(seconds: 1), (time) => TickMsg(time)); // once, on the next full second. Return it again for more
+batch([image.init(), requestBackgroundColor]); // both at the same time
+sequence([setWindowTitle('Saving'), quit]); // one after the other
+execProcess('vim', ['notes.txt']); // give the terminal to another program
+requestBackgroundColor; // the answer is a BackgroundColorMsg`,
       },
       { type: "heading", text: "Terminal control" },
       {
         type: "code",
         lang: "dart",
-        code: `Msg enterAltScreen()       // switch to alt screen buffer
-Msg exitAltScreen()        // return to primary screen
-Msg hideCursor()           // hide terminal cursor
-Msg showCursor()           // show terminal cursor
-Cmd setWindowTitle(title)  // set window/tab title via OSC
-Msg clearScrollArea()      // clear the screen (inline: only the view)
-Cmd scrollUp([int n = 1])  // scroll up n lines (alt screen only)
-Cmd scrollDown([int n = 1])// scroll down n lines (alt screen only)`,
+        code: `enterAltScreen; // take over the screen
+exitAltScreen; // go back to the shell's screen
+hideCursor;
+showCursor;
+setWindowTitle('Notes'); // the title of the window or tab
+clearScrollArea; // clear the screen, or only the view when inline
+scrollUp(3); // only on the alternate screen
+scrollDown(3);`,
+      },
+      {
+        type: "prose",
+        md: "A name without parentheses, such as `quit`, is the command itself. `batch` and `sequence` skip `null` in their lists. `scrollUp()` and `scrollDown()` move one line. `execProcess` also takes `environment`, `inheritStdio` and `onExit`. A terminal that does not know its background colour sends no answer.",
       },
       {
         type: "callout",
         variant: "note",
-        md: "Commands are fire-and-forget: dart_tui runs them off the event loop and enqueues their returned `Msg` when they complete. Return `batch([...])` to run several at once, or `sequence([...])` to chain them.",
+        md: "dart_tui starts each command without blocking `update` and queues its returned `Msg` when it completes. Commands still run on the same Dart isolate, so slow synchronous work blocks the UI. Return `batch([...])` to run several at once, or `sequence([...])` to chain them.",
       },
     ],
     related: ["mvu-architecture", "program-options"],
@@ -420,7 +479,7 @@ Cmd scrollDown([int n = 1])// scroll down n lines (alt screen only)`,
     order: 4,
     tagline: "Configure the runtime — alt screen, mouse, FPS, focus and more.",
     description:
-      "Configure a `Program` with one composable `options` list for renderer behavior, input tracking and message filtering.",
+      "Configure a `Program` with one composable `options` list for renderer behaviour, input tracking and message filtering. Each helper returns a `ProgramOption`.",
     blocks: [
       { type: "heading", text: "Configuring a Program" },
       {
@@ -431,7 +490,7 @@ Cmd scrollDown([int n = 1])// scroll down n lines (alt screen only)`,
     withFps(60),              // default 60, max 120
     withCellRenderer(),       // cell-level diff (less flicker on older terminals)
     withAltScreen(),          // enter alternate screen buffer
-    withHideCursor(),         // hide terminal cursor
+    withHideCursor(false),    // cursor is hidden by default. Pass false to keep it visible
     withTickInterval(const Duration(milliseconds: 100)), // global tick rate
     withMouseCellMotion(),    // enable button-event mouse tracking
     withMouseAllMotion(),     // enable all-motion mouse tracking
@@ -452,14 +511,30 @@ Cmd scrollDown([int n = 1])// scroll down n lines (alt screen only)`,
           ["withFps(n)", "Cap screen output frame rate (default 60, max 120)."],
           ["withCellRenderer()", "Use the cell-level diff renderer for older terminals."],
           ["withAltScreen()", "Render on the alternate screen buffer."],
-          ["withHideCursor()", "Hide the terminal cursor."],
+          ["withHideCursor([hide])", "Hide the terminal cursor (default true). Pass `false` to keep it visible."],
           ["withTickInterval(duration)", "Deliver TickMsg values on a fixed interval."],
           ["withMouseCellMotion() / withMouseAllMotion()", "Enable mouse tracking."],
           ["withReportFocus()", "Deliver FocusMsg / BlurMsg on focus changes."],
-          ["withWindowSize(w, h)", "Inject a fixed window size (handy in tests)."],
+          ["withWindowSize(w, h)", "Inject a fixed window size, for tests."],
+          ["withoutRenderer()", "Disable terminal output, for tests."],
           ["withLogFile(file)", "Append renderer output to a file."],
           ["withFilter(fn)", "Intercept, transform or suppress messages globally."],
         ],
+      },
+      { type: "heading", text: "Inline mode" },
+      {
+        type: "prose",
+        md: "Without `withAltScreen()`, a program draws inline: its view starts on the row of the cursor, below your shell history, and redraws in place. Text from `println` goes above the view and stays in the history. When the program ends, its last frame stays on the screen and the shell prompt comes back below it. So `promptSelect` and then `promptInput` leave their answers one below the other.",
+      },
+      { type: "gif", src: "inline.gif", caption: "Prompts that draw inline, below the shell history" },
+      {
+        type: "prose",
+        md: "A view that is taller than the terminal shows its last rows, and lines wider than the terminal are cut off. Known limit: some terminals wrap old lines again when you make the window narrower. Then rows of an old frame can stay above the view.",
+      },
+      {
+        type: "callout",
+        variant: "note",
+        md: "To give the program its own input, pass a stream to `withInput`, or `withInput(null)` for no input.",
       },
     ],
     related: ["commands", "architecture"],
@@ -472,7 +547,7 @@ Cmd scrollDown([int n = 1])// scroll down n lines (alt screen only)`,
     featured: true,
     tagline: "Lipgloss-inspired, composable, immutable text styling.",
     description:
-      "All styling is composable and immutable, inspired by Lipgloss. Compose a `Style` with colors, attributes, borders, padding, width and alignment, then `.render(text)`.",
+      "All styling is composable and immutable, inspired by Lipgloss. Compose a `Style` with colours, attributes, borders, padding, width and alignment, then `.render(text)`.",
     gif: "border_style.gif",
     blocks: [
       { type: "heading", text: "A styled block" },
@@ -500,18 +575,18 @@ final box = const Style(
       { type: "heading", text: "Border styles" },
       {
         type: "prose",
-        md: "Seven border variants, plus per-character coloring, an embedded title and per-side visibility flags:",
+        md: "These are the borders. A border can also have a title, a foreground or background colour (`borderForeground` and `borderBackground`), and only some of its sides:",
       },
       {
         type: "code",
         lang: "dart",
-        code: `Border.box      // ┌─┐ └─┘ │
-Border.rounded  // ╭─╮ ╰─╯ │
-Border.thick    // ┏━┓ ┗━┛ ┃
-Border.double   // ╔═╗ ╚═╝ ║
-Border.normal   // +--+ | (ASCII-only)
-Border.hidden   // space-padded (preserves geometry)
-Border.none     // no border
+        code: `Border.box;      // ┌─┐ └─┘ │
+Border.rounded;  // ╭─╮ ╰─╯ │
+Border.thick;    // ┏━┓ ┗━┛ ┃
+Border.double;   // ╔═╗ ╚═╝ ║
+Border.normal;   // +--+ | (ASCII-only)
+Border.hidden;   // space-padded (preserves geometry)
+Border.none;     // no border
 
 // Draw only specific sides
 style.withBorderSides(showLeft: false, showRight: false);
@@ -520,16 +595,20 @@ Border.rounded.sidesOnly;`,
       },
       { type: "heading", text: "SGR text attributes" },
       {
+        type: "prose",
+        md: "SGR is the name of the escape codes that make text bold, italic or coloured.",
+      },
+      {
         type: "code",
         lang: "dart",
-        code: `const Style(isBold: true)          // bold
-const Style(isDim: true)           // dim / faint
-const Style(isItalic: true)        // italic
-const Style(isUnderline: true)     // underline
-const Style(isStrikethrough: true) // strikethrough
-const Style(isReverse: true)       // swap fg/bg
-const Style(isBlink: true)         // blinking text
-const Style(isOverline: true)      // overline decoration`,
+        code: `const Style(isBold: true);          // bold
+const Style(isDim: true);           // dim / faint
+const Style(isItalic: true);        // italic
+const Style(isUnderline: true);     // underline
+const Style(isStrikethrough: true); // strikethrough
+const Style(isReverse: true);       // swap fg/bg
+const Style(isBlink: true);         // blinking text
+const Style(isOverline: true);      // overline decoration`,
       },
       { type: "gif", src: "sgr_attrs.gif", caption: "SGR attributes and Style.inherit()" },
       { type: "heading", text: "Style inheritance" },
@@ -565,7 +644,6 @@ final mid = place(termWidth, termHeight, Align.center, AlignVertical.middle, con
     name: "Themes",
     category: "guides",
     order: 5.5,
-    isNew: true,
     featured: true,
     tagline: "One theme for a whole app, on light and dark terminals.",
     description:
@@ -575,7 +653,7 @@ final mid = place(termWidth, termHeight, Align.center, AlignVertical.middle, con
       {
         type: "code",
         lang: "dart",
-        code: `const theme = Theme.auto; // or Theme.githubLight, Theme.nord, ...
+        code: `static const theme = Theme.auto; // or Theme.githubLight, Theme.nord, ...
 final list = ListModel(items: items, styles: theme.listStyles);
 final form = Form(groups, styles: theme.formStyles);
 
@@ -596,17 +674,22 @@ View view() => theme.paint(
       { type: "heading", text: "What a theme gives you" },
       {
         type: "prose",
-        md: "- `theme.listStyles`, `tableStyles`, `inputStyles`, `chartStyles`, `formStyles`, `modalStyles` and so on: the styles of each styled component.\n- `theme.pane(focused: true)`: a bordered box. The focused one also has another border shape, so it shows without colour. Call it in `view`.\n- `theme.paint(view)`: the theme's background and text colour for the whole terminal while the app runs. Use it with `withAltScreen()` only; it does nothing for `Theme.auto`.\n- `Theme.builtIn`: all eight, for a switcher.",
+        md: "- `theme.listStyles`, `tableStyles`, `inputStyles`, `chartStyles`, `formStyles`, `modalStyles` and so on: the styles of each styled component.\n- `theme.pane(focused: true)`: a bordered box. The focused one also has another border shape, so it shows without colour. Call it in `view`.\n- `theme.paint(view)`: the theme's background and text colour for the whole terminal while the app runs. Use it with `withAltScreen()` only. It does nothing for `Theme.auto`.\n- `Theme.builtIn`: all eight, for a switcher.",
       },
       { type: "heading", text: "Switch while the app runs" },
       {
         type: "prose",
         md: "Give each component its new styles: `list.withStyles(next.listStyles)`. It keeps the cursor and the rest of the component's state. An open modal keeps its content's styles until you open it again. `TextInputModel`, `TextAreaModel` and `TableModel` have `copyWith(styles: ...)`. Dialogs, palettes and status bars get their styles when you make them.",
       },
+      { type: "heading", text: "In a pipe and in a small terminal" },
+      {
+        type: "prose",
+        md: "Plain text has no colours, so a theme changes nothing in a pipe. With `NO_COLOR`, the focused pane still shows by the shape of its border. A theme has no sizes: your layout decides what a small window shows.",
+      },
       { type: "heading", text: "Limits" },
       {
         type: "prose",
-        md: "- `Theme.auto` learns the background after the first frame. In a terminal that does not answer, `COLORFGBG` decides, and without it the background counts as dark.\n- A program asks once. To notice a later change, send `requestBackgroundColor()` again, for example when the window gets the focus, but not while another theme is painted.\n- Themes do not set the colours of markdown yet. It follows light and dark on its own.\n- Nord, Dracula and Catppuccin Mocha keep their known colours, except for muted text in Nord. Some of them have a low contrast, such as muted text in Dracula.\n- The file picker has no styles. It uses the terminal's text colour.",
+        md: "- `Theme.auto` learns the background after the first frame. In a terminal that does not answer, `COLORFGBG` decides, and without it the background counts as dark.\n- A program asks once. To notice a later change, return `requestBackgroundColor` from `update`, for example on `FocusMsg`, but not while another theme is painted.\n- Themes do not set the colours of markdown yet. It follows light and dark on its own.\n- Nord, Dracula and Catppuccin Mocha keep their known colours, except for muted text in Nord. Some of them have a low contrast, such as muted text in Dracula.\n- The file picker has no styles. It uses the terminal's text colour.",
       },
     ],
     related: ["styling", "colors-and-gradients", "colour-and-terminals"],
@@ -702,7 +785,7 @@ final banner = gradientBackground('  Welcome!  ', [
       { type: "heading", text: "Light and dark backgrounds" },
       {
         type: "prose",
-        md: "`AdaptiveColor` picks its `light` or `dark` value. It uses the style's own background when the style has one. If not, it uses `Style.hasDarkBackground`. That value starts from `COLORFGBG` (for example `15;0` is dark) and is otherwise dark. The `Program` asks the terminal for its background colour at startup (OSC 11). When the reply arrives as `BackgroundColorMsg`, the `Program` updates `Style.hasDarkBackground` before your `update` sees the message, so the next frame uses the correct variant.",
+        md: "`AdaptiveColor` picks its `light` or `dark` value. It uses the style's own background when the style has one. If not, it uses `Style.hasDarkBackground`. That value starts from `COLORFGBG` (for example `15;0` is dark) and is otherwise dark. The `Program` asks the terminal for its background colour at startup (OSC 11, `\\x1b]11;?\\x07`). When the reply arrives as `BackgroundColorMsg`, the `Program` updates `Style.hasDarkBackground` before your `update` sees the message, so the next frame uses the correct variant.",
       },
       {
         type: "code",
@@ -834,6 +917,10 @@ await Program(options: [
 # stdout is a pipe: the form is plain, and you type the answers
 dart run example/form.dart | cat`,
       },
+      {
+        type: "prose",
+        md: "The questions go to stdout, like the result of your program. In `name=$(dart run bin/app.dart)`, the variable then holds both. If another program reads your output, take the answers from flags and ask nothing, or write the result to a file that the user names.",
+      },
       { type: "heading", text: "Force it on or off" },
       {
         type: "code",
@@ -851,7 +938,7 @@ dart run example/form.dart | cat`,
       {
         type: "callout",
         variant: "warn",
-        md: "End of input cancels. When stdin closes, a helper returns `null`, like `Esc`, and `Form.run` returns `null`. It does not hang and it does not loop. Check for `null` in scripts.",
+        md: "The end of the input cancels. A prompt helper returns `null`, like `Esc`. `Form.run` returns `null` in plain mode, which is also what `</dev/null`, or `NUL` on Windows, gives in a terminal. Check for `null` in scripts. Outside plain mode, a form goes on waiting, for example when you gave it an input stream of your own and that closes.",
       },
       { type: "heading", text: "Custom programs" },
       {
@@ -977,6 +1064,11 @@ void main() {
         variant: "note",
         md: "Each input call completes once the program has handled the message, so `screen` is current right after `await t.press(...)`. Commands still run asynchronously: use `waitFor` for what they send back.",
       },
+      {
+        type: "callout",
+        variant: "note",
+        md: "`t.screen` has no escape codes. A `CaptureSink` can have them: text that your app styles itself keeps its codes, because a `Style` does not know where the text goes. Compare `stripAnsi(out.text)`. `stripAnsi` is in `package:dart_tui/dart_tui.dart`.",
+      },
       { type: "heading", text: "Test a form or a prompt" },
       {
         type: "prose",
@@ -1080,6 +1172,10 @@ await t.waitFor((screen) => screen != first);`,
       "`package:dart_tui/cli.dart` has a `Logger` shaped like mason_logger's. This guide maps each call of mason_logger, interact and prompts to its dart_tui equivalent, lists every difference, and says where there is no equivalent.",
     gif: "cli_logger.gif",
     blocks: [
+      {
+        type: "prose",
+        md: "Not sure yet that you want to move? [Choosing a Dart terminal package](/guides/choosing-a-dart-terminal-package) says when mason_logger or another package is the better choice.",
+      },
       { type: "heading", text: "The short version" },
       {
         type: "prose",
@@ -1230,7 +1326,7 @@ int select(String prompt, List<String> options) {
           ["`Input(validator:)` with `ValidationError`", "No equivalent in `promptInput`", "Ask again in a loop, or use `Field.input(validate:)` in a `Form`."],
           ["`Confirm(prompt:, defaultValue:).interact()`", "`await promptConfirm(prompt, defaultValue: ...)`, or `promptConfirmSync(...)` with no `await`", "`defaultValue` is `false` unless set. There is no \"no default\" mode, so Enter always answers."],
           ["`Confirm(waitForNewLine:)`", "No equivalent", "In the TUI, `y` and `n` answer at once."],
-          ["`Select(prompt:, options:, initialIndex:).interact()`", "`await promptSelect(options, title: prompt, initial: index)`", "interact returns the index. `promptSelect` returns the chosen string: use `options.indexOf(answer)` if you need the index. The cursor does not wrap. An empty list returns `null`."],
+          ["`Select(prompt:, options:, initialIndex:).interact()`", "`await promptSelect(options, title: prompt, initial: index)`", "interact returns the index. `promptSelect` returns the chosen string: use `options.indexOf(answer)` if you need the index. An empty list returns `null`."],
           ["`MultiSelect(prompt:, options:, defaults:).interact()`", "`await promptMultiSelect(options, title: prompt, initial: {0, 2})`", "`defaults` is a `List<bool>`. `initial` is a `Set<int>` of indexes. The result is a list of strings in list order, not indexes."],
           ["`Password(prompt:).interact()`", "`await promptInput(prompt, hidden: true)`", "Shows `•` for each character."],
           ["`Password(confirmation: true)`", "No equivalent", "Call `promptInput(hidden: true)` twice and compare the answers."],
@@ -1256,7 +1352,9 @@ bool promptBool(String message, {bool defaultsTo = false}) =>
     promptConfirmSync(message, defaultValue: defaultsTo) ?? defaultsTo;
 
 String promptString(String message, {String? defaultsTo}) =>
-    promptInputSync(message, defaultValue: defaultsTo ?? '') ?? defaultsTo ?? '';`,
+    promptInputSync(message, defaultValue: defaultsTo ?? '') ??
+    defaultsTo ??
+    '';`,
       },
       {
         type: "table",
@@ -1394,7 +1492,7 @@ Future<void> main(List<String> args) {
       { type: "heading", text: "Port an args app" },
       {
         type: "prose",
-        md: "Keep `args` in your `pubspec.yaml`. You still use `ArgParser` and `ArgResults` from it. dart_tui needs `args: ^2.5.0`, the lowest version with `ArgResults.flag` and `ArgResults.option`.",
+        md: "Keep `args` in your `pubspec.yaml`. You still use `ArgParser` and `ArgResults` from it. Import `package:args` only when you name its types, such as `ArgResults`. dart_tui needs `args: ^2.5.0`, the lowest version with `ArgResults.flag` and `ArgResults.option`.",
       },
       {
         type: "code",
@@ -1440,6 +1538,61 @@ Future<void> main(List<String> args) {
         variant: "note",
         md: "A `CliCommand` that is not added to a `CliRunner` throws a `StateError` when you read `logger`.",
       },
+      { type: "heading", text: "Your own colours, and prompts without a user" },
+      {
+        type: "prose",
+        md: "This tool colours one word and asks a question when a flag is missing. `Style` is in `package:dart_tui/dart_tui.dart`, so it needs a second import.",
+      },
+      {
+        type: "code",
+        lang: "dart",
+        code: `import 'package:dart_tui/cli.dart';
+import 'package:dart_tui/dart_tui.dart';
+
+const _good = Style(foreground256: 2, isBold: true);
+
+Future<void> main(List<String> args) =>
+    (CliRunner<int>('tool', 'Ships projects.')..addCommand(DeployCommand()))
+        .runAndExit(args);
+
+class DeployCommand extends CliCommand<int> {
+  DeployCommand() {
+    argParser.addOption('to', allowed: ['staging', 'production']);
+  }
+
+  @override
+  String get name => 'deploy';
+  @override
+  String get description => 'Upload the build.';
+
+  @override
+  Future<int> run() async {
+    var target = argResults!.option('to');
+    target ??= await promptSelect(
+      ['staging', 'production'],
+      title: 'Where to?',
+      options: [if (logger.isPlain) withPlainMode()], // for --plain
+    );
+    if (target == null) {
+      if (logger.isPlain) {
+        usageException('Say where to: --to staging or --to production.');
+      }
+      return 130; // cancelled with Esc or Ctrl+C
+    }
+    logger.info('Deployed to \${_good.render(target)}.');
+    return 0;
+  }
+}`,
+      },
+      {
+        type: "prose",
+        md: "In a pipe, the logger removes colours and bold from your text (unless `--color`, `FORCE_COLOR` or `CLICOLOR_FORCE` asks for colour). `--no-color` and `NO_COLOR` also turn colours off, while bold stays on a terminal.",
+      },
+      {
+        type: "callout",
+        variant: "warn",
+        md: "Without a terminal, `Logger` prompts can give an answer that nobody chose, so use them only where that does no harm. In plain mode (a pipe or CI), a `Logger` prompt returns its `defaultValue` (or `defaultValues` for `chooseAny`) when the input ends. Without a default, `chooseOne` returns the first choice, `prompt` returns an empty string, and `confirm` returns `false`. `chooseAny` and `promptAny` return an empty list. For a question that matters, use `promptSelect`, `promptInput` or `promptConfirm`, as above. They return `null` when the input ends, so the tool can stop.",
+      },
       { type: "heading", text: "Group commands and add examples" },
       {
         type: "prose",
@@ -1474,7 +1627,7 @@ Future<void> main(List<String> args) {
         headers: ["Flag", "What it does"],
         rows: [
           ["`-v`, `--verbose`", "Sets `Level.verbose`: `detail` lines show, and a stack trace shows on an unexpected error."],
-          ["`-q`, `--quiet`", "Sets `Level.quiet`. Errors still show."],
+          ["`-q`, `--quiet`", "Sets `Level.quiet`. It hides what a command logs, errors from `logger.err` too. An error that ends the command still shows."],
           ["`--[no-]color`", "`--no-color` turns colour off. `--color` turns it on, even in a pipe, as `FORCE_COLOR=1` does."],
           ["`--plain`", "The logger's prompts ask plain line questions, as in [plain mode](/guides/plain-mode)."],
           ["`--version`", "Prints `<name> version <version>` and exits. Only added when you pass `version:`."],
@@ -1509,7 +1662,7 @@ Flags:
   -h, --help             Print this usage information.
   -c, --config=<value>   Read settings from this file. (default: tool.yaml)
   -v, --verbose          Show all log output, and stack traces on errors.
-  -q, --quiet            Hide log output. Errors still show.
+  -q, --quiet            Hide log output and logged errors.
       --[no-]color       Force colour on, even in pipes, or off with --no-color.
       --plain            Ask prompts as plain lines, without the terminal UI.
       --version          Print the version and exit.
@@ -1687,7 +1840,7 @@ Usage:
       { type: "heading", text: "Test your CLI" },
       {
         type: "prose",
-        md: "Build the runner with a `Logger` that writes to `CaptureSink` objects from `package:dart_tui/testing.dart`. Pass `exit:` to catch the exit code, and `usageLineLength:` to fix the width. Compare help with a golden file using `expectScreen`. The [testing](/guides/testing) guide covers the tester.",
+        md: "Build the runner with a `Logger` that writes to `CaptureSink` objects from `package:dart_tui/testing.dart`. Pass `exit:` to catch the exit code, and `usageLineLength:` to fix the width. Compare help with a golden file using `expectScreen`. If the app styles text itself, compare `stripAnsi(out.text)`, from `package:dart_tui/dart_tui.dart`. The [testing](/guides/testing) guide covers the tester.",
       },
       {
         type: "code",
@@ -1733,6 +1886,27 @@ void main() {
   });
 }`,
       },
+      {
+        type: "prose",
+        md: "A prompt in a test needs its input from the `Logger`. Give it the answer as `stdin:` with `utf8` from `dart:convert`. Set `ACCESSIBLE` so that it asks a plain question:",
+      },
+      {
+        type: "code",
+        lang: "dart",
+        code: `test('a prompt gets its answer', () async {
+  final logger = Logger(
+    stdout: CaptureSink(),
+    stderr: CaptureSink(),
+    stdin: Stream.value(utf8.encode('Buy milk\\n')),
+    environment: const {'ACCESSIBLE': '1'},
+  );
+  expect(await logger.prompt('What should the note say?'), 'Buy milk');
+});`,
+      },
+      {
+        type: "prose",
+        md: "To press keys in the terminal version of a prompt, use `TuiTester.run(() => logger.prompt(...))`. For a command that asks more than once, send each answer after its question, as `example/test/notes_test.dart` does.",
+      },
       { type: "heading", text: "Shell completions" },
       {
         type: "prose",
@@ -1740,7 +1914,7 @@ void main() {
       },
       {
         type: "prose",
-        md: "`notes completion [bash|zsh|fish]` prints the script. `notes completion install [shell]` and `notes completion uninstall [shell]` add and remove it. With no shell named, the command uses `$SHELL`. `-y`, `--yes` skips the question in the zsh install.",
+        md: "`notes completion [bash|zsh|fish]` prints the script. `notes completion install [shell]` and `notes completion uninstall [shell]` add and remove it. With no shell named, the command uses `$SHELL`. `-y`, `--yes` skips the question in the zsh install and uninstall.",
       },
       {
         type: "table",
@@ -1753,7 +1927,7 @@ void main() {
       },
       {
         type: "prose",
-        md: "Only the zsh install edits an rc file. The block sits between `# >>> notes completion >>>` and `# <<< notes completion <<<`. It puts the directory on `fpath` and calls `compdef`, or runs `compinit` when it has not run. Before the edit, the command prints the lines and asks. `--yes` skips the question. In plain mode (a pipe, CI, `ACCESSIBLE=1` or `--plain`), it never edits the file. It prints the lines for you to add.\n\nInstall twice changes nothing. Uninstall removes what install added: the script, the zsh directory when it is empty, and the rc block. Your `.zshrc` is then byte for byte what it was.",
+        md: "Only zsh needs a change in an rc file, which install makes and uninstall takes back. The block sits between `# >>> notes completion >>>` and `# <<< notes completion <<<`. It puts the directory on `fpath` and calls `compdef`, or runs `compinit` when it has not run. Before the edit, the command prints the lines and asks. `--yes` skips the question. In plain mode (a pipe, CI, `ACCESSIBLE=1` or `--plain`), it never edits the file. It prints the lines for you to add or remove.\n\nInstall twice changes nothing. Uninstall removes what install added: the script, the zsh directory when it is empty, and the rc block. Your `.zshrc` is then byte for byte what it was.",
       },
       { type: "heading", text: "What Tab completes" },
       {
@@ -1812,11 +1986,10 @@ Iterable<String> completeValue(String option, String partial) => [
     name: "Choosing a Dart terminal package",
     category: "guides",
     order: 6.75,
-    isNew: true,
     tagline: "Seven Dart packages for terminal programs, and when to use each one.",
     description: "Seven Dart packages help you build terminal programs. They solve different problems, so the right one depends on what you are making.",
     blocks: [
-      { type: "prose", md: "The dart_tui project wrote this page, so check it. The tables link to the source behind each claim. It describes dart_tui 3.6.0. The numbers, and the versions of the other packages, are from 22 December 2026." },
+      { type: "prose", md: "The dart_tui project wrote this page, so check it. The tables link to the source behind each claim. It describes dart_tui 3.7.0. The numbers, and the versions of the other packages, are from 22 December 2026." },
       { type: "heading", text: "Which one should I use?" },
       { type: "prose", md: "**A few prompts, a spinner and coloured logs in a command-line tool:** mason_logger. It is small, synchronous and the most downloaded package here." },
       { type: "prose", md: "**A full-screen app, and you know Flutter:** nocterm. It has the same widget style, a real layout system and the most built-in pieces for big screens." },
@@ -1832,7 +2005,7 @@ Iterable<String> completeValue(String option, String partial) => [
         type: "table",
         headers: ["Package", "Style", "What it is for"],
         rows: [
-          ["dart_tui", "[Elm style](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/model.dart#L8): model, update, view", "Prompts, command-line tools and full-screen apps"],
+          ["dart_tui", "[Elm style](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/model.dart#L32): model, update, view", "Prompts, command-line tools and full-screen apps"],
           ["nocterm", "[Flutter style](https://github.com/Norbert515/nocterm/blob/v0.9.0/README.md#quick-start): components and `setState`", "Full-screen apps"],
           ["mason_logger", "[Method calls](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/README.md) on a `Logger`", "Logs, prompts and progress in a tool"],
           ["interact", "[Prompt objects](https://github.com/frencojobs/interact/blob/v2.2.0/README.md#components) with `interact()`", "Prompts, spinners and progress bars"],
@@ -1860,7 +2033,7 @@ Iterable<String> completeValue(String option, String partial) => [
         type: "table",
         headers: ["Package", "Latest version", "First release", "Releases in the last 12 months"],
         rows: [
-          ["[dart_tui](https://pub.dev/packages/dart_tui/versions)", "3.6.0, 23 Dec 2026", "Mar 2026", "13"],
+          ["[dart_tui](https://pub.dev/packages/dart_tui/versions)", "3.7.0, 23 Dec 2026", "Mar 2026", "14"],
           ["[nocterm](https://pub.dev/packages/nocterm/versions)", "0.9.0, 10 Aug 2026", "Sep 2025", "18"],
           ["[mason_logger](https://pub.dev/packages/mason_logger/versions)", "0.3.6, 15 Sep 2026", "Nov 2021 (0.1.0 in Jul 2022)", "3"],
           ["[interact](https://pub.dev/packages/interact/versions)", "2.2.0, 5 Feb 2023", "Dec 2020", "0"],
@@ -1874,7 +2047,7 @@ Iterable<String> completeValue(String option, String partial) => [
         type: "table",
         headers: ["Package", "Dart SDK", "Direct dependencies", "Licence"],
         rows: [
-          ["dart_tui", "[3.5 or later](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/pubspec.yaml)", "4", "[MIT](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/LICENSE)"],
+          ["dart_tui", "[3.5 or later](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/pubspec.yaml)", "4", "[MIT](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/LICENSE)"],
           ["nocterm", "[3.5 or later](https://github.com/Norbert515/nocterm/blob/v0.9.0/pubspec.yaml)", "14", "[MIT](https://github.com/Norbert515/nocterm/blob/v0.9.0/LICENSE)"],
           ["mason_logger", "[3.10 or later](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/pubspec.yaml)", "3", "[MIT](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/LICENSE)"],
           ["interact", "[2.18 or later](https://github.com/frencojobs/interact/blob/v2.2.0/pubspec.yaml)", "3", "[MIT](https://github.com/frencojobs/interact/blob/v2.2.0/LICENSE)"],
@@ -1889,7 +2062,7 @@ Iterable<String> completeValue(String option, String partial) => [
         type: "table",
         headers: ["Package", "Prompts", "Synchronous"],
         rows: [
-          ["dart_tui", "[Text, yes/no, pick one, pick many](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/prompts.dart#L51), [forms](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/forms/form.dart#L123) and a [mason_logger-shaped `Logger`](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/cli.dart#L114)", "[Yes](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/prompts.dart#L210) ([same for `Logger`](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/cli.dart#L474)), and async"],
+          ["dart_tui", "[Text, yes/no, pick one, pick many](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/prompts.dart#L67), [forms](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/forms/form.dart#L150) and a [mason_logger-shaped `Logger`](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/cli.dart#L141)", "[Yes](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/prompts.dart#L253) ([same for `Logger`](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/cli.dart#L550)), and async"],
           ["nocterm", "One-shot prompts: not found. You build the screen from parts such as [`TextField`](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/text_field.dart#L109)", "Not found"],
           ["mason_logger", "[Text, hidden text, list of texts, yes/no, pick one, pick many](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/mason_logger.dart#L185)", "[Yes](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/mason_logger.dart#L185)"],
           ["interact", "[Text, password, yes/no, pick one, pick many, sort](https://github.com/frencojobs/interact/blob/v2.2.0/README.md#components)", "[Yes](https://github.com/frencojobs/interact/blob/v2.2.0/lib/src/framework/component.dart#L39)"],
@@ -1903,7 +2076,7 @@ Iterable<String> completeValue(String option, String partial) => [
         type: "table",
         headers: ["Package", "Spinners and progress", "Several tasks at once"],
         rows: [
-          ["dart_tui", "[One-line progress](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/cli.dart#L325), [spinner](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/gum.dart#L59), [bar](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/bubbles/progress.dart#L48)", "[Task list](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/cli.dart#L345) with nested steps and output"],
+          ["dart_tui", "[One-line progress](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/cli.dart#L386), [spinner](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/gum.dart#L78), [bar](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/bubbles/progress.dart#L57)", "[Task list](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/cli.dart#L411) with nested steps and output"],
           ["nocterm", "[Progress bar](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/progress_bar.dart#L15) for full-screen apps", "Not found"],
           ["mason_logger", "[One-line progress](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/progress.dart#L59) with elapsed time", "Not found"],
           ["interact", "[Spinner](https://github.com/frencojobs/interact/blob/v2.2.0/lib/src/spinner.dart#L11) and [bar](https://github.com/frencojobs/interact/blob/v2.2.0/lib/src/progress.dart#L12)", "[Several spinners](https://github.com/frencojobs/interact/blob/v2.2.0/lib/src/multi_spinner.dart#L5) or [bars](https://github.com/frencojobs/interact/blob/v2.2.0/lib/src/multi_progress.dart#L5)"],
@@ -1918,7 +2091,7 @@ Iterable<String> completeValue(String option, String partial) => [
         type: "table",
         headers: ["Package", "Commands and help", "Tab completion"],
         rows: [
-          ["dart_tui", "[`CliRunner`](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/cli_runner.dart#L41), built on args", "[bash, zsh and fish](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/cli_completion.dart#L6)"],
+          ["dart_tui", "[`CliRunner`](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/cli_runner.dart#L54), built on args", "[bash, zsh and fish](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/cli_completion.dart#L6)"],
           ["cli_completion", "[Your args `CommandRunner`](https://github.com/VeryGoodOpenSource/cli_completion/blob/v0.7.0/lib/src/command_runner/completion_command_runner.dart#L27)", "[bash and zsh](https://github.com/VeryGoodOpenSource/cli_completion/blob/v0.7.0/lib/src/system_shell.dart#L10)"],
           ["The other five", "Not found", "Not found"],
         ],
@@ -1929,7 +2102,7 @@ Iterable<String> completeValue(String option, String partial) => [
         type: "table",
         headers: ["Package", "Full screen", "Layout"],
         rows: [
-          ["dart_tui", "[Yes](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/program.dart#L491)", "[Flexible rows and columns](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/layout.dart#L264), and [joined blocks of text](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/bubbles/style.dart#L1609)"],
+          ["dart_tui", "[Yes](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/program.dart#L580)", "[Flexible rows and columns](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/layout.dart#L277), and [joined blocks of text](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/bubbles/style.dart#L1927)"],
           ["nocterm", "[Yes](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/binding/terminal_binding.dart#L153)", "[`Row`, `Column`, `Expanded`](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/basic.dart#L183), [`Stack`](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/render_stack.dart#L319), as in Flutter"],
           ["dart_console", "[The parts](https://github.com/onepub-dev/dart_console/blob/5.1.2/lib/src/console.dart#L113), and you write the loop ([example editor](https://github.com/onepub-dev/dart_console/blob/5.1.2/example/kilo.dart))", "[Tables](https://github.com/onepub-dev/dart_console/blob/5.1.2/lib/src/table.dart#L56) and [aligned text](https://github.com/onepub-dev/dart_console/blob/5.1.2/lib/src/console.dart#L343)"],
           ["The other four", "Not found", "Not found"],
@@ -1939,7 +2112,7 @@ Iterable<String> completeValue(String option, String partial) => [
         type: "table",
         headers: ["Package", "Ready-made components"],
         rows: [
-          ["dart_tui", "[28](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/README.md#component-library), including table, tree, tabs, filtered list, file picker, text area, charts, [modals, dialogs and toasts](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/bubbles/overlay.dart#L99), [a command palette](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/bubbles/command_palette.dart#L293) and [split panes](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/bubbles/split_pane.dart#L69). Also [markdown](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/markdown.dart#L260) and [images](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/bubbles/image.dart#L57): real pictures in Ghostty and kitty, half blocks or alt text elsewhere"],
+          ["dart_tui", "[See the list](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/README.md#component-library), with table, tree, tabs, filtered list, file picker, text area, charts, [modals, dialogs and toasts](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/bubbles/overlay.dart#L103), [a command palette](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/bubbles/command_palette.dart#L307) and [split panes](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/bubbles/split_pane.dart#L72). Also [markdown](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/markdown.dart#L287) and [images](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/bubbles/image.dart#L58): real pictures in Ghostty and kitty, half blocks or alt text elsewhere"],
           ["nocterm", "[Text field, lists, scrollbars](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/nocterm.dart), [markdown](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/markdown_text.dart#L31), [images](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/image.dart#L346), [navigation](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/navigation/navigator.dart#L14), [dialogs](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/navigation/navigator.dart#L342), [text selection](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/selection_area.dart#L29), [an embedded terminal](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/terminal_xterm.dart#L12). Table, tree, tabs, toasts, a command palette and split panes: not found"],
           ["dart_console", "[Table](https://github.com/onepub-dev/dart_console/blob/5.1.2/lib/src/table.dart#L56), [calendar](https://github.com/onepub-dev/dart_console/blob/5.1.2/lib/src/calendar.dart#L8), [progress bar](https://github.com/onepub-dev/dart_console/blob/5.1.2/lib/src/progressbar.dart#L25)"],
         ],
@@ -1948,7 +2121,7 @@ Iterable<String> completeValue(String option, String partial) => [
         type: "table",
         headers: ["Package", "Mouse", "Inline mode"],
         rows: [
-          ["dart_tui", "[Off until you turn it on](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/program.dart#L505). Your app gets mouse messages, and [lists](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/bubbles/list.dart#L262), tables and trees handle clicks and the wheel. [Parts of the text can be clickable](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/bubbles/mouse_zones.dart#L83)", "[Yes](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/program.dart#L484)"],
+          ["dart_tui", "[Off until you turn it on](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/program.dart#L613). Your app gets mouse messages, and [lists](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/bubbles/list.dart#L288), tables and trees handle clicks and the wheel. [Parts of the text can be clickable](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/bubbles/mouse_zones.dart#L83)", "[Yes](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/program.dart#L574)"],
           ["nocterm", "[On by default](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/binding/terminal_binding.dart#L164), with [tap, double tap, long press](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/gesture_detector.dart#L33) and [hover](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/components/mouse_region.dart#L26)", "Not found. [It starts on the alternate screen](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/binding/terminal_binding.dart#L153)"],
           ["dart_console", "Not found", "You control what is drawn"],
         ],
@@ -1960,7 +2133,7 @@ Iterable<String> completeValue(String option, String partial) => [
         type: "table",
         headers: ["Package", "Hot reload", "Inspector", "Test tools"],
         rows: [
-          ["dart_tui", "[`dart_tui dev`](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/dev/dev.dart#L21) keeps the app's state", "[`dart_tui devtools`](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/dev/devtools.dart#L25), in a second terminal: messages, commands, frames and their times", "[`TuiTester`](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/testing.dart#L149) sends keys and reads the screen, with [golden files](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/testing.dart#L565)"],
+          ["dart_tui", "[`dart_tui dev`](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/dev/dev.dart#L21) keeps the app's state", "[`dart_tui devtools`](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/dev/devtools.dart#L25), in a second terminal: messages, commands, frames and their times", "[`TuiTester`](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/testing.dart#L168) sends keys and reads the screen, with [golden files](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/testing.dart#L595)"],
           ["nocterm", "[`dart --enable-vm-service`](https://github.com/Norbert515/nocterm/blob/v0.9.0/docs-site/content/docs/fundamentals/hot-reload.mdx) keeps the app's state", "[Debug overlay](https://github.com/Norbert515/nocterm/blob/v0.9.0/docs-site/content/docs/fundamentals/debug-overlay.mdx) in the app (Ctrl+G): frame rate, build, layout and paint times, memory and CPU, and it colours what repaints. `nocterm logs` shows logs in a second terminal", "[`testNocterm`](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/test/nocterm_tester.dart#L291) sends keys and reads the screen, with [snapshots](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/test/matchers.dart#L288)"],
           ["The other five", "Not found", "Not found", "Not found as a public library"],
         ],
@@ -1970,7 +2143,7 @@ Iterable<String> completeValue(String option, String partial) => [
         type: "table",
         headers: ["Package", "With no terminal", "Colour detection"],
         rows: [
-          ["dart_tui", "[Plain mode](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/plain.dart#L20): prompts ask plain line questions (numbered for choices), with no escape codes", "[`NO_COLOR`, `FORCE_COLOR`, `TERM` and more](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/lib/src/color_detect.dart#L7)"],
+          ["dart_tui", "[Plain mode](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/plain.dart#L20): prompts ask plain line questions (numbered for choices), with no escape codes", "[`NO_COLOR`, `FORCE_COLOR`, `TERM` and more](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/lib/src/color_detect.dart#L7)"],
           ["nocterm", "Plain mode: not found. It [assumes 80×24](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/backend/stdio_backend.dart#L90) and draws as usual", "[True colour or 256 colours](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/utils/terminal_color_support_internal.dart#L3). `NO_COLOR`: not found"],
           ["mason_logger", "[Progress stops moving](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/progress.dart#L72). `prompt` and `confirm` [throw a clear error](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/mason_logger.dart#L542); the others throw a [`StdinException`](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/mason_logger.dart#L345) when input is piped", "[On or off](https://github.com/dart-lang/tools/blob/io-v1.1.0/pkgs/io/lib/src/ansi_code.dart#L20), from `package:io`. `NO_COLOR`: not found"],
           ["interact", "Not found. A piped `Select` still [wrote cursor codes](https://github.com/frencojobs/interact/blob/v2.2.0/lib/src/select.dart#L65)", "[On or off](https://github.com/frencojobs/tint/blob/v2.0.1/lib/src/supports_ansi_io.dart#L9), from `package:tint`. `NO_COLOR`: not found"],
@@ -1985,7 +2158,7 @@ Iterable<String> completeValue(String option, String partial) => [
         type: "table",
         headers: ["Package", "What the source and CI show"],
         rows: [
-          ["dart_tui", "[CI runs the unit tests on Windows](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/.github/workflows/ci.yml#L13), and [keys, emoji, resizing, prompts and child processes in a real console](https://github.com/codenameakshay/dart_tui/blob/v3.6.0/tool/windows_console_test.py) (ConPTY). Most of them also passed in Windows Terminal and in the classic console on Windows 11, but not in CI. Windows 10: not tested"],
+          ["dart_tui", "[CI runs the unit tests on Windows](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/.github/workflows/ci.yml#L13), and [keys, emoji, resizing, prompts and child processes in a real console](https://github.com/codenameakshay/dart_tui/blob/v3.7.0/tool/windows_console_test.py) (ConPTY). Most of them also passed in Windows Terminal and in the classic console on Windows 11, but not in CI. Windows 10: not tested"],
           ["nocterm", "[Has its own Windows key and mouse reader](https://github.com/Norbert515/nocterm/blob/v0.9.0/lib/src/backend/win32_ansi_stdin.dart#L8), and [lists Windows as supported](https://github.com/Norbert515/nocterm/blob/v0.9.0/docs-site/content/docs/index.mdx). A Windows CI job: not found"],
           ["mason_logger", "[Has Windows raw-mode code](https://github.com/felangel/mason/blob/mason_logger-v0.3.6/packages/mason_logger/lib/src/ffi/windows_terminal.dart#L7). A Windows CI job: not found"],
           ["interact", "Uses the Windows code in dart_console 1.x. A CI test job: not found"],
@@ -1998,7 +2171,7 @@ Iterable<String> completeValue(String option, String partial) => [
       { type: "prose", md: "**It is young.** The first release was in March 2026. It has had two major versions with breaking changes since then." },
       { type: "prose", md: "**It has few users.** It has the fewest downloads and likes on this page." },
       { type: "prose", md: "**One person maintains it.** On 22 December 2026, GitHub credited one account with all but 4 of the commits it linked to an account." },
-      { type: "prose", md: "**Layout is newer.** Flexible rows and columns are new in 3.6.0. nocterm has had them for longer and has more layout components." },
+      { type: "prose", md: "**Layout is newer.** Flexible rows and columns arrived in 3.6.0. nocterm has had them for longer and has more layout components." },
       { type: "prose", md: "**Windows is proven only in part.** Windows 10, a real keyboard and mouse, and the terminal in VS Code were not tested." },
       { type: "prose", md: "**Browser support was not found.** nocterm has it." },
       { type: "prose", md: "**Markdown and images are new,** since 3.6.0. Real pictures were tested in Ghostty only." },
@@ -2034,7 +2207,7 @@ Iterable<String> completeValue(String option, String partial) => [
       {
         type: "code",
         lang: "dart",
-        code: `CellLayout get screen => CellLayout.column([
+        code: `CellLayout get layout => CellLayout.column([
       CellLayout(header, size: const LayoutSize.fixed(1)),
       CellLayout.row(gap: 1, [
         CellLayout(list, id: 'list', size: const LayoutSize.percent(30, min: 20)),
@@ -2043,10 +2216,17 @@ Iterable<String> completeValue(String option, String partial) => [
     ]);
 
 @override
-View view() => newView(screen.render(width, height));
+View view() => newView(layout.render(width, height));
 
-// In update, for a mouse click:
-screen.rects(width, height)['list']!.contains(mouse.x, mouse.y)`,
+`,
+      },
+      {
+        type: "code",
+        lang: "dart",
+        code: `// In update: is this click in the list?
+case MouseClickMsg(:final mouse)
+    when layout.rects(width, height)['list']!.contains(mouse.x, mouse.y):
+  return (this, null);`,
       },
       {
         type: "prose",
@@ -2079,13 +2259,13 @@ screen.rects(width, height)['list']!.contains(mouse.x, mouse.y)`,
       {
         type: "code",
         lang: "dart",
-        code: `getWidth('hello')              // → 5  (visible columns)
-getWidth('\\x1b[31mhi\\x1b[0m')   // → 2  (ANSI stripped)
-getHeight('line1\\nline2')       // → 2
-getWidth('✓')                  // → 1  (emoji such as ✅ are 2)
+        code: `getWidth('hello');             // → 5  (visible columns)
+getWidth('\\x1b[31mhi\\x1b[0m');  // → 2  (ANSI stripped)
+getHeight('line1\\nline2');      // → 2
+getWidth('✓');                 // → 1  (emoji such as ✅ are 2)
 
-truncate('hello world', 5)      // → 'hello'   (drop right)
-truncateLeft('hello world', 5)  // → 'world'   (drop left)`,
+truncate('hello world', 5);     // → 'hello'   (drop right)
+truncateLeft('hello world', 5); // → 'world'   (drop left)`,
       },
       {
         type: "prose",
@@ -2095,8 +2275,8 @@ truncateLeft('hello world', 5)  // → 'world'   (drop left)`,
       {
         type: "code",
         lang: "dart",
-        code: `const Style(tabWidth: 4)                              // expand \\t to 4 spaces
-const Style(marginBackground: RgbColor(30, 30, 46))  // tint the margin area`,
+        code: `const Style(tabWidth: 4);                             // expand \\t to 4 spaces (default 4)
+const Style(marginBackground: RgbColor(30, 30, 46)); // tint the margin area`,
       },
     ],
     related: ["styling", "colors-and-gradients"],
@@ -2205,20 +2385,27 @@ renderer.render(model.view())`,
     name: "Examples",
     category: "guides",
     order: 11,
-    tagline: "75 runnable programs, two small apps, and one complete one.",
+    tagline: "Small programs for each feature, two small apps, and a complete one.",
     description:
-      "The package ships 75 single-file examples and two small apps, most with a recorded GIF. Clone the repo and run any of them.",
+      "The repository has a small program for each component and feature. Clone it and run any of them. The [example list](https://github.com/codenameakshay/dart_tui/blob/main/example/README.md) has the recordings.",
     blocks: [
       { type: "heading", text: "Running an example" },
       {
         type: "code",
         lang: "bash",
-        code: `# JIT (source, slower first run)
-dart run example/simple.dart
+        code: `dart run example/simple.dart
 
-# Kernel snapshot (~3× faster startup)
+# The same, compiled first, so that it starts faster
 make kernel EXAMPLE=simple
-dart run tool/bin/simple.dill`,
+dart run tool/bin/simple.dill
+
+# Compile all examples, or remove tool/bin/
+make kernels
+make clean`,
+      },
+      {
+        type: "prose",
+        md: "If you use FVM, run `DART='fvm dart' make <target>`. Run `make coverage` to measure `lib/` line coverage and fail below `FLOOR` (default 90%).",
       },
       { type: "heading", text: "The catalogue" },
       {
@@ -2246,7 +2433,7 @@ dart run tool/bin/simple.dill`,
           ["app_chrome.dart", "Split panes, scrollbar, status bar, clickable zones"],
           ["dashboard.dart", "Live sparklines, a line chart and bar charts"],
           ["cursor_model.dart", "Blinking block/underline/bar cursor"],
-          ["spinner.dart / spinners.dart", "One spinner / all 12 presets"],
+          ["spinner.dart / spinners.dart", "One spinner / all presets"],
           ["progress_bar.dart / progress_animated.dart", "Interactive / auto-incrementing progress"],
           ["spring.dart", "Harmonica-style eased motion"],
           ["gum.dart", "filter / spin / pager helpers"],
@@ -2257,7 +2444,7 @@ dart run tool/bin/simple.dill`,
           ["gradient.dart", "Per-character gradient text"],
           ["canvas.dart", "Canvas compositing with z-index"],
           ["tabs.dart", "TabsModel tabbed interface"],
-          ["border_style.dart", "All Border variants + titles + colors"],
+          ["border_style.dart", "All Border variants + titles + colours"],
           ["word_wrap.dart", "Style.wordWrap at multiple widths"],
           ["sgr_attrs.dart", "SGR text attributes + Style.inherit()"],
           ["mouse.dart", "Mouse click / scroll events"],
@@ -2271,18 +2458,18 @@ dart run tool/bin/simple.dill`,
           ["cli_logger.dart / cli_tasks.dart", "`Logger` prompts and progress / a live task list"],
           ["cli_app/notes.dart", "A notes CLI with `CliRunner`, completions and tests"],
           ["gmail/main.dart", "A two-pane mail reader with `CellLayout` (needs the `gws` CLI)"],
-          ["showcase.dart / all_features.dart", "Full-featured galleries"],
+          ["showcase.dart / all_features.dart", "Component galleries"],
         ],
       },
       {
         type: "prose",
-        md: "Plus more: `window_size`, `fullscreen`, `cursor_style`, `pipe`, `send_msg`, `realtime`, `prevent_quit`, `sequence`, `focus_blur`, `vanish`, `print_key`, `views`, `set_window_title`, `altscreen_toggle`, `prompts_chain`, `shopping_list`, `package_manager`, `composable_views`, `color_profile`, `result`, `isbn_form`, `list_simple`, `list_default`, `pager`.",
+        md: "Plus more: `window_size`, `fullscreen`, `cursor_style`, `pipe`, `send_msg`, `realtime`, `prevent_quit`, `sequence`, `focus_blur`, `vanish`, `print_key`, `views`, `set_window_title`, `altscreen_toggle`, `prompts_chain`, `shopping_list`, `package_manager`, `composable_views`, `color_profile`, `result`, `isbn_form`, `list_simple`, `list_default`, `pager`. `example/bench_quick_exit.dart` prints one line and exits, for startup benchmarks.",
       },
       { type: "heading", text: "A complete app: pubgrade" },
       { type: "gif", src: "pubgrade.gif" },
       {
         type: "prose",
-        md: "[pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade) upgrades the dependencies of a Dart or Flutter project. Press `c` to read what changed between your version and the new one, with breaking changes marked. Then apply, test, and roll back with one key when something breaks. It uses `renderMarkdown` in a `ViewportModel` for changelogs, `ModalModel` and `DialogModel` for help and questions, `CellLayout` for the picker, `CliRunner` and `Logger` for its commands, and `TuiTester` for its tests. It is not on pub.dev, and its name may still change:",
+        md: "[pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade) upgrades the dependencies of a Dart or Flutter project. Press `c` to read what changed between your version and the new one, with breaking changes marked. Then apply, test, and roll back with one key when something breaks. It uses `renderMarkdown` in a `ViewportModel` for changelogs, `ModalModel` and `DialogModel` for help and questions, and `CellLayout` for the picker. It uses `CliRunner` and `Logger` for its commands, and `TuiTester` for its tests. It is not on pub.dev, and its name can still change:",
       },
       {
         type: "code",
@@ -2299,31 +2486,33 @@ dart run tool/bin/simple.dill`,
     order: 12,
     featured: true,
     tagline:
-      "Measure naive Dart vs dart_tui hot paths, plus kernel and AOT startup.",
+      "How long a frame and a start take, and how to measure it yourself.",
     description:
-      "Diffing renderers, grapheme width, and cached component models beat reprinting the whole screen every frame. Run the benches locally to see naive Dart vs dart_tui, and kernel/AOT first-visible startup.",
+      "dart_tui writes only what changed and keeps work from the last frame. This page shows what that saves, and how much faster a compiled program starts.",
     blocks: [
       { type: "heading", text: "Why not print every frame" },
       {
         type: "prose",
-        md: "Reprint-the-screen loops pay for every cell on every tick. dart_tui writes only the lines that changed (or only the cells, with the cell renderer), measures grapheme width without reallocating on every call, and keeps cached row models in components like TextArea and Viewport so update/view work stays cheap.",
+        md: "Reprint-the-screen loops pay for every cell on every tick. dart_tui writes only the lines that changed, or only the changed cells with the cell renderer. It measures grapheme width without reallocating on every call. Components such as TextArea and Viewport also cache their row models, so each update and view does less work.",
       },
       { type: "heading", text: "Run the benches" },
       {
         type: "code",
         lang: "bash",
-        code: `make bench-hotpath
-make bench-startup-pty`,
+        code: `make bench-hotpath                  # or: dart run tool/hotpath_bench.dart
+make bench-startup-pty              # first visible frame via tool/bench_command.py
+make bench EXAMPLE=simple           # 3 runs via tool/startup_bench.dart
+bash tool/build.sh --kernel example/simple.dart`,
       },
       {
         type: "table",
         headers: ["Workload", "Naive", "dart_tui", "Ratio"],
         rows: [
-          ["getWidth plain x10000", "30080 µs", "2511 µs", "12.0x"],
-          ["getWidth ANSI x10000", "33792 µs", "3353 µs", "10.1x"],
-          ["textarea update+view x300", "19733 µs", "3752 µs", "5.3x"],
-          ["viewport soft-wrap scroll+view x20", "338586 µs", "17266 µs", "19.6x"],
-          ["decoder plain 100000 bytes", "6445149 µs", "3686 µs", "1748.5x"],
+          ["getWidth plain x10000", "37845 µs", "3023 µs", "12.5x"],
+          ["getWidth ANSI x10000", "46039 µs", "4759 µs", "9.7x"],
+          ["textarea update+view x300", "27304 µs", "5817 µs", "4.7x"],
+          ["viewport soft-wrap scroll+view x20", "36358 µs", "1880 µs", "19.3x"],
+          ["decoder plain 100000 bytes", "7856571 µs", "11574 µs", "678.8x"],
         ],
       },
       { type: "heading", text: "Startup (first visible frame)" },
@@ -2331,15 +2520,15 @@ make bench-startup-pty`,
         type: "table",
         headers: ["Mode", "Median first visible"],
         rows: [
-          ["JIT source", "553 ms"],
-          ["Kernel snapshot", "158 ms"],
-          ["AOT executable", "11 ms"],
+          ["`dart run` on the source", "840 ms"],
+          ["Kernel snapshot", "132 ms"],
+          ["`dart compile exe`", "11 ms"],
         ],
       },
       {
         type: "callout",
         variant: "note",
-        md: "Microbench ratios are host-specific. Clone the repo and run `make bench-hotpath` on your machine rather than treating any published number as a guarantee.",
+        md: "Both tables are from one run on 23 December 2026: a Mac with an Apple chip, Dart 3.14.4, with other programs running. Startup is the median of 5 runs of `example/simple.dart`. Naive is the simple version of the same work in `tool/hotpath_bench.dart`, not another package. Your numbers will differ, so run the benchmarks yourself.",
       },
       {
         type: "prose",

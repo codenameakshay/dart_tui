@@ -13,6 +13,8 @@ import 'style.dart';
 
 /// Style configuration for [ModalModel].
 final class ModalStyles {
+  /// Styles of a modal. Each defaults to no styling. [ModalStyles.defaults]
+  /// has a rounded box and a dim backdrop.
   const ModalStyles({
     this.box = const Style(),
     this.backdrop = const Style(),
@@ -40,6 +42,8 @@ final class ModalStyles {
 /// Sent when a [ModalModel] closes itself, or when another
 /// [ModalModel.open] replaces its content.
 final class ModalClosedMsg extends Msg {
+  /// A message that a modal closed. [id] is the id it was opened with, and
+  /// [value] is its answer, or null when it had none.
   ModalClosedMsg({this.id, this.value});
 
   /// The id given to [ModalModel.open].
@@ -97,6 +101,9 @@ final class ModalClosedMsg extends Msg {
 /// only its last frame, so an open modal shows there and nowhere before. Ask
 /// for a decision a script needs with [DialogModel.run] instead.
 final class ModalModel extends Model {
+  /// A modal with nothing on show. [dim] fades the view behind it, and
+  /// [fillScreen] stretches the view to the screen height. [passKeys] go to the
+  /// app and not to the content. [styles] are the box and the backdrop.
   ModalModel({
     this.dim = true,
     this.fillScreen = true,
@@ -139,6 +146,7 @@ final class ModalModel extends Model {
   /// The press that closed it. Its release must not reach the app either.
   final Msg? _closedBy;
 
+  /// Whether a model is on show.
   bool get isOpen => _content != null;
 
   /// The model on show, or null when closed.
@@ -274,7 +282,7 @@ final class ModalModel extends Model {
     return _forward(WindowSizeMsg(width, inner.height));
   }
 
-  /// The space inside the box on a [width] x [height] screen; [boxed] is
+  /// The space inside the box on a [width] x [height] screen; `boxed` is
   /// false when there is no room for the box itself.
   ({int width, int height, bool boxed}) _innerSize(int width, int height) {
     final chrome = _chrome(styles.box);
@@ -333,8 +341,9 @@ final class ModalModel extends Model {
   /// height), and a larger [behind] is cut to it. Before the first
   /// [WindowSizeMsg] it is exactly as large as [behind].
   ///
-  /// Window title, screen and terminal modes come from [behind]; the cursor
-  /// and the mouse handler come from the content.
+  /// Window title, screen and terminal modes come from [behind], except
+  /// [View.mouseMode] which takes the higher of [behind] and the content. The
+  /// cursor and the mouse handler come from the content.
   View over(View behind) {
     final content = _content;
     if (content == null) {
@@ -472,8 +481,10 @@ MouseMsg? _toLocal(MouseMsg msg, CellRect? rect) {
 /// Style configuration for [DialogModel].
 ///
 /// Inline text styling applies (colours, bold, italic, underline, etc.); box
-/// padding, borders, margins and height are ignored.
+/// padding, borders, margins, width and height are ignored.
 final class DialogStyles {
+  /// Styles of a dialog. Each defaults to no styling; [DialogStyles.defaults]
+  /// has colours.
   const DialogStyles({
     this.title = const Style(),
     this.text = const Style(),
@@ -493,7 +504,7 @@ final class DialogStyles {
   /// Applied to the focused button, which also gets `[ ]` around its label.
   final Style focusedButton;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const DialogStyles defaults = DialogStyles(
     title: Style(
       foregroundRgb: RgbColor(203, 166, 247), // Mauve
@@ -534,6 +545,7 @@ final class DialogStyles {
 /// other go below each other. Blank rows go first, then the end of the text
 /// (marked with `…`), then the title; the focused button always shows.
 ///
+/// A click counts from the top left of the dialog, as a [ModalModel] gives it.
 /// Use [run] to ask outside a full-screen app. In plain mode, a [Program]
 /// writes only its last frame, so an embedded dialog shows only there; use
 /// [run] for a numbered question instead.
@@ -584,11 +596,14 @@ final class DialogModel<T extends Object> extends Model
         styles: styles,
       );
 
+  /// The heading in the first line, on one line and cut to the width. Empty for
+  /// no heading.
   final String title;
 
   /// Wrapped at word boundaries to [maxWidth] or the space there is.
   final String text;
 
+  /// The buttons, in order, as a copy of the list given to the constructor.
   final List<(String label, T value)> buttons;
 
   /// Index of the focused button. Default 0, clamped to the valid range.
@@ -608,13 +623,13 @@ final class DialogModel<T extends Object> extends Model
   T? get outcome => _picked ? buttons[focused].$2 : null;
 
   /// Asks the question in its own inline [Program]. Returns the value of the
-  /// picked button, or `null` on Esc or Ctrl+C.
+  /// picked button, or `null` on Esc, Ctrl+C or the end of the input.
   ///
   /// In plain mode (see [withPlainMode]) it writes the title, the text and
   /// the numbered buttons, then reads a number; empty input picks the focused
-  /// button. The end of input returns `null`.
+  /// button.
   Future<T?> run({List<ProgramOption> options = const []}) async {
-    final program = Program(options: options);
+    final program = Program(options: [endsWithInput(), ...options]);
     final plain = PlainSession.open(program);
     if (plain != null) {
       return plain.run((io) async {
@@ -771,25 +786,40 @@ final class _DialogRunner<T extends Object> extends Model
 /// How serious a [Toast] is. The [label] names it on screen, so the levels
 /// can be told apart without colour.
 enum ToastLevel {
+  /// Ordinary news, such as a status.
   info('Info'),
+
+  /// An action that is done.
   success('Success'),
+
+  /// A problem that did not stop the action.
   warning('Warning'),
+
+  /// An action that failed.
   error('Error');
 
   const ToastLevel(this.label);
+
+  /// The name of the level on screen, such as `Error`.
   final String label;
 }
 
 /// A message on show in a [ToastModel].
 final class Toast {
   Toast._(this.text, this.level);
+
+  /// The message, as given to [ToastModel.show].
   final String text;
+
+  /// The severity, as given to [ToastModel.show].
   final ToastLevel level;
 }
 
 /// Style configuration for [ToastModel]: the box of each level. A box needs a
 /// top border to show the level's label.
 final class ToastStyles {
+  /// The box of each level. Each defaults to a rounded border with no colour;
+  /// [ToastStyles.defaults] has colours.
   const ToastStyles({
     this.info = const Style(border: Border.rounded),
     this.success = const Style(border: Border.rounded),
@@ -797,12 +827,19 @@ final class ToastStyles {
     this.error = const Style(border: Border.rounded),
   });
 
+  /// The box of an info toast.
   final Style info;
+
+  /// The box of a success toast.
   final Style success;
+
+  /// The box of a warning toast.
   final Style warning;
+
+  /// The box of an error toast.
   final Style error;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const ToastStyles defaults = ToastStyles(
     info: Style(
       border: Border.rounded,
@@ -899,11 +936,15 @@ final class ToastModel extends Model {
   /// The widest the text of a toast gets before it wraps. Default 40.
   final int maxWidth;
 
-  /// Where the toasts go. Default top right.
+  /// Where the toasts go from left to right. Default [Align.right].
   final Align align;
+
+  /// Where the stack of toasts is, from top to bottom. Default top.
   final AlignVertical alignVertical;
 
-  /// See [ModalModel.fillScreen].
+  /// Whether a view shorter than the terminal is filled up to its height.
+  /// Default true. When false, the view grows only as needed and [rects] is
+  /// empty; see [ModalModel.fillScreen].
   final bool fillScreen;
 
   /// Box styles per level. Default [ToastStyles.defaults].
@@ -1160,7 +1201,7 @@ List<String> _wrap(String text, int width) => [
 final RegExp _singleLineBreak = RegExp(r'\r\n|[\r\n\t]');
 String _singleLine(String value) => value.replaceAll(_singleLineBreak, ' ');
 
-/// [text] on one line, cut to [width] columns with `…` when it is wider.
+/// [value] on one line, cut to [width] columns with `…` when it is wider.
 String _fit(String value, int width) {
   final text = _singleLine(value);
   if (getWidth(text) <= width) return text;

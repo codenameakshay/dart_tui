@@ -23,7 +23,11 @@ void main() {
   late CaptureSink err;
   late List<String> ran;
   var failPubGet = false;
+  const usualFailure = 'Because demo depends on nothing that exists, version '
+      'solving failed.';
+  var pubGetOutput = usualFailure;
   var failGit = false;
+  var gitInitOutput = '';
 
   setUp(() {
     tmp = Directory.systemTemp.createTempSync('dart_tui_create');
@@ -32,7 +36,9 @@ void main() {
     err = CaptureSink();
     ran = [];
     failPubGet = false;
+    pubGetOutput = usualFailure;
     failGit = false;
+    gitInitOutput = '';
   });
 
   Future<int> fakeRun(
@@ -44,11 +50,13 @@ void main() {
     final command = '${p.basenameWithoutExtension(exe)} ${args.join(' ')}';
     ran.add(command);
     if (command == 'dart pub get' && failPubGet) {
-      log('Because demo depends on nothing that exists, version solving '
-          'failed.');
+      pubGetOutput.split('\n').forEach(log);
       return 69;
     }
-    if (command == 'git init' && failGit) return 1;
+    if (command == 'git init' && failGit) {
+      if (gitInitOutput.isNotEmpty) gitInitOutput.split('\n').forEach(log);
+      return 1;
+    }
     return 0;
   }
 
@@ -151,7 +159,8 @@ void main() {
     expect(ran, ['dart pub get', 'git init']);
     expect(out.text, contains('✓ dart pub get'));
     expect(out.text, contains('Created plain_app.'));
-    expect(out.text, contains('  cd ${quotePath(target)}\n  dart run\n'));
+    expect(out.text,
+        contains('  cd ${quotePath(target)}\n  dart_tui dev\n  dart test\n'));
     expect(files(target), contains('test/plain_app_test.dart'));
   });
 
@@ -160,7 +169,7 @@ void main() {
     await runner(plain: true)
         .run(['create', target, '-t', 'app', '--no-pub-get', '--no-git']);
     expect(ran, isEmpty);
-    expect(out.text, contains('  dart pub get\n  dart run\n'));
+    expect(out.text, contains('  dart pub get\n  dart_tui dev\n  dart test\n'));
   });
 
   group('without a terminal a missing value exits 64 and names it', () {
@@ -212,6 +221,41 @@ void main() {
     expect(packageNameFor('type'), 'type_app');
     expect(packageNameFor('dart_tui'), 'dart_tui_app');
     expect(packageNameFor('---'), 'my_app');
+    // The lint package_names wants single underscores between the words.
+    expect(packageNameFor('my app é'), 'my_app');
+    expect(packageNameFor('My_-_App'), 'my_app');
+    expect(packageNameFor('_tool'), '_tool');
+    expect(packageNameFor('___'), 'my_app');
+    expect(packageNameFor('_2048'), 'app_2048');
+    expect(packageNameFor('-2048'), 'app_2048');
+    expect(packageNameFor('é2048'), 'app_2048');
+    expect(packageNameFor('_1a'), 'app_1a');
+  });
+
+  test('a command that fails with text that is not UTF-8 is reported',
+      () async {
+    // As cmd.exe does on a French Windows when git is missing.
+    final bin = Directory(p.join(tmp.path, 'bin'))..createSync();
+    File(p.join(bin.path, 'message'))
+        .writeAsBytesSync([...'not a program ex'.codeUnits, 0x82, 0x0a]);
+    if (Platform.isWindows) {
+      File(p.join(bin.path, 'git.bat'))
+          .writeAsStringSync('@type "%~dp0message"\r\n@exit /b 1\r\n');
+    } else {
+      final git = File(p.join(bin.path, 'git'))
+        ..writeAsStringSync('#!/bin/sh\ncat "\${0%/*}/message"\nexit 1\n');
+      expect(Process.runSync('chmod', ['+x', git.path]).exitCode, 0);
+    }
+    final separator = Platform.isWindows ? ';' : ':';
+    final result = await Process.run(Platform.resolvedExecutable, [
+      p.absolute('bin', 'dart_tui.dart'),
+      ...['create', dir('demo'), '-t', 'script', '--no-pub-get'],
+    ], environment: {
+      'PATH': '${bin.path}$separator${Platform.environment['PATH']}',
+    });
+    expect(result.exitCode, 1);
+    expect(result.stderr, contains('not a program ex'));
+    expect(result.stderr, contains('git init failed.'));
   });
 
   group('a directory that is not empty', () {
@@ -369,6 +413,22 @@ void main() {
     expect(err.text, contains('git init failed.'));
   });
 
+  test('a command that throws another error still fails create and logs output',
+      () async {
+    final logger = Logger(
+        stdout: out, stderr: err, environment: const {'ACCESSIBLE': '1'});
+    final r = DartTuiRunner(
+      logger: logger,
+      runProcess: (exe, args, {required workingDirectory, required log}) {
+        log('partial output');
+        throw const FileSystemException('pipe closed');
+      },
+    );
+    expect(await r.run(['create', dir('a'), '-t', 'app', '--no-pub-get']), 1);
+    expect(err.text, contains('partial output'));
+    expect(err.text, contains('git init failed.'));
+  });
+
   group('the executable', () {
     Future<ProcessResult> dartTui(List<String> args) => Process.run(
           Platform.resolvedExecutable,
@@ -411,6 +471,108 @@ void main() {
         reason: err.text);
     expect(Directory(p.join(target, '.git')).existsSync(), isTrue);
   }, skip: _hasGit ? false : 'git is not installed');
+
+  test('a project cannot have the name of a dependency', () async {
+    for (final name in ['test', 'path', 'dart_tui', 'lints']) {
+      expect(
+          await exitCodeOf(['create', dir('x'), '-t', 'cli', '--name', name]),
+          64);
+      expect(err.text, contains('the starter depends on $name'));
+    }
+    // From a directory, the name gets another end, as for `class`.
+    expect(packageNameFor(dir('path')), 'path_app');
+
+    // Others come in through those, so only pub knows them.
+    failPubGet = true;
+    for (final output in [
+      'Because shelf depends on test ^1.26.3 which depends on shelf ^1.0.0, '
+          'shelf ^1.0.0 is required.\n'
+          'So, because shelf is 0.0.0, version solving failed.',
+      'Error on line 5, column 3 of pubspec.yaml: A package may not list '
+          'itself as a dependency.',
+    ]) {
+      err.clear();
+      pubGetOutput = output;
+      final target = p.join(tmp.path, 'made_${output.length}');
+      expect(
+          await exitCodeOf(
+              ['create', target, '-t', 'app', '--name', 'shelf', '--no-git']),
+          1);
+      expect(err.text, contains('and "shelf" is one.'));
+    }
+    err.clear();
+    pubGetOutput =
+        'Because test >=1.25.15 <1.30.0 depends on matcher >=0.12.16 <0.12.18 '
+        'and test >=1.30.0 <1.31.1 depends on matcher >=0.12.16 <0.12.20, '
+        'test >=1.25.15 <1.31.1 requires matcher >=0.12.16 <0.12.20.\n'
+        'So, because matcher depends on test ^1.26.3 and matcher is 0.1.0, '
+        'version solving failed.';
+    expect(
+        await exitCodeOf([
+          'create',
+          dir('matcher_app'),
+          '-t',
+          'app',
+          '--name',
+          'matcher',
+          '--no-git',
+        ]),
+        1);
+    expect(err.text, contains('and "matcher" is one.'));
+
+    err.clear();
+    pubGetOutput = usualFailure;
+    expect(
+        await exitCodeOf(['create', dir('demo'), '-t', 'app', '--no-git']), 1);
+    expect(err.text, isNot(contains('is one.')));
+
+    // Output from git init must not trigger the dependency hint.
+    err.clear();
+    failPubGet = false;
+    failGit = true;
+    gitInitOutput = 'fatal: path which depends on demo';
+    expect(
+        await exitCodeOf(
+            ['create', dir('git_fail'), '-t', 'app', '--name', 'demo']),
+        1);
+    expect(err.text, isNot(contains('and "demo" is one.')));
+  });
+
+  test('--starter means --template', () async {
+    expect(await exitCodeOf(['create', dir('a'), '--starter', 'cli']), 0);
+    expect(File(p.join(dir('a'), 'lib', 'a.dart')).readAsStringSync(),
+        contains('CliRunner'));
+  });
+
+  test('a project asks for the dart_tui that made it', () async {
+    for (final starter in starters.keys) {
+      expect(await exitCodeOf(['create', dir(starter), '-t', starter]), 0);
+      final name = packageNameFor(dir(starter));
+      final pubspec =
+          File(p.join(dir(starter), 'pubspec.yaml')).readAsStringSync();
+      expect(pubspec, contains('  dart_tui: ^$packageVersion\n'));
+      expect(pubspec, startsWith('name: $name\n'));
+    }
+  });
+
+  test('the starters point the right way', () {
+    final app = starterFiles['app']!['lib/__name__.dart']!;
+    // A change that hot reload can show, and a state for devtools.
+    expect(app, contains('Change the title and save'));
+    expect(app, contains('String toString()'));
+    expect(starterFiles['cli']!['test/__name___test.dart'],
+        contains('stripAnsi(out.text)'));
+  });
+
+  test('a name of underscores only is refused', () async {
+    for (final name in ['_', '__']) {
+      expect(
+          await exitCodeOf(['create', dir('x'), '-t', 'cli', '--name', name]),
+          64);
+    }
+    expect(Directory(dir('x')).existsSync(), isFalse);
+    expect(nameProblem('_app'), isNull);
+  });
 }
 
 final _hasGit = () {

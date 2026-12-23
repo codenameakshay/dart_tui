@@ -17,19 +17,25 @@ const _errorStyle = Style(foreground256: 9, isBold: true);
 ///
 /// * [logger], shared by every [CliCommand] as [CliCommand.logger].
 /// * Global flags: `-v, --verbose` ([Level.verbose]), `-q, --quiet`
-///   ([Level.quiet]), `--[no-]color` (`--no-color` turns colour off,
-///   `--color` turns it on even in pipes), `--plain` (the logger's prompts
-///   ask plain line questions, see [withPlainMode]), and `--version` when
-///   [version] is set. They apply while [run] runs and are restored after.
-///   A global flag is not added when the runner's [argParser] or any
-///   command's parser already defines an option with the same name (or
-///   `no-color` for `--color`); the user's option wins. An abbreviation
-///   that is already taken is left out.
-/// * Help in the layout of Cobra and gh, wrapped to [usageLineLength]: the
+///   ([Level.quiet]), `--[no-]color` (see below), `--plain` (the
+///   logger's prompts ask plain line questions, see [withPlainMode]), and
+///   `--version` when [version] is set. They apply while [run] runs and are
+///   restored after. A global flag is not added when the runner's [argParser]
+///   or any command's parser already defines an option with the same name (or
+///   `no-color` for `--color`); the user's option wins. An abbreviation that
+///   is already taken is left out.
+///   `--quiet` also hides what a command writes with [Logger.err]. An error
+///   that ends the command, or a usage error, still shows.
+///   `--no-color` turns colour off. `--color` turns it on, also in a pipe and
+///   with `--plain`: at least 16 colours, and more when `TERM`, `COLORTERM` or
+///   `FORCE_COLOR` asks for them. It counts for the [logger], the help and, as
+///   [Style.defaultProfile], for every [Style].
+/// * Help in the layout of Cobra and gh, wrapped to `usageLineLength`: the
 ///   description, `Usage:`, commands grouped by [Command.category] in
 ///   aligned columns, flags with their defaults and allowed values,
 ///   [CliCommand.examples], and the footer. Colour follows the logger:
-///   none in pipes, with `NO_COLOR`, `--no-color` or in plain mode.
+///   none in pipes, with `NO_COLOR`, `--no-color` or in plain mode, unless
+///   `--color`, `FORCE_COLOR` or `CLICOLOR_FORCE` asks for it.
 /// * [runAndExit], which prints errors and exits with a standard code.
 /// * Shell completions for bash, zsh and fish, when [completions] is true
 ///   and the runner has a command: a `completion` command that prints,
@@ -38,6 +44,13 @@ const _errorStyle = Style(foreground256: 9, isBold: true);
 ///   `allowed` values of options; [CliCommand.completeValue] adds values
 ///   only the app knows. As with the global flags, a command of yours with
 ///   the same name wins.
+///
+/// ```dart
+/// Future<void> main(List<String> args) async {
+///   final runner = CliRunner<int>('greet', 'Says hello.');
+///   await runner.runAndExit(args);
+/// }
+/// ```
 class CliRunner<T> extends CommandRunner<T> {
   /// [usageLineLength] defaults to the terminal width, or 80 without a
   /// terminal. [logger] defaults to a new [Logger].
@@ -114,7 +127,7 @@ class CliRunner<T> extends CommandRunner<T> {
 
     add('verbose', 'Show all log output, and stack traces on errors.',
         abbr: 'v');
-    add('quiet', 'Hide log output. Errors still show.', abbr: 'q');
+    add('quiet', 'Hide log output and logged errors.', abbr: 'q');
     add('color', 'Force colour on, even in pipes, or off with --no-color.',
         negatable: true);
     add('plain', 'Ask prompts as plain lines, without the terminal UI.');
@@ -244,8 +257,8 @@ class CliRunner<T> extends CommandRunner<T> {
   ///
   /// Exit codes: the command's result when it is an `int`, else 0; 64 for a
   /// [UsageException], with a one-line error, "did you mean" suggestions and
-  /// the command's usage on stderr; 70 for any other exception, with a
-  /// one-line error (and the stack trace with `--verbose`) on stderr.
+  /// the command's usage on stderr; 70 for any other error, with a one-line
+  /// error (and the stack trace with `--verbose`) on stderr.
   Future<Never> runAndExit(Iterable<String> args) async {
     if (_completing(args)) {
       await _printCompletions(args.skip(1).toList());
@@ -273,7 +286,15 @@ class CliRunner<T> extends CommandRunner<T> {
         }
       });
     } catch (error, stack) {
-      code = report(error, stack);
+      final profile = logger._profile;
+      final styleProfile = Style.defaultProfile;
+      try {
+        if (_colorFlagBeforeError(args) case final on?) _applyColorProfile(on);
+        code = report(error, stack);
+      } finally {
+        logger._profile = profile;
+        Style.defaultProfile = styleProfile;
+      }
     }
     for (final sink in [logger._out, logger._err]) {
       try {
@@ -297,21 +318,7 @@ class CliRunner<T> extends CommandRunner<T> {
       if (on('quiet')) logger.level = Level.quiet;
       if (on('verbose')) logger.level = Level.verbose;
       if (_globals.contains('color') && results.wasParsed('color')) {
-        // --color is FORCE_COLOR=1: at least 16 colours, more when the
-        // terminal says so.
-        final out = logger._out;
-        final forced = results.flag('color')
-            ? detectColorProfileLazy(
-                environment: {...logger._env, 'FORCE_COLOR': '1'},
-                isTerminal: () =>
-                    out is io.Stdout &&
-                    (identical(out, io.stdout)
-                        ? stdoutIsTerminal()
-                        : out.hasTerminal),
-              )
-            : ColorProfile.noColor;
-        logger._profile = forced;
-        Style.defaultProfile = forced;
+        _applyColorProfile(results.flag('color'));
       }
       if (on('plain')) logger._forcePlain = true;
       return await body(results);
@@ -322,6 +329,48 @@ class CliRunner<T> extends CommandRunner<T> {
         .._forcePlain = plain;
       Style.defaultProfile = styleProfile;
     }
+  }
+
+  void _applyColorProfile(bool on) {
+    // --color is FORCE_COLOR=1: at least 16 colours, more when the
+    // terminal says so, or when the environment forces more.
+    var forced = ColorProfile.noColor;
+    if (on) {
+      final out = logger._out;
+      final asked = detectColorProfileLazy(
+          environment: logger._env, isTerminal: () => false);
+      final ansi = detectColorProfileLazy(
+        environment: {...logger._env, 'FORCE_COLOR': '1'},
+        isTerminal: () =>
+            out is io.Stdout &&
+            (identical(out, io.stdout) ? stdoutIsTerminal() : out.hasTerminal),
+      );
+      forced = asked.index > ansi.index ? asked : ansi;
+    }
+    logger._profile = forced;
+    Style.defaultProfile = forced;
+  }
+
+  /// Scans [args] before the first command or `--` for `--[no-]color`.
+  bool? _colorFlagBeforeError(Iterable<String> args) {
+    if (!_globals.contains('color')) return null;
+    bool? value;
+    final it = args.iterator;
+    while (it.moveNext()) {
+      final arg = it.current;
+      if (arg == '--' || arg == '-' || !arg.startsWith('-')) break;
+      if (arg == '--color' || arg == '--no-color') {
+        value = arg == '--color';
+      } else {
+        final opt = arg.startsWith('--') && !arg.contains('=')
+            ? argParser.findByNameOrAlias(arg.substring(2))
+            : arg.length == 2
+                ? argParser.findByAbbreviation(arg[1])
+                : null;
+        if (opt != null && !opt.isFlag) it.moveNext();
+      }
+    }
+    return value;
   }
 
   /// Prints [error] to stderr and returns its exit code.
@@ -365,6 +414,28 @@ class CliRunner<T> extends CommandRunner<T> {
 
 /// A [Command] for a [CliRunner], with its [logger], styled help and
 /// [examples].
+///
+/// ```dart
+/// final class BuildCommand extends CliCommand<int> {
+///   BuildCommand() {
+///     argParser.addFlag('release', help: 'Optimise the output.');
+///   }
+///
+///   @override
+///   String get name => 'build';
+///   @override
+///   String get description => 'Compile the project.';
+///   @override
+///   List<String> get examples => ['tool build --release'];
+///
+///   @override
+///   int run() {
+///     final release = argResults!.flag('release');
+///     logger.info(release ? 'Release build' : 'Debug build');
+///     return 0; // the exit code
+///   }
+/// }
+/// ```
 abstract class CliCommand<T> extends Command<T> {
   /// The runner's [CliRunner.logger].
   Logger get logger => _cliRunner.logger;
@@ -389,8 +460,9 @@ abstract class CliCommand<T> extends Command<T> {
   /// the runner keeps only the values that start with it. An entry can add
   /// a description after a tab: `'42\tBuy milk'`. Options with `allowed`
   /// values never reach this. Return nothing to get the shell's file
-  /// completion. It runs on every Tab: keep it fast, and never prompt,
-  /// read stdin or write output.
+  /// completion (for options, and for positional arguments when the command
+  /// takes arguments and has no subcommands). It runs on every Tab: keep it
+  /// fast, and never prompt, read stdin or write output.
   FutureOr<Iterable<String>> completeValue(String option, String partial) =>
       const [];
 

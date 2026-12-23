@@ -1,6 +1,8 @@
 import 'msg.dart';
 import 'view.dart';
 
+/// The kitty keyboard flags for [enhancements]. Disambiguated escape codes
+/// are always on.
 int keyboardEnhancementFlags(KeyboardEnhancements enhancements) {
   var flags = kittyDisambiguateEscapeCodes;
   if (enhancements.reportEventTypes) flags |= kittyReportEventTypes;
@@ -12,11 +14,12 @@ int keyboardEnhancementFlags(KeyboardEnhancements enhancements) {
   return flags;
 }
 
-/// Decodes Kitty CSI keyboard sequences.
+/// Decodes a CSI keyboard sequence without its leading `ESC [` (Kitty `u`,
+/// xterm `modifyOtherKeys`, and legacy CSI keys).
 ///
-/// Returns `null` when [sequence] is not a keyboard sequence, an empty list
-/// when it is a complete but malformed keyboard sequence, and one message for
-/// a valid capability report or key event.
+/// Returns `null` when [sequence] does not end with a keyboard final byte,
+/// an empty list when it is malformed or unsupported, and a single-element
+/// list for a valid capability report or key event.
 List<Msg>? decodeKittyKeyboard(String sequence) {
   if (sequence.startsWith('?') && sequence.endsWith('u')) {
     final body = sequence.substring(1, sequence.length - 1);
@@ -190,10 +193,8 @@ Msg _keyMessage({
   }
 
   var text = associatedText;
-  final textModifiers = modifiers
-      .where(
-          (modifier) => modifier != KeyMod.shift && modifier != KeyMod.capsLock)
-      .isEmpty;
+  const typing = {KeyMod.shift, KeyMod.capsLock, KeyMod.numLock};
+  final textModifiers = typing.containsAll(modifiers);
   if (text.isEmpty && code == KeyCode.rune && textModifiers) {
     var textCodePoint = codePoint;
     if (shiftedCode != null && modifiers.contains(KeyMod.shift)) {

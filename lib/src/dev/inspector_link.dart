@@ -26,21 +26,28 @@ final class InspectorLink {
 
   static void _nothing(List<LogEntry> added) {}
 
+  /// Receives the app's events, and holds its state and app information.
   final InspectLog log;
+
+  /// The project directory to find the app in. Not read when [uri] is set.
   final String root;
+
+  /// The app's VM service URI, or null to find the app from [root].
   final Uri? uri;
 
   /// Ask the app for the text it otherwise hides.
   final bool raw;
 
-  /// Called after each change to [log], with the new entries, if any.
+  /// Called after each change to [log], with the new event entries (empty
+  /// for state changes and connection markers).
   void Function(List<LogEntry> added) onChange;
 
-  /// How long the app may refuse connections before the link says so. It
-  /// keeps trying after that.
+  /// How long connecting may fail before [InspectLog.state] becomes
+  /// [LinkState.unreachable] (default 3 s). The link keeps trying after that.
   final Duration patience;
 
-  /// The same for an app that `dart_tui dev` says is starting.
+  /// Like [patience], for an app that `dart_tui dev` says is starting
+  /// (default 60 s).
   final Duration startPatience;
 
   /// Reads the service file; tests give their own.

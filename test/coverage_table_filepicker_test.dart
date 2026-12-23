@@ -159,6 +159,12 @@ void main() {
       expect(m.view().content, contains(tmp.path));
     });
   });
+
+  test('the footer of the file picker names only keys that it takes', () {
+    final content =
+        FilePickerModel(currentDir: '.', loading: false).view().content;
+    expect(content, endsWith('↑↓ navigate · Enter open · ← parent'));
+  });
 }
 
 String pathJoin(String a, String b) => p.join(a, b);

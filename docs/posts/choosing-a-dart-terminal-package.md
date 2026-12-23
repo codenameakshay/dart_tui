@@ -43,7 +43,7 @@ last releases were in 2023 and 2021.
 | dart_console | 447,252 | 5.1.2, Oct 2026 |
 | interact | 362,558 | 2.2.0, Feb 2023 |
 | nocterm | 214,181 | 0.9.0, Aug 2026 |
-| dart_tui | 5,436 | 3.6.0, Dec 2026 |
+| dart_tui | 5,436 | 3.7.0, Dec 2026 |
 
 These are pub.dev numbers from 22 December 2026. They include CI machines, so
 they do not count people.

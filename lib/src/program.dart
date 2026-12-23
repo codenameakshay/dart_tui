@@ -12,6 +12,7 @@ import 'color_detect.dart';
 import 'dev/describe.dart';
 import 'image.dart' show KittyImageMsg, kittyDelete;
 import 'input_splitter.dart';
+import 'log.dart' show openLogFile;
 import 'model.dart';
 import 'msg.dart';
 import 'posix_terminal.dart';
@@ -25,6 +26,8 @@ part 'dev_extensions.dart';
 part 'plain.dart';
 part 'sync_prompt.dart';
 
+/// A setting of a [Program], made by one of the `with...` functions. When two
+/// set the same thing, the later one in the list wins.
 typedef ProgramOption = void Function(Program program);
 
 final _SharedStdin _sharedStdin = _SharedStdin();
@@ -39,11 +42,16 @@ const Duration _settleTimeout = Duration(seconds: 2);
 const int _testStdinDelayMs =
     int.fromEnvironment('dart_tui.test.stdin_delay_ms');
 
-/// [Stdin.hasTerminal], or false once fd 0 is closed: `dart:io` opens `stdin`
-/// on first use, and the reader closes fd 0 at the end of input.
+/// Whether stdin is a terminal; false once fd 0 is closed: `dart:io` opens
+/// `stdin` on first use, and the reader closes fd 0 at the end of input.
+///
+/// [Stdin.hasTerminal] is true for every character device, so also for
+/// `/dev/null` and `NUL`, which end at once. The real stdin is asked itself.
 bool _stdinHasTerminal() {
   try {
-    return stdin.hasTerminal;
+    if (!stdin.hasTerminal) return false;
+    if (Platform.isWindows) return windowsStdinIsConsole() ?? true;
+    return posixStdinIsTerminal() ?? true;
   } on FileSystemException {
     return false;
   } on StdinException {
@@ -412,17 +420,33 @@ abstract interface class ProgramTestHook {
   void detach(Program program);
 }
 
+/// Ends the program when the future of [cancellation] completes, as `interrupt`
+/// does.
+///
+/// [cancellation] is called once for each run, after the first frame. The
+/// future must not fail: its error is not caught.
+///
+/// ```dart
+/// Program(options: [
+///   withContext(() => Future.delayed(const Duration(minutes: 1))),
+/// ]).run(MyModel());
+/// ```
 ProgramOption withContext(Future<void> Function() cancellation) {
   return (p) {
     p._externalCancellation = cancellation;
   };
 }
 
-/// Reads input from [input] instead of the terminal, or no input when null.
+/// Reads the keys from [input] instead of the terminal, or reads nothing when
+/// it is null.
 ///
-/// Without this option a [Program] reads the process stdin, which only the
-/// main isolate may do; programs in other isolates must pass an input stream
-/// or null.
+/// [input] gives the bytes that a terminal sends. In tests, `TuiTester` is
+/// easier.
+///
+/// Without this option a [Program] reads the process stdin, which only the main
+/// isolate may do: a program in another isolate must pass another stream or
+/// null, or [Program.run] throws a [StateError]. With a custom stream or null
+/// the program keeps drawing even when stdout is not a terminal.
 ProgramOption withInput(Stream<List<int>>? input) {
   return (p) {
     p._input = input;
@@ -430,12 +454,23 @@ ProgramOption withInput(Stream<List<int>>? input) {
   };
 }
 
+/// Writes to [output] instead of stdout.
+///
+/// The program then does not look at the terminal: it writes escape codes and
+/// true colour, whatever [output] is. Add [withColorProfile] or [withPlainMode]
+/// to change that. The size still comes from the terminal; set it with
+/// [withWindowSize].
 ProgramOption withOutput(IOSink output) {
   return (p) {
     p._output = output;
   };
 }
 
+/// Uses the variables in [env] instead of those of the process, to detect the
+/// colours and plain mode and for [EnvMsg].
+///
+/// It replaces all of them, so an empty map means that no variable is set.
+/// Processes that `execProcess` starts do not get it.
 ProgramOption withEnvironment(Map<String, String> env) {
   return (p) {
     p._environment = Map<String, String>.unmodifiable(env);
@@ -444,27 +479,75 @@ ProgramOption withEnvironment(Map<String, String> env) {
 
 /// Forces plain mode on or off for this program.
 ///
-/// In plain mode the one-shot helpers ([promptSelect], [promptConfirm],
-/// [promptInput], [filter], [spin], [pager] and `Form.run`) ask plain line
-/// questions and write no escape codes, for pipes, CI, screen readers and AI
-/// agents. Without this option plain mode is on when `DART_TUI_ACCESSIBLE` or
-/// `ACCESSIBLE` is set (see [withEnvironment]), or when the helper uses the
-/// real stdin and stdout and either is not a terminal, or `TERM=dumb`. A
+/// In plain mode the one-shot helpers (such as [promptSelect],
+/// [promptMultiSelect], [promptConfirm], [promptInput], [filter], [spin],
+/// [pager] and `Form.run`) ask plain line questions and write no escape codes,
+/// for pipes, CI, screen readers and AI agents. Without this option a helper
+/// uses plain mode when `DART_TUI_ACCESSIBLE` or `ACCESSIBLE` is set to a value
+/// other than empty, `0` or `false` (see [withEnvironment]), or when it uses
+/// the real stdin and stdout and either is not a terminal, or `TERM=dumb`. A
 /// forced `false` wins over all of these.
 ///
-/// A custom [Program] in plain mode renders nothing while it runs and writes
-/// its final frame as plain text once on exit.
+/// Without this option a custom [Program] uses plain mode only when it uses the
+/// default stdin and real stdout and stdout is not a terminal (not for
+/// `ACCESSIBLE`, `DART_TUI_ACCESSIBLE`, `TERM=dumb` or piped stdin). In plain
+/// mode it renders nothing while it runs, writes [println] lines at once, and
+/// writes its final frame as plain text once on exit.
 ProgramOption withPlainMode([bool on = true]) => (p) => p._plain = on;
 
+/// Does not listen to signals.
+///
+/// Without this option SIGINT ends the program as `interrupt` does, SIGTERM
+/// ends it as `quit` does, and a change of the terminal size gives a
+/// [WindowSizeMsg] (on Windows it is checked on a timer). With it a resize goes
+/// unnoticed, and SIGINT or SIGTERM end the process at once, without restoring
+/// the terminal.
 ProgramOption withoutSignalHandler() => (p) => p._disableSignalHandler = true;
+
+/// Does not write the errors of commands, mouse handlers and the input to
+/// stderr.
+///
+/// Such an error still ends the program, as `interrupt` does. The option only
+/// keeps it out of the output.
 ProgramOption withoutCatchPanics() => (p) => p._disableCatchPanics = true;
+
+/// Draws nothing and leaves the terminal in its normal input mode, for a
+/// program without a screen.
+///
+/// `view()` is still called. Commands that write to the terminal, such as
+/// `setClipboard`, still do.
 ProgramOption withoutRenderer() => (p) => p._disableRenderer = true;
+
+/// Draws only the cells that changed, instead of the lines that changed.
+///
+/// It writes less when small parts of wide lines change, and flickers less in
+/// terminals without synchronized output. The result on the screen is the same.
 ProgramOption withCellRenderer() => (p) => p._useCellRenderer = true;
+
+/// Lets [filter] see each message before the program does, and change or drop
+/// it.
+///
+/// It gets the current model and the message, also those that `update` never
+/// gets, such as [QuitMsg]. Return the message to let it through, another one
+/// to replace it, or null to drop it. An error thrown here ends the program,
+/// and [Program.run] throws it after the terminal is restored.
+///
+/// ```dart
+/// Program(options: [
+///   withFilter((model, msg) => msg is SuspendMsg ? null : msg),
+/// ]).run(MyModel());
+/// ```
 ProgramOption withFilter(Msg? Function(Model model, Msg msg) filter) =>
     (p) => p._filter = filter;
+
+/// Draws at most [fps] frames in a second. Default 60; [fps] is clamped to 1 to
+/// 120.
+///
+/// The program draws only after messages, so a higher number does not make it
+/// draw more often on its own.
 ProgramOption withFps(int fps) => (p) => p._fps = fps.clamp(1, 120);
 
-/// Pins the [ColorProfile] for the run instead of detecting it.
+/// Uses the colours of [profile] instead of detecting them.
 ///
 /// Every [Style] without its own profile uses it while the program runs (see
 /// [Style.defaultProfile]). Without this option, a program that writes to the
@@ -472,6 +555,12 @@ ProgramOption withFps(int fps) => (p) => p._fps = fps.clamp(1, 120);
 /// uses [ColorProfile.trueColor].
 ProgramOption withColorProfile(ColorProfile profile) =>
     (p) => p._profile = profile;
+
+/// Reports a size of [width] columns and [height] rows in [WindowSizeMsg],
+/// whatever the terminal has.
+///
+/// A resize of the terminal then reports the same size again. It does not cut
+/// the view.
 ProgramOption withWindowSize(int width, int height) {
   return (p) {
     p._width = width;
@@ -479,48 +568,109 @@ ProgramOption withWindowSize(int width, int height) {
   };
 }
 
-/// Enter the alternate screen buffer at startup.
+/// Uses the alternate screen: an empty screen of its own that leaves the shell
+/// history alone and disappears at the end.
 ///
-/// Without it, the program renders inline: the view starts on the cursor's
-/// row, below the shell history, and every redraw moves relative to the
-/// view's top row. A view taller than the terminal shows its last rows, and
-/// lines are cut to the terminal width. On exit the last frame stays, with the
-/// cursor on the line below it. Known limit: when the terminal is made
-/// narrower, terminals that reflow wrapped lines can leave stale rows above
-/// the redrawn view.
+/// Without it, the program draws inline: the view starts on the cursor's row,
+/// below the shell history, and every redraw moves relative to the view's top
+/// row. A view taller than the terminal shows its last rows, and lines are cut
+/// to the terminal width. On exit the last frame stays, with the cursor on the
+/// line below it. Known limit: when the terminal is made narrower, terminals
+/// that reflow wrapped lines can leave stale rows above the redrawn view.
 ProgramOption withAltScreen() => (p) => p._altScreen = true;
 
-/// Hide the terminal cursor at startup (default behaviour).
-/// Pass `false` to keep the cursor visible.
+/// Whether to hide the terminal's cursor while a view has no [View.cursor].
+///
+/// Hiding it is the default, so only `withHideCursor(false)` changes something.
+/// The cursor comes back when the program ends.
 ProgramOption withHideCursor([bool hide = true]) => (p) => p._hideCursor = hide;
 
-/// Emit tick messages on a fixed [interval].
+/// Sends a [TickMsg] without an id every [interval], from before the first
+/// frame until the end.
+///
+/// Components without an id, such as a `SpinnerModel`, move with it. The
+/// program draws after each tick, so keep it as slow as the animation allows.
+/// The first tick comes after one [interval]. Use an interval of more than
+/// zero: it is not checked.
 ProgramOption withTickInterval(Duration interval) =>
     (p) => p._tickInterval = interval;
 
-/// Append renderer output to [file] while the program is running.
+/// Adds each frame to the end of [file]: a header line (`--- frame ...`, or
+/// `--- cell frame ...` with [withCellRenderer]), then the content of the view
+/// with its ANSI codes.
+///
+/// Frames that change nothing are left out. In plain mode and with
+/// [withoutRenderer] nothing is written. When the file cannot be opened, a
+/// message on stderr says so and the program runs without it. For lines of
+/// your own, use a [FileLog].
 ProgramOption withLogFile(File file) => (p) => p._logFile = file;
 
-/// Enable cell-motion mouse tracking at startup (button events + drag).
+/// Turns on mouse clicks, the wheel, and motion while a button is held
+/// ([MouseMode.cellMotion]).
+///
+/// The events are [MouseMsg]s in `update`. A view can ask for more with
+/// [View.mouseMode], not for less.
 ProgramOption withMouseCellMotion() =>
     (p) => p._defaultMouseMode = MouseMode.cellMotion;
 
-/// Enable all-motion mouse tracking at startup (includes hover).
+/// Turns on all mouse events, also motion without a button, for hover effects
+/// ([MouseMode.allMotion]).
+///
+/// It sends many messages: one for every cell that the pointer crosses.
 ProgramOption withMouseAllMotion() =>
     (p) => p._defaultMouseMode = MouseMode.allMotion;
 
-/// Enable terminal focus/blur reporting at startup.
+/// Sends a [FocusMsg] and a [BlurMsg] when the terminal window gets and loses
+/// the focus, in terminals that report it.
 ProgramOption withReportFocus() => (p) => p._defaultReportFocus = true;
 
-/// Runs a [Model]: reads input, sends messages to `update`, and renders
-/// `view` to the terminal.
+/// Internal: the program ends, as with `interrupt`, when its input does. For
+/// prompts, which nothing else can answer then.
+ProgramOption endsWithInput() => (p) => p._endsWithInput = true;
+
+/// Internal: passes the signal that ended [program] on to this process, now
+/// that the terminal is restored. [ctrlC] stands for the key, which is no
+/// signal in raw mode.
 ///
-/// When the program uses the real stdin and stdout and stdout is not a
-/// terminal (a pipe, a file, CI), or when [withPlainMode] forces it, it
-/// writes no cursor, erase or query codes while it runs. On exit it writes
-/// its final frame once, as plain text; lines from [println] go out at once.
-/// Input is read as usual.
+/// It comes back when the app handles the signal, and does nothing in tests.
+void passSignalOn(Program program, {required bool ctrlC}) {
+  if (ctrlC && program._usesSharedStdin && program._testHook == null) {
+    if (Platform.isWindows) exit(130);
+    if (_stdinHasTerminal()) {
+      HiddenPosixInput.raise(ProcessSignal.sigint);
+    } else {
+      Process.killPid(pid, ProcessSignal.sigint);
+    }
+  } else if (program._endSignal case final signal?) {
+    if (posixSignalIsDefault(signal)) Process.killPid(pid, signal);
+  }
+}
+
+/// Runs a [Model]: reads input, sends messages to `update`, and draws `view` in
+/// the terminal.
+///
+/// ```dart
+/// Future<void> main() async {
+///   final program = Program(options: [withAltScreen()]);
+///   final model = await program.run(CounterModel());
+///   print((model as CounterModel).count);
+/// }
+/// ```
+///
+/// The program ends with the `quit` command, not with a key of its own: handle
+/// `ctrl+c` in `update`, or the user cannot leave. The terminal is restored in
+/// every case, also when the model throws.
+///
+/// When the program uses the real stdin and stdout and stdout is not a terminal
+/// (a pipe, a file, CI), or when [withPlainMode] forces it, it writes no
+/// cursor, erase or query codes while it runs. On exit it writes its final
+/// frame once, as plain text; lines from [println] go out at once. Input is
+/// read as usual.
 final class Program {
+  /// Makes a program with [options]. It does nothing until [run].
+  ///
+  /// The same program can run again after it has ended, but not twice at the
+  /// same time.
   Program({List<ProgramOption> options = const []}) {
     for (final opt in options) {
       opt(this);
@@ -551,6 +701,10 @@ final class Program {
   bool _disableCatchPanics = false;
   bool _disableSignalHandler = false;
   bool _useCellRenderer = false;
+  bool _endsWithInput = false;
+
+  /// The signal that ended the last run, or null.
+  ProcessSignal? _endSignal;
 
   bool _altScreen = false;
   bool _hideCursor = true;
@@ -617,6 +771,18 @@ final class Program {
     }
   }
 
+  /// Runs [initial] until it ends, and returns the last model.
+  ///
+  /// The messages at the start are always a [WindowSizeMsg], a
+  /// [ColorProfileMsg] and an [EnvMsg], and the first frame is drawn before
+  /// them. Unless one of the errors below is thrown, the model comes back:
+  /// after `quit`, `interrupt`, a signal, [kill] or a failing command, mouse
+  /// handler or input. To know why it ended, keep that in the model.
+  ///
+  /// Throws what `init`, `update`, `view`, a [withFilter] filter or the
+  /// `onExit` of [execProcess] throws, after the terminal is restored. Throws a
+  /// [StateError] when the program is already running, or when it would read
+  /// stdin outside the main isolate (see [withInput]).
   Future<Model> run(Model initial) async {
     final hook = _testHook;
     final runZone = Zone.current.fork(
@@ -632,6 +798,11 @@ final class Program {
     }
   }
 
+  /// Runs [initial] and returns its [OutcomeModel.outcome], or null when the
+  /// program ended without one, for example because the user cancelled.
+  ///
+  /// Throws as [run] does. Also returns null when `update` ends with a model
+  /// that is not an [OutcomeModel] of [T].
   Future<T?> runForResult<T>(OutcomeModel<T> initial) async {
     final model = await run(initial);
     if (model is OutcomeModel<T>) {
@@ -640,19 +811,37 @@ final class Program {
     return null;
   }
 
+  /// Gives [msg] to the running program, for events from outside such as a
+  /// socket or a server.
+  ///
+  /// Does nothing before [run] and after the end. Inside a model, return a
+  /// [Cmd] instead.
   void send(Msg msg) {
     if (!_running) return;
     if (_msgs.isClosed) return;
     _msgs.add(msg);
   }
 
+  /// Ends the program from outside, as the `quit` command does. What was given
+  /// to [send] before it is handled first.
   void quit() => send(QuitMsg());
 
+  /// Ends the program at once: waiting messages are dropped and no last frame
+  /// is drawn.
+  ///
+  /// The terminal is restored, and [run] returns the last model.
   void kill() {
     _killed = true;
     _shutdown();
   }
 
+  /// Gives the terminal back for a while: normal input mode, cursor and screen.
+  /// Nothing is drawn until [restoreTerminal].
+  ///
+  /// With [resetRenderer] the view is erased; without it an inline view stays.
+  /// The program still gets messages. Does nothing when the program is not
+  /// running, or with [withoutRenderer]. To run another program, use
+  /// `execProcess`, which also stops reading the keys.
   Future<void> releaseTerminal({bool resetRenderer = false}) async {
     if (!_running) return;
     if (_disableRenderer) return;
@@ -666,6 +855,8 @@ final class Program {
     _renderer?.release(reset: resetRenderer);
   }
 
+  /// Takes the terminal back after [releaseTerminal] and draws the view. Does
+  /// nothing when the program is not running, or with [withoutRenderer].
   Future<void> restoreTerminal() async {
     if (!_running) return;
     if (_disableRenderer) return;
@@ -679,14 +870,32 @@ final class Program {
     _terminalReleased = false;
   }
 
+  /// Prints [value] on a line above the view, from outside the model. Does
+  /// nothing when the program is not running. See the `println` command.
   void println([Object? value]) => send(PrintLineMsg('${value ?? ''}'));
+
+  /// Like [println], with each `%s` in [template] replaced by the next of
+  /// [args].
   void printf(String template, [List<Object?> args = const []]) =>
       send(PrintLineMsg(formatPrintf(template, args)));
 
+  /// Completes when the current run has ended and the terminal is restored; at
+  /// once when the program has not run yet.
+  ///
+  /// It never throws: errors come from the future of [run].
   Future<void> wait() => _finished?.future ?? Future<void>.value();
 
   bool get _usesSharedStdin =>
       !_disableInput && (_input == null || identical(_input, stdin));
+
+  /// Whether the user can see this program but not type into it, as with
+  /// `app < /dev/null` in a terminal. What the terminal sends then, such as the
+  /// answer to a query, would reach the shell after the program.
+  bool get _isDeaf =>
+      _usesSharedStdin &&
+      identical(_output, stdout) &&
+      stdoutIsTerminal() &&
+      !_stdinHasTerminal();
 
   void _checkStdinIsolate() {
     if (_usesSharedStdin && Isolate.current.debugName != 'main') {
@@ -695,7 +904,8 @@ final class Program {
       throw StateError(
         'Default stdin can only be read from the main isolate. Pass '
         'withInput(...) to a Program in another isolate, or withInput(null) '
-        'for no input.',
+        'for no input. In a test, start the code with TuiTester.run, or give a '
+        'Logger its input: Logger(stdin: ...).',
       );
     }
   }
@@ -710,6 +920,7 @@ final class Program {
     _unreadLeftover = null;
     _killed = false;
     _endedInAltScreen = false;
+    _endSignal = null;
     _terminalReleased = false;
     final runId = ++_runs;
     final usesSharedStdin = _usesSharedStdin;
@@ -887,6 +1098,7 @@ final class Program {
         }
       }
       // A throttled frame must not land after a release or kill.
+      var shown = v;
       if (runId == _runs && !_killed && !_terminalReleased) {
         if (clock != null) {
           frameBytes?.start();
@@ -895,18 +1107,19 @@ final class Program {
         var renderMicros = 0;
         var bytes = 0;
         try {
-          _renderer?.render(_devBanner == null || _renderer is PlainRenderer
-              ? v
-              : _withDevBanner(
-                  v,
-                  width: lastWindowSize?.$1 ?? 80,
-                  // In the alternate screen the banner takes the bottom row.
-                  height: v.altScreen ||
-                          _altScreen ||
-                          (_renderer?.altScreenActive ?? false)
-                      ? lastWindowSize?.$2
-                      : null,
-                ));
+          if (_devBanner != null && _renderer is! PlainRenderer) {
+            shown = _withDevBanner(
+              v,
+              width: lastWindowSize?.$1 ?? 80,
+              // In the alternate screen the banner takes the bottom row.
+              height: v.altScreen ||
+                      _altScreen ||
+                      (_renderer?.altScreenActive ?? false)
+                  ? lastWindowSize?.$2
+                  : null,
+            );
+          }
+          _renderer?.render(shown);
           if (clock != null) renderMicros = clock.elapsedMicroseconds;
         } finally {
           if (clock != null) bytes = frameBytes?.stop() ?? 0;
@@ -915,7 +1128,7 @@ final class Program {
           _inspector?.frame(this, viewMicros, renderMicros, bytes);
         }
       }
-      lastRenderedView = v;
+      lastRenderedView = shown;
       lastRenderMicros = frameClock.elapsedMicroseconds;
     }
 
@@ -931,12 +1144,19 @@ final class Program {
     // forced) gets no control sequences: only the final frame, as text, on
     // exit. A custom input or output keeps the terminal behaviour.
     final plainOutput = (_plain ??
-        (_input == null &&
-            !_disableInput &&
-            identical(_output, stdout) &&
-            !stdoutIsTerminal()));
+        (usesSharedStdin && identical(_output, stdout) && !stdoutIsTerminal()));
+    // TuiTester has no terminal: a query must not reach the one of the tests.
+    final muted =
+        plainOutput || _testHook != null && identical(_output, stdout);
     void control(String sequence) {
-      if (!plainOutput) _output.write(sequence);
+      if (!muted) _output.write(sequence);
+    }
+
+    final isDeaf = _isDeaf;
+    // Without input nothing reads the reply, so [unknown] stands in for it.
+    void query(String sequence, [Msg Function()? unknown]) {
+      if (!isDeaf) control(sequence);
+      if ((isDeaf || _disableInput) && unknown != null) enqueue(unknown());
     }
 
     // Process one message: update model / fire side-effects.
@@ -985,45 +1205,39 @@ final class Program {
           scheduleResizeMsg();
           return false;
         case RequestForegroundColorMsg():
-          control('\x1b]10;?\x07');
-          if (_disableInput) enqueue(ForegroundColorMsg(0xFFFFFF));
+          query('\x1b]10;?\x07', () => ForegroundColorMsg(0xFFFFFF));
           return false;
         case RequestBackgroundColorMsg():
-          control('\x1b]11;?\x07');
-          if (_disableInput) {
+          query('\x1b]11;?\x07', () {
             final reply = BackgroundColorMsg(0x000000);
             syntheticBackgroundReplies.add(reply);
-            enqueue(reply);
-          }
+            return reply;
+          });
           return false;
         case RequestCursorColorMsg():
-          control('\x1b]12;?\x07');
-          if (_disableInput) enqueue(CursorColorMsg(0xFFFFFF));
+          query('\x1b]12;?\x07', () => CursorColorMsg(0xFFFFFF));
           return false;
         case RequestCursorPositionMsg():
-          control('\x1b[6n');
-          if (_disableInput) enqueue(CursorPositionMsg(x: 0, y: 0));
+          query('\x1b[6n', () => CursorPositionMsg(x: 0, y: 0));
           return false;
         case RequestTerminalVersionMsg():
-          control('\x1b[>0c');
-          if (_disableInput) enqueue(TerminalVersionMsg('unknown'));
+          query('\x1b[>0c', () => TerminalVersionMsg('unknown'));
           return false;
-        case RequestCapabilityMsg():
-          final encoded = _hexEncode(msg.name);
-          control('\x1bP+q$encoded\x1b\\');
-          if (_disableInput) enqueue(CapabilityMsg('${msg.name}=unknown'));
+        case RequestCapabilityMsg(:final name):
+          query('\x1bP+q${_hexEncode(name)}\x1b\\',
+              () => CapabilityMsg('$name=unknown'));
           return false;
         case SetClipboardMsg():
           control('\x1b]52;c;${_base64(msg.value)}\x07');
           return false;
         case ReadClipboardMsg():
-          control('\x1b]52;c;?\x07');
+          query('\x1b]52;c;?\x07');
           return false;
         case SetPrimaryClipboardMsg():
           control('\x1b]52;p;${_base64(msg.value)}\x07');
           return false;
         case ReadPrimaryClipboardMsg():
-          control('\x1b]52;p;?\x07');
+          query('\x1b]52;p;?\x07');
           return false;
         case RawMsg():
           control('${msg.value}');
@@ -1109,28 +1323,41 @@ final class Program {
             if (!current()) return false;
             await releaseTerminal(resetRenderer: true);
             if (!current()) return false;
-            if (msg.inheritStdio) {
-              final process = await Process.start(
-                msg.cmd,
-                msg.args,
-                environment: msg.env,
-                mode: ProcessStartMode.inheritStdio,
-              );
-              final exitCode = await process.exitCode;
-              if (msg.onExit != null && current()) {
-                final followUp = msg.onExit!(exitCode);
-                if (followUp != null) enqueue(followUp, from ?? cause);
+            int exitCode;
+            try {
+              if (msg.inheritStdio) {
+                final process = await Process.start(
+                  msg.cmd,
+                  msg.args,
+                  environment: msg.env,
+                  mode: ProcessStartMode.inheritStdio,
+                );
+                exitCode = await process.exitCode;
+              } else {
+                final result = await Process.run(
+                  msg.cmd,
+                  msg.args,
+                  environment: msg.env,
+                );
+                exitCode = result.exitCode;
               }
-            } else {
-              final result = await Process.run(
-                msg.cmd,
-                msg.args,
-                environment: msg.env,
-              );
-              if (msg.onExit != null && current()) {
-                final followUp = msg.onExit!(result.exitCode);
-                if (followUp != null) enqueue(followUp, from ?? cause);
-              }
+            } on ProcessException catch (error) {
+              // Shell exit codes: 126 when found but cannot run, else 127.
+              // Windows has many codes for a file it cannot run, so these are
+              // the ones for a missing file: FILE_NOT_FOUND, PATH_NOT_FOUND,
+              // BAD_NETPATH, BAD_NET_NAME, INVALID_PARAMETER (an empty name),
+              // INVALID_NAME, CANT_RESOLVE_FILENAME (a symlink loop).
+              // POSIX: EPERM, ENOEXEC, EACCES, EISDIR, ETXTBSY.
+              const windowsNotFound = {2, 3, 53, 67, 87, 123, 1921};
+              const posixCannotRun = {1, 8, 13, 21, 26};
+              final cannotRun = Platform.isWindows
+                  ? !windowsNotFound.contains(error.errorCode)
+                  : posixCannotRun.contains(error.errorCode);
+              exitCode = cannotRun ? 126 : 127;
+            }
+            if (msg.onExit != null && current()) {
+              final followUp = msg.onExit!(exitCode);
+              if (followUp != null) enqueue(followUp, from ?? cause);
             }
           } finally {
             try {
@@ -1159,7 +1386,15 @@ final class Program {
         final size = (msg.width, msg.height);
         // Resizing can reflow content and move the physical cursor even when
         // the model's view is unchanged. Polling the same size must be a no-op.
-        if (lastWindowSize != null && size != lastWindowSize) {
+        // So can the first size: the frame before it was drawn without one, and
+        // on the alternate screen its long lines went on in the next rows. Its
+        // height does not matter: the renderers read the rows of the terminal
+        // themselves and leave out the lines below the last one.
+        if (lastWindowSize == null
+            ? (_renderer?.altScreenActive ?? false) &&
+                (lastRenderedView?.content.split('\n') ?? const [])
+                    .any((line) => getWidth(line) > size.$1)
+            : size != lastWindowSize) {
           _renderer?.clearScreen();
         }
         lastWindowSize = size;
@@ -1213,7 +1448,10 @@ final class Program {
     try {
       final profile = _resolveProfile();
       restorePrevious = _applyStyleDefaults(profile);
-      _logSink = _logFile?.openWrite(mode: FileMode.append);
+      _logSink = switch (_logFile) {
+        final file? => openLogFile(file),
+        null => null,
+      };
       runLogSink = _logSink;
       _renderer = _disableRenderer
           ? NilRenderer()
@@ -1229,6 +1467,7 @@ final class Program {
                       defaultHideCursor: _hideCursor,
                       defaultMouseMode: _defaultMouseMode,
                       defaultReportFocus: _defaultReportFocus,
+                      takesInput: !isDeaf,
                     )
                   : AnsiRenderer(
                       output: frameBytes ?? _output,
@@ -1239,6 +1478,7 @@ final class Program {
                       defaultHideCursor: _hideCursor,
                       defaultMouseMode: _defaultMouseMode,
                       defaultReportFocus: _defaultReportFocus,
+                      takesInput: !isDeaf,
                     );
       if (!_disableRenderer) {
         _setRawMode(true);
@@ -1254,6 +1494,7 @@ final class Program {
 
       if (!_disableSignalHandler) {
         _sigintSub = ProcessSignal.sigint.watch().listen((_) {
+          _endSignal = ProcessSignal.sigint;
           if (_running) enqueue(InterruptMsg());
         });
         if (Platform.isWindows) {
@@ -1263,6 +1504,7 @@ final class Program {
               ProcessSignal.sigwinch.watch().listen((_) => scheduleResizeMsg());
           // As in Bubble Tea, SIGTERM quits so the terminal is restored.
           _sigtermSub = ProcessSignal.sigterm.watch().listen((_) {
+            _endSignal = ProcessSignal.sigterm;
             if (_running) enqueue(QuitMsg());
           });
         }
@@ -1313,6 +1555,15 @@ final class Program {
             }
             enqueue(InterruptMsg());
           },
+          onDone: () {
+            if (!_endsWithInput) return;
+            _loneEscTimer?.cancel();
+            splitter.takeLoneEscape().forEach(accept);
+            // Behind the keys that still wait.
+            queue.add((InterruptMsg(), null, null));
+            _activityWake?.complete();
+            _activityWake = null;
+          },
           cancelOnError: true,
         );
         _inputSub = runInputSub;
@@ -1336,13 +1587,13 @@ final class Program {
 
       // Send capability queries AFTER the first frame so the first visible
       // output reaches the terminal without being delayed by query bytes.
-      if (!_disableInput && !plainOutput) {
+      if (!_disableInput && !muted && !isDeaf) {
         pendingReplies.addAll(const [2026, 2027, 11]);
-        _output.write('\x1b[?2026\$p');
-        _output.write('\x1b[?2027\$p');
+        control('\x1b[?2026\$p');
+        control('\x1b[?2027\$p');
         // OSC 11: auto-detect terminal background color.
         // The response arrives as BackgroundColorMsg in the event loop.
-        _output.write('\x1b]11;?\x07');
+        control('\x1b]11;?\x07');
       }
 
       if (initCmd != null) {
@@ -1414,13 +1665,15 @@ final class Program {
       }
       await externalMsgSub.cancel();
       await inputCancelled;
-      if (runLogSink != null) await runLogSink.done;
+      if (runLogSink != null) {
+        await runLogSink.done.then((_) {}, onError: (_) {});
+      }
     }
 
     return (_killed ? StateError('program killed') : null, runModel);
   }
 
-  /// The [withColorProfile] profile, or the detected one.
+  /// The [withColorProfile] profile, the detected one for stdout, or trueColor.
   ColorProfile _resolveProfile() =>
       _profile ??
       (identical(_output, stdout)
@@ -1496,7 +1749,7 @@ final class Program {
     final logSink = _logSink;
     _logSink = null;
     if (logSink != null) {
-      unawaited(logSink.close());
+      unawaited(logSink.close().then((_) {}, onError: (_) {}));
     }
   }
 }

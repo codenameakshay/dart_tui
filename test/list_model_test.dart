@@ -327,4 +327,22 @@ void main() {
     final (b, _) = a.update(up);
     expect((b as ListModel).cursor, 0);
   });
+
+  test('a filter can have a space; space means nothing outside it', () {
+    final list = ListModel(items: const [
+      ListItem(title: 'New York'),
+      ListItem(title: 'Newark'),
+      ListItem(title: 'Newy'),
+    ], filterMode: true);
+    Model next = list;
+    for (final text in ['w', ' ', 'y']) {
+      next =
+          next.update(KeyPressMsg(TeaKey(code: KeyCode.rune, text: text))).$1;
+    }
+    expect((next as ListModel).filter, 'w y');
+    expect(next.filteredItems.map((item) => item.title), ['New York']);
+    final idle = ListModel(items: list.items);
+    final space = KeyPressMsg(const TeaKey(code: KeyCode.rune, text: ' '));
+    expect(idle.update(space).$1, same(idle));
+  });
 }
