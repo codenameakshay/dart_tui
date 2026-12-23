@@ -294,6 +294,7 @@ String? nameProblem(String name) {
     return 'use lowercase letters, digits and underscores, and do not start '
         'with a digit';
   }
+  if (RegExp(r'^_+$').hasMatch(name)) return 'it needs a letter or a digit';
   if (_reservedWords.contains(name)) return 'it is a reserved word in Dart';
   if (_dependencies.contains(name)) {
     return 'the starter depends on $name, and a package cannot have the name '
