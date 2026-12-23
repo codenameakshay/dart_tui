@@ -16,6 +16,15 @@ import 'package:dart_tui/src/dev/vm_service_client.dart';
 import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
 
+/// What a FAT drive says about every file.
+final class _OpenToAll implements FileStat {
+  @override
+  int get mode => 0x81ff; // -rwxrwxrwx
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// A WebSocket whose [close] throws, for testing [VmServiceClient.close].
 final class _ThrowingSocket implements WebSocket {
   final StreamController<Object?> _incoming = StreamController<Object?>();
@@ -266,6 +275,24 @@ void main() {
       await writer.write(null);
       expect(file.existsSync(), isFalse, reason: 'closed');
     });
+
+    test('is not written where chmod works but changes nothing', () async {
+      // As on a FAT drive on macOS.
+      final written = <String>[];
+      final writer = ServiceFileWriter(dir.path);
+      await IOOverrides.runZoned(
+        () => writer.write(Uri.parse('http://127.0.0.1:1/t=/')),
+        statSync: (path) {
+          written.add(File(path).readAsStringSync());
+          return _OpenToAll();
+        },
+      );
+      expect(written, [''], reason: 'checked before the address is written');
+      final file = File(serviceFilePath(dir.path));
+      expect(file.existsSync(), isFalse);
+      expect(file.parent.listSync(), isEmpty, reason: 'no temp files');
+      await writer.close();
+    }, testOn: '!windows');
 
     test('a write that is still running at close leaves no file', () async {
       final writer = ServiceFileWriter(dir.path);
