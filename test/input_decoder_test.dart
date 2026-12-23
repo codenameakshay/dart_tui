@@ -620,4 +620,29 @@ void main() {
       expect(msgs.whereType<KeyboardEnhancementsMsg>(), isEmpty);
     });
   });
+
+  test('the side buttons of a mouse are not left and middle clicks', () {
+    for (final (code, button) in [
+      (128, MouseButton.backward),
+      (129, MouseButton.forward),
+      (130, MouseButton.button10),
+      (131, MouseButton.button11),
+      (0, MouseButton.left),
+      (64, MouseButton.wheelUp),
+    ]) {
+      for (final (end, isRelease) in [('M', false), ('m', true)]) {
+        if (code == 64 && isRelease) continue;
+        final msg = TerminalInputDecoder()
+            .feed('\x1b[<$code;1;1$end'.codeUnits)
+            .single as MouseMsg;
+        expect(msg.mouse.button, button, reason: '$code$end');
+        expect(msg is MouseReleaseMsg, isRelease);
+      }
+    }
+    // Moved with the button held, and with Ctrl.
+    final drag = TerminalInputDecoder().feed('\x1b[<176;1;1M'.codeUnits).single
+        as MouseMotionMsg;
+    expect(drag.mouse.button, MouseButton.backward);
+    expect(drag.mouse.modifiers, {KeyMod.ctrl});
+  });
 }

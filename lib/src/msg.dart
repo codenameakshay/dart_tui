@@ -1071,18 +1071,16 @@ enum MouseButton {
   /// The wheel turned or tilted right.
   wheelRight,
 
-  /// The side button that goes back in a browser. The input decoder does not
-  /// report it yet.
+  /// The side button that goes back in a browser.
   backward,
 
-  /// The side button that goes forward in a browser. The input decoder does not
-  /// report it yet.
+  /// The side button that goes forward in a browser.
   forward,
 
-  /// An extra button. The input decoder does not report it yet.
+  /// An extra button that some mice have.
   button10,
 
-  /// An extra button. The input decoder does not report it yet.
+  /// An extra button that some mice have.
   button11,
 }
 

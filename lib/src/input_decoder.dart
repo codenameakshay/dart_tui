@@ -566,6 +566,14 @@ MouseButton _mouseButtonFromCb(int cb) {
       _ => MouseButton.wheelRight,
     };
   }
+  if ((cb & 128) != 0) {
+    return switch (value) {
+      0 => MouseButton.backward,
+      1 => MouseButton.forward,
+      2 => MouseButton.button10,
+      _ => MouseButton.button11,
+    };
+  }
   return switch (value) {
     0 => MouseButton.left,
     1 => MouseButton.middle,
