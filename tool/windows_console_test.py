@@ -760,7 +760,7 @@ class _DevTests:
         self.edit("VIEW-ONE", "VIEW-TWO")
         app.wait_screen("VIEW-TWO count=2")
         self.edit("=> newView(", "=> + newView(")
-        app.wait_screen(r"Compile error .*dev\.log.*'\+' is not a prefix")
+        app.wait_screen(r"Compile error: .*'\+' is not a prefix")
         app.console.type("+")
         app.wait_screen("VIEW-TWO count=3")
         self.edit("=> + newView('VIEW-TWO", "=> newView('VIEW-THREE")

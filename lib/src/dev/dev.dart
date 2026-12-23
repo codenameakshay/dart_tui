@@ -608,7 +608,7 @@ final class DevSession {
           await _setBanner(
             client,
             isolate,
-            'Compile error ($log): ${firstErrorLine(message)}',
+            'Compile error: ${firstErrorLine(message)} ($log)',
             generation,
           );
         case ReloadRejected(:final reason):

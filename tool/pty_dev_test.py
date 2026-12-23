@@ -298,8 +298,8 @@ class DevPtyTest(unittest.TestCase):
         # A syntax error shows the banner; the app still answers keys.
         self.edit("=> newView(", "=> + newView(")
         session.wait_screen(
-            r"Compile error \(\.dart_tool/dart_tui/dev\.log\): "
-            r"bin/counter\.dart:\d+:\d+: '\+' is not a prefix operator"
+            r"Compile error: bin/counter\.dart:\d+:\d+: "
+            r"'\+' is not a prefix operator.*\(\.dart_tool/dart_tui/dev\.log\)"
         )
         session.send(b"+")
         session.wait_screen(r"VIEW-TWO count=4")
