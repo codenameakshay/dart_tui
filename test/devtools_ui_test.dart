@@ -570,4 +570,13 @@ void main() {
     await t.resize(40, 4);
     expect(t.model!.view().cursor, isNull);
   });
+
+  test('the key to quit shows at 60 columns, also while paused', () async {
+    final t = open(_sample(), width: 60);
+    await t.waitFor((screen) => screen.contains('enter details'));
+    expect(t.screen, contains('q quit'));
+    await t.press('p');
+    expect(t.screen, contains('PAUSED'));
+    expect(t.screen, contains('q quit'));
+  });
 }

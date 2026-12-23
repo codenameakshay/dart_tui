@@ -440,7 +440,8 @@ final class DevtoolsModel extends Model {
     if (_editingFilter) return 'enter keep · esc clear';
     if (_onModel) return 'tab next · ↑↓ scroll · q quit';
     if (_text != null) return 'esc back · ↑↓ scroll · q quit';
-    return 'tab next · ↑↓ select · enter details · / filter · '
-        'p ${_paused == null ? 'pause' : 'resume'} · c clear · q quit';
+    // A narrow terminal cuts the end.
+    return 'tab next · ↑↓ select · enter details · q quit · / filter · '
+        'p ${_paused == null ? 'pause' : 'resume'} · c clear';
   }
 }
