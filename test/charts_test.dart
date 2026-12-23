@@ -903,6 +903,21 @@ void main() {
       ['1.0007k', '1.0007000000000002k'],
     );
   });
+
+  test('a bar chart of one cell shows both sides of zero', () {
+    for (final direction in BarChartDirection.values) {
+      final horizontal = direction == BarChartDirection.horizontal;
+      final chart = BarChartModel(
+        bars: const [ChartBar('a', -5), ChartBar('b', 3), ChartBar('c', 0)],
+        width: horizontal ? 1 : 3,
+        height: horizontal ? 3 : 1,
+        direction: direction,
+        showValues: false,
+        glyphs: ChartGlyphs.ascii,
+      );
+      expect(stripAnsi(chart.view().content).replaceAll('\n', ''), '## ');
+    }
+  });
 }
 
 double _contrast(RgbColor a, RgbColor b) {
