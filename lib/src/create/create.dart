@@ -34,6 +34,8 @@ const starters = {
 
 /// The `dart_tui` command.
 class DartTuiRunner extends CliRunner<int> {
+  /// Creates the runner with the `create`, `dev` and `devtools` commands.
+  /// [runProcess] runs the processes that `create` starts.
   DartTuiRunner({super.logger, RunProcess? runProcess})
       : super('dart_tui', 'Make terminal apps with dart_tui.',
             version: packageVersion) {
@@ -48,6 +50,8 @@ class DartTuiRunner extends CliRunner<int> {
 
 /// `dart_tui create [directory]`.
 class CreateCommand extends CliCommand<int> {
+  /// Creates the `create` command. It starts its processes through the
+  /// function it is given.
   CreateCommand(this._run) {
     argParser
       ..addOption(

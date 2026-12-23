@@ -1,6 +1,8 @@
 import 'msg.dart';
 import 'view.dart';
 
+/// The kitty keyboard flags for [enhancements]. Disambiguated escape codes
+/// are always on.
 int keyboardEnhancementFlags(KeyboardEnhancements enhancements) {
   var flags = kittyDisambiguateEscapeCodes;
   if (enhancements.reportEventTypes) flags |= kittyReportEventTypes;

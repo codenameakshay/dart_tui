@@ -3,21 +3,52 @@ import 'markdown_parser.dart' show cleanCode;
 
 /// What a piece of source code is, for [SyntaxStyles]. Internal.
 enum SyntaxKind {
+  /// A comment.
   comment,
+
+  /// A documentation comment.
   docComment,
+
+  /// A keyword.
   keyword,
+
+  /// A type name.
   type,
+
+  /// A function name.
   function,
+
+  /// A string.
   string,
+
+  /// An escape sequence inside a string.
   escape,
+
+  /// A number.
   number,
+
+  /// A constant, such as `true`, `false` or `null`.
   constant,
+
+  /// A variable.
   variable,
+
+  /// A property or key.
   property,
+
+  /// An annotation, tag or marker.
   annotation,
+
+  /// An added line of a diff.
   inserted,
+
+  /// A removed line of a diff.
   deleted,
+
+  /// The `@@` header of a diff hunk.
   hunk,
+
+  /// A line before the first hunk of a diff, such as `diff` or `---`.
   header,
 }
 
@@ -27,6 +58,8 @@ enum SyntaxKind {
 /// margin, border, width, height, tab width, hyperlink and transform are
 /// ignored.
 final class SyntaxStyles {
+  /// Creates a set of styles. Each style defaults to a plain [Style], with no
+  /// colour and no attributes, so [defaults] gives the usual look.
   const SyntaxStyles({
     this.comment = const Style(),
     this.docComment = const Style(),

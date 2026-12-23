@@ -7,6 +7,13 @@ const _yellow = Style(foreground256: 3);
 const _failedTail = 5;
 
 /// One step for [Logger.tasks].
+///
+/// ```dart
+/// await logger.tasks([
+///   Task('Fetch', (task) => task.log('resolving')),
+///   Task('Compile', (task) => task.skip('no sources')),
+/// ]);
+/// ```
 final class Task {
   /// [run] does the work; [TaskContext] lets it log, retitle itself, skip
   /// and run nested steps. When [enabled] returns false, the task is
@@ -39,9 +46,13 @@ final class TaskContext {
   String get title => _node.title;
   set title(String value) => _node.title = _taskText(value);
 
-  /// Adds [line] to the task's output. While it runs, the last line shows
-  /// dim under the task; a failed task shows its output. In plain mode each
-  /// line is printed at once, prefixed with the task's title.
+  /// Adds [line] to the task's output. In a live list, the last line shows
+  /// dim under the task, and a failed task shows its output. In plain mode
+  /// each line is printed at once, prefixed with the task's title. At
+  /// [Level.verbose] each line is also printed above the list. Nothing is
+  /// printed at [Level.warning] or higher, where a failed task's output goes
+  /// to stderr. A newline in [line] starts a new output line, and a `\r`
+  /// keeps only the text after it.
   void log(String line) => _run._log(this, line);
 
   /// Ends the task as skipped, with an optional [reason]. It throws, so
@@ -52,7 +63,8 @@ final class TaskContext {
   /// task with steps collapses to one line.
   ///
   /// With the list's `exitOnError`, a failed step throws [TasksFailed],
-  /// which fails this task too.
+  /// which fails this task too. Without it, the failed step is only reported
+  /// and this task still succeeds.
   Future<void> tasks(List<Task> tasks, {int concurrency = 1}) =>
       _run._runLevel(tasks, concurrency, _node, _path);
 }
@@ -65,6 +77,7 @@ final class _Skip {
 /// Thrown by [Logger.tasks] (and [TaskContext.tasks]) with `exitOnError`
 /// when tasks fail, after the list has drawn its final frame.
 final class TasksFailed implements Exception {
+  /// Creates the error for [failures].
   const TasksFailed(this.failures);
 
   /// Each failed task: its title (`Parent > Child` for a nested step), its
@@ -86,11 +99,28 @@ final class TasksFailed implements Exception {
 }
 
 /// A task's state in the list.
-enum TaskStatus { pending, running, success, failed, skipped }
+enum TaskStatus {
+  /// Not started yet.
+  pending,
+
+  /// Its work is running.
+  running,
+
+  /// Finished without an error.
+  success,
+
+  /// Its work threw an error.
+  failed,
+
+  /// Not run: [Task.enabled] said no, [TaskContext.skip] was called, or an
+  /// earlier failure stopped the list with `exitOnError`.
+  skipped
+}
 
 /// One task as [renderTasks] draws it. The task list keeps one per task;
 /// tests build them by hand. Not exported from `package:dart_tui/cli.dart`.
 final class TaskNode {
+  /// Creates a node for [title]. Newlines in [title] become spaces.
   TaskNode(
     String title, {
     this.status = TaskStatus.pending,
@@ -103,7 +133,10 @@ final class TaskNode {
         output = output ?? [],
         children = children ?? [];
 
+  /// The text on the task's line.
   String title;
+
+  /// The task's state. [TaskStatus.pending] until its task starts.
   TaskStatus status;
 
   /// Set when the task ends.
@@ -111,9 +144,16 @@ final class TaskNode {
 
   /// Logged lines, each one terminal row without control characters.
   final List<String> output;
+
+  /// The error a failed task threw, else null.
   Object? error;
   bool _ownFailure = false;
+
+  /// The reason given to [TaskContext.skip], if any.
   String? skipReason;
+
+  /// The nested steps. They are drawn under the task while it runs, and
+  /// after it fails.
   final List<TaskNode> children;
 
   bool get _hasFailure =>
@@ -129,8 +169,10 @@ final class TaskNode {
 /// final frame, [height] null).
 ///
 /// With [height], the list keeps to `height - 1` rows: finished tasks fold
-/// into one `… n done` line first. Every row is cut to `width - 1` columns,
-/// so none wraps. [paint] colours the marks; the default adds no escapes.
+/// into one `… n done` line first, and a [height] of 1 or less gives no rows.
+/// Every row is cut to `width - 1` columns, so none wraps. [spinner] gives
+/// the frames that running tasks show, and [frame] picks one of them. [paint]
+/// colours the marks; the default adds no escapes.
 List<String> renderTasks(
   List<TaskNode> roots, {
   required int width,
@@ -250,7 +292,7 @@ final class _TaskRun implements _Live {
   final _clock = Stopwatch();
   late final bool _plain = _logger._plain;
 
-  /// Above [Level.info]: only failures and the summary, on stderr.
+  /// At [Level.warning] and higher: only failures and the summary, on stderr.
   late final bool _silent = _logger.level.index > Level.info.index;
   late final _Paint _paint = _logger._painter(_logger._out);
   bool _stopped = false;

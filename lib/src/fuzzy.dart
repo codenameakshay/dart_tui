@@ -31,6 +31,7 @@ final _whitespace = RegExp(r'\s+');
 /// A text to search, folded once: lower case, without accents, one entry per
 /// grapheme cluster.
 final class FuzzyText {
+  /// Folds [text] into grapheme clusters, ready for [match].
   FuzzyText(String text) : this._(text.characters.toList(growable: false));
 
   FuzzyText._(List<String> graphemes)
@@ -42,6 +43,7 @@ final class FuzzyText {
   /// What a match at each position is worth on top of [_hit].
   final Uint8List _bonus;
 
+  /// The number of grapheme clusters in the text.
   int get length => _folded.length;
 
   // A run is worth a little more than a new word, so "co" finds "Commit"
@@ -57,8 +59,8 @@ final class FuzzyText {
   static const _dpLimit = 1000000;
 
   /// The score of the best way to find [query] here, or null when it is not a
-  /// subsequence. Higher is better. The matched positions, in grapheme
-  /// clusters, are added to [marks].
+  /// subsequence. Higher is better, and an empty [query] scores 0. The matched
+  /// positions, in grapheme clusters, are added to [marks].
   int? match(List<String> query, {Set<int>? marks}) {
     final (n, m) = (_folded.length, query.length);
     if (m == 0) return 0;

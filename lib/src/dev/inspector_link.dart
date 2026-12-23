@@ -26,8 +26,13 @@ final class InspectorLink {
 
   static void _nothing(List<LogEntry> added) {}
 
+  /// Receives the app's events, and holds its state and app information.
   final InspectLog log;
+
+  /// The project directory to find the app in. Not read when [uri] is set.
   final String root;
+
+  /// The app's VM service URI, or null to find the app from [root].
   final Uri? uri;
 
   /// Ask the app for the text it otherwise hides.

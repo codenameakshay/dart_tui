@@ -195,6 +195,7 @@ final class _Inflated implements Sink<List<int>> {
 final class DecodedPng {
   DecodedPng._(this.width, this.height, this.rgba);
 
+  /// The size in pixels.
   final int width, height;
 
   /// Red, green, blue and alpha, row by row.

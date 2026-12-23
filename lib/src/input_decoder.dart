@@ -4,6 +4,8 @@ import 'key_buffer_parser.dart';
 import 'kitty_keyboard.dart';
 import 'msg.dart';
 
+/// Decodes terminal input bytes into [Msg]s. A sequence that is cut short
+/// stays in the decoder until the rest of it arrives.
 final class TerminalInputDecoder {
   final List<int> _buffer = <int>[];
   int _bufferStart = 0;
@@ -23,6 +25,8 @@ final class TerminalInputDecoder {
   /// How many bytes are undecoded now. The text of a paste is not counted.
   int get heldLength => _buffer.length - _bufferStart;
 
+  /// Adds [data] and returns the messages that it completes. Bytes that do not
+  /// yet form a message are kept for the next call.
   List<Msg> feed(List<int> data) {
     _buffer.addAll(data);
     final out = <Msg>[];

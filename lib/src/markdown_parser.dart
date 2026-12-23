@@ -10,36 +10,61 @@ import 'bubbles/style.dart' show Align;
 
 // ── Blocks ───────────────────────────────────────────────────────────────────
 
+/// A block of a parsed document: a paragraph, heading, code block, quote,
+/// list, rule or table.
 sealed class MdBlock {
   const MdBlock();
 }
 
+/// A paragraph of text.
 final class MdParagraph extends MdBlock {
+  /// Creates a paragraph with the inline markdown [text].
   const MdParagraph(this.text);
+
+  /// The inline markdown of the paragraph.
   final String text;
 }
 
+/// A heading, with its level as its number of `#` marks.
 final class MdHeading extends MdBlock {
+  /// Creates a heading of [level] with the inline markdown [text].
   const MdHeading(this.level, this.text);
+
+  /// The number of `#` marks.
   final int level;
+
+  /// The inline markdown of the heading, without its `#` marks.
   final String text;
 }
 
+/// A fenced or indented code block.
 final class MdCode extends MdBlock {
+  /// Creates a code block of [lines], in [language] (empty when none).
   const MdCode(this.lines, this.language);
+
+  /// The lines of code, without their fences.
   final List<String> lines;
 
   /// The first word of the info string, or ''.
   final String language;
 }
 
+/// A block quote.
 final class MdQuote extends MdBlock {
+  /// Creates a quote of [children].
   const MdQuote(this.children);
+
+  /// The blocks inside the quote, without the `>` markers.
   final List<MdBlock> children;
 }
 
+/// A bulleted or numbered list.
 final class MdList extends MdBlock {
+  /// Creates a list of [items], with the first number [start] and the spacing
+  /// [loose].
   const MdList(this.items, {required this.start, required this.loose});
+
+  /// The items, in order.
   final List<MdItem> items;
 
   /// The first number of an ordered list, or null for bullets.
@@ -49,21 +74,33 @@ final class MdList extends MdBlock {
   final bool loose;
 }
 
+/// An item of a list.
 final class MdItem {
+  /// Creates an item with its [children] and its [checked] state.
   const MdItem(this.children, this.checked);
+
+  /// The blocks of the item.
   final List<MdBlock> children;
 
   /// The state of a task list item, or null for a normal item.
   final bool? checked;
 }
 
+/// A horizontal rule.
 final class MdRule extends MdBlock {
+  /// Creates a horizontal rule.
   const MdRule();
 }
 
+/// A table.
 final class MdTable extends MdBlock {
+  /// Creates a table with the column [aligns], a [header] row and [rows].
   const MdTable(this.aligns, this.header, this.rows);
+
+  /// The alignment of each column.
   final List<Align> aligns;
+
+  /// The header cells, as inline markdown.
   final List<String> header;
 
   /// The data rows. A row can be shorter than [header], never longer.
@@ -72,7 +109,10 @@ final class MdTable extends MdBlock {
 
 /// A parsed document: its blocks and its link reference definitions.
 final class MdDocument {
+  /// Creates a document from [blocks] and [references].
   const MdDocument(this.blocks, this.references);
+
+  /// The top-level blocks, in order.
   final List<MdBlock> blocks;
 
   /// Destinations by normalized label (see [normalizeLabel]).
@@ -113,6 +153,8 @@ String cleanCode(String code) => code
     .replaceAll(_unsafeInCode, '')
     .replaceAll(_loneReturn, '');
 
+/// Parses [source] into blocks and link references. Escape sequences and
+/// control characters are removed first (see [cleanMarkdown]).
 MdDocument parseMarkdown(String source) {
   final parser = _BlockParser();
   final (blocks, _) = parser.parse(cleanMarkdown(source).split('\n'), 0);
@@ -774,16 +816,28 @@ String normalizeLabel(String label) =>
 
 /// Text attributes of an [MdSpan], as bits.
 abstract final class MdFlag {
+  /// Bold text.
   static const strong = 1;
+
+  /// Italic text.
   static const emphasis = 2;
+
+  /// Struck-through text.
   static const strike = 4;
+
+  /// Inline code.
   static const code = 8;
+
+  /// The alt text of an image.
   static const image = 16;
 }
 
 /// A run of text with one look. A `\n` in [text] is a hard line break.
 final class MdSpan {
+  /// Creates a span of [text] with [flags], inside [link] when it is not null.
   const MdSpan(this.text, this.flags, this.link);
+
+  /// The text of the span.
   final String text;
 
   /// Bits of [MdFlag].
@@ -795,7 +849,10 @@ final class MdSpan {
 
 /// One link. Spans of the same link share the instance.
 final class MdLink {
+  /// Creates a link to [destination].
   const MdLink(this.destination);
+
+  /// The URL or path the link points to, as written.
   final String destination;
 }
 

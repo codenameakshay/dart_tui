@@ -14,8 +14,8 @@ import 'view.dart';
 /// Prompt helpers built on [Program] + [OutcomeModel] (optional sugar).
 ///
 /// Each one works without a terminal too: in plain mode (see [withPlainMode])
-/// it asks a plain line question and writes no escape codes. The end of input
-/// cancels, like Esc.
+/// it asks a plain line question and writes no escape codes. In plain mode the
+/// end of input cancels, like Esc.
 
 /// Internal Logger zone key. `true` enables compact answered frames for
 /// interactive async prompts; a `void Function(List<int>)` also receives
@@ -42,8 +42,11 @@ String _answered(String title, String answer) {
 }
 
 /// Single-choice list; returns the selected string, or `null` if cancelled.
+/// Esc and Ctrl+C cancel, and so does the end of input in plain mode. Empty
+/// [choices] returns `null` without asking.
 ///
-/// The cursor starts on [initial] (default the first choice).
+/// The cursor starts on [initial] (default the first choice), clamped to the
+/// list.
 ///
 /// In plain mode it writes [title] and the numbered choices, then reads a
 /// number from 1 to N, asking again until the answer is valid. With
@@ -82,8 +85,9 @@ Future<String?> promptSelect(
 /// Several choices; returns the checked ones in list order, or `null` if
 /// cancelled. Empty [choices] returns an empty list.
 ///
-/// `Space` (or `x`) toggles, `a` toggles all, `Enter` confirms. The
-/// indexes in [initial] start checked.
+/// `Space` (or `x`) toggles the cursor's choice, `a` checks all of them (or
+/// clears them when all are checked), and `Enter` confirms. Esc and Ctrl+C
+/// return `null`. The indexes in [initial] start checked.
 ///
 /// In plain mode it writes [title] and the numbered choices, then reads
 /// comma-separated numbers; empty input keeps [initial].
@@ -148,7 +152,8 @@ Future<bool?> promptConfirm(
 }
 
 /// Single-line text; returns `null` on cancel. Empty input returns
-/// [defaultValue].
+/// [defaultValue] (default `''`). The prompt does not show that value, so name
+/// it in the [label].
 ///
 /// With [hidden], the answer is shown as `•` while typing (like a password
 /// text input) and is not echoed in plain mode.
@@ -195,14 +200,14 @@ Future<String?> promptInput(
 /// with `stdin.readLineSync`; end of input cancels.
 ///
 /// Sync prompts use only process stdin (`withInput(stream)` in [options]
-/// throws an [ArgumentError], and `withInput(null)` returns `null`) and work
-/// in any isolate. Keep chained reads in one isolate because read-ahead and
-/// EOF state stay there.
+/// throws an [ArgumentError], and `withInput(null)` makes them return `null`
+/// at once) and work in any isolate. Keep chained reads in one isolate,
+/// because read-ahead and EOF state stay there.
 ///
 /// Sync prompts throw a [StateError] if a [Program] or async prompt in the
-/// same isolate owns stdin. Do not let another isolate read stdin or change
-/// terminal mode at the same time, or the prompt can lose input or leave the
-/// terminal in the wrong mode.
+/// same isolate owns stdin, and under `TuiTester`. Do not let another isolate
+/// read stdin or change terminal mode at the same time, or the prompt can lose
+/// input or leave the terminal in the wrong mode.
 ///
 /// They run no commands and do not redraw on resize. A signal from outside
 /// (`kill`) during the prompt ends the process without restoring the terminal:

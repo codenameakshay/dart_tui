@@ -10,14 +10,31 @@ import 'terminal_mode_state.dart';
 import 'terminal_view_state.dart';
 import 'view.dart';
 
+/// Draws a program's views on a terminal, or as plain text.
 abstract interface class TeaRenderer {
+  /// Shows [view]. A plain renderer keeps it until [close].
   void render(View view);
+
+  /// Clears the alternate screen, or only the inline frame.
   void clearScreen();
+
+  /// Writes [line] above the view, as text that the view does not redraw.
   void insertAbove(String line);
+
+  /// Turns synchronized updates (mode 2026) on or off for the frames after.
   void setSyncUpdates(bool enabled);
+
+  /// Turns the terminal's Unicode core mode (`?2027`) on or off.
   void setUnicodeCore(bool enabled);
+
+  /// Gives the terminal back to the shell and resets its modes. With [reset]
+  /// the view is erased too.
   void release({bool reset = false});
+
+  /// Draws [view] again after the terminal was taken back, as after a suspend.
   void restore(View view);
+
+  /// Ends the renderer. It releases the terminal.
   void close();
 
   /// Imperatively enter or exit the alternate screen buffer.
@@ -34,6 +51,7 @@ abstract interface class TeaRenderer {
   void scroll(int n, {bool up = true});
 }
 
+/// A renderer that draws nothing, for programs without output, such as tests.
 final class NilRenderer implements TeaRenderer {
   @override
   bool get altScreenActive => false;
@@ -65,6 +83,7 @@ final class NilRenderer implements TeaRenderer {
 /// runs, then the final frame once, as plain text, on [close]. Printed lines
 /// go out at once, also as plain text.
 final class PlainRenderer implements TeaRenderer {
+  /// Creates a renderer that writes its output to [_output].
   PlainRenderer(this._output);
   final IOSink _output;
   String? _last;

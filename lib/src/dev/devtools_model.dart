@@ -15,13 +15,22 @@ import 'inspect_log.dart';
 
 /// The log has new entries or a new connection state.
 final class LogChangedMsg extends Msg {
+  /// Creates the message.
   const LogChangedMsg();
 }
 
 /// What `ext.dart_tui.model` answered; null when the app did not.
 final class ModelsMsg extends Msg {
+  /// Creates the message with the [models] that were fetched, and the [visit]
+  /// they were asked for.
   ModelsMsg(this.models, {this.visit});
+
+  /// The model types, each with an optional description, or null when the app
+  /// did not answer.
   final List<(String, String?)>? models;
+
+  /// The visit of the model tab that asked for them. The model ignores the
+  /// answer when the visit is no longer the current one.
   final int? visit;
 }
 
@@ -40,6 +49,8 @@ const _selected = Style(isReverse: true);
 /// Tabs for messages, commands, frames and the model, with a filter, pause
 /// and a detail view.
 final class DevtoolsModel extends Model {
+  /// Creates the model over [log]. [fetchModels] asks the app for its model
+  /// types.
   DevtoolsModel({
     required this.log,
     this.raw = false,
@@ -51,6 +62,8 @@ final class DevtoolsModel extends Model {
 
   /// Whether the app was asked for its text too.
   final bool raw;
+
+  /// Asks the app for its model types. When null, nothing is asked.
   final Future<List<(String, String?)>?> Function()? fetchModels;
 
   // 0 until the terminal size is known. The first frame comes before that,

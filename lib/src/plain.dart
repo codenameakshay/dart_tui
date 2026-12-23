@@ -47,8 +47,11 @@ final class PlainSession {
   /// A terminal echoes what the user types; anything else does not.
   bool get _echoedByTerminal => _shared && _stdinHasTerminal();
 
+  /// Writes [text] without escape codes or ESC characters.
   void write(String text) =>
       _out.write(stripAnsiSequences(text).replaceAll('\x1b', ''));
+
+  /// Writes [text] and a newline, without escape codes.
   void writeln([String text = '']) => write('$text\n');
 
   /// Runs [body], then gives unread input back to the stdin owner.
@@ -60,6 +63,8 @@ final class PlainSession {
     }
   }
 
+  /// Stops reading, and gives the bytes that were not used back to the stdin
+  /// owner. A second call does nothing.
   Future<void> close() async {
     final sub = _sub;
     _sub = null;

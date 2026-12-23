@@ -7,13 +7,23 @@ const _osc8Close = '\x1b]8;;\x1b\\';
 
 /// A printable grapheme, line break, or zero-width terminal control sequence.
 final class AnsiToken {
+  /// Creates a token for [value], which is [width] cells wide.
   const AnsiToken(this.value, this.width, {this.isControl = false});
 
+  /// The text: one grapheme, a line break, or an escape sequence.
   final String value;
+
+  /// The width in terminal cells. Zero for an escape sequence.
   final int width;
+
+  /// Whether this is a whole escape sequence that a terminal acts on. False
+  /// for text, and for the start of a sequence that is cut short.
   final bool isControl;
 
+  /// Whether the token is a line break.
   bool get isNewline => value == '\n';
+
+  /// Whether the token is a plain space.
   bool get isSpace => !isControl && value == ' ';
 }
 
@@ -117,6 +127,8 @@ final class AnsiStateTracker {
   String? _sgrOpenCache;
   String? _hyperlink;
 
+  /// Records [sequence] when it changes the state: an SGR sequence (colours
+  /// and styles) or an OSC 8 hyperlink. Other sequences are ignored.
   void accept(String sequence) {
     if (_isSgr(sequence)) {
       final parameters = sequence.substring(2, sequence.length - 1);
@@ -247,13 +259,18 @@ final class AnsiStateTracker {
     _sgrOpenCache = null;
   }
 
+  /// What ends the open state: a reset when styles are open, and the end of
+  /// the hyperlink when one is open.
   String get closeSequence =>
       '${_sgr.length == 0 ? '' : '\x1b[0m'}${_hyperlink == null ? '' : _osc8Close}';
 
+  /// The SGR sequence that turns the open styles on again.
   String get sgrOpenSequence => _sgrOpenCache ??= _sgr.toString();
 
+  /// The OSC 8 sequence that reopens the hyperlink, or empty when none is open.
   String get hyperlinkOpenSequence => _hyperlink ?? '';
 
+  /// What reopens the open state: the hyperlink first, then the styles.
   String get openSequence => '$hyperlinkOpenSequence$sgrOpenSequence';
 }
 

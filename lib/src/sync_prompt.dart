@@ -261,21 +261,32 @@ final class SyncPlainSession {
     }
   }
 
+  /// Writes [text] without escape codes or ESC characters.
   void write(String text) =>
       _out.write(stripAnsiSequences(text).replaceAll('\x1b', ''));
+
+  /// Writes [text] and a newline, without escape codes.
   void writeln([String text = '']) => write('$text\n');
 
+  /// Writes [heading] and the numbered [labels], then asks for a number, as
+  /// [PlainSession.askChoice] does. Returns the index, or null at the end of
+  /// input.
   int? askChoice(List<String> heading, List<String> labels,
           {int? defaultIndex}) =>
       _ask(_choiceQuestion(heading, labels, defaultIndex: defaultIndex));
 
+  /// Asks for comma-separated numbers, as [PlainSession.askMany] does. Returns
+  /// null at the end of input.
   Set<int>? askMany(List<String> heading, List<String> labels,
           {Set<int> defaults = const {}}) =>
       _ask(_manyQuestion(heading, labels, defaults: defaults));
 
+  /// Asks [question] with `(Y/n)` or `(y/N)`, as [PlainSession.askConfirm]
+  /// does. Returns null at the end of input.
   bool? askConfirm(String question, bool defaultValue) =>
       _ask(_confirmQuestion(question, defaultValue));
 
+  /// Writes [prompt] and reads one line, as [PlainSession.askText] does.
   String? askText(String prompt, {String initial = '', bool secret = false}) =>
       _ask(_textQuestion(prompt, initial: initial, secret: secret));
 

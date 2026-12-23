@@ -18,7 +18,8 @@ const _errorStyle = Style(foreground256: 9, isBold: true);
 /// * [logger], shared by every [CliCommand] as [CliCommand.logger].
 /// * Global flags: `-v, --verbose` ([Level.verbose]), `-q, --quiet`
 ///   ([Level.quiet]), `--[no-]color` (`--no-color` turns colour off,
-///   `--color` turns it on even in pipes), `--plain` (the logger's prompts
+///   `--color` turns it on even in pipes: at least 16 colours, and more when
+///   `TERM`, `COLORTERM` or `FORCE_COLOR` asks for them), `--plain` (the logger's prompts
 ///   ask plain line questions, see [withPlainMode]), and `--version` when
 ///   [version] is set. They apply while [run] runs and are restored after.
 ///   A global flag is not added when the runner's [argParser] or any
@@ -38,6 +39,13 @@ const _errorStyle = Style(foreground256: 9, isBold: true);
 ///   `allowed` values of options; [CliCommand.completeValue] adds values
 ///   only the app knows. As with the global flags, a command of yours with
 ///   the same name wins.
+///
+/// ```dart
+/// Future<void> main(List<String> args) async {
+///   final runner = CliRunner<int>('greet', 'Says hello.');
+///   await runner.runAndExit(args);
+/// }
+/// ```
 class CliRunner<T> extends CommandRunner<T> {
   /// [usageLineLength] defaults to the terminal width, or 80 without a
   /// terminal. [logger] defaults to a new [Logger].

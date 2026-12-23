@@ -21,7 +21,8 @@ part 'cli_tasks.dart';
 
 /// How much a [Logger] writes. Each level includes the ones after it.
 enum Level {
-  /// The most verbose level: everything is logged.
+  /// The most verbose level: everything is logged. [Logger.tasks] also
+  /// prints each logged line above its list.
   verbose,
 
   /// [Logger.detail] and up.
@@ -39,22 +40,24 @@ enum Level {
   /// Only [Logger.alert].
   critical,
 
-  /// Nothing is logged.
+  /// Nothing is logged. [Logger.write] still writes.
   quiet,
 }
 
 /// How a [Progress] looks.
 final class ProgressOptions {
+  /// Creates options with the [animation] and [trailing] text.
   const ProgressOptions({
     this.animation = _defaultAnimation,
     this.trailing = '...',
   });
 
-  /// The spinner frames and the time each one shows. Any [Spinner] preset
-  /// works, for example [Spinner.dot].
+  /// The spinner frames and the time each one shows. Defaults to ten braille
+  /// dot frames, 80 ms each. Any [Spinner] preset works, for example
+  /// [Spinner.dot].
   final Spinner animation;
 
-  /// Text after the message while it runs.
+  /// Text after the message while it runs. Defaults to `...`.
   final String trailing;
 }
 
@@ -105,13 +108,25 @@ abstract interface class _Live {
 ///
 /// Cancelling a prompt (Esc or Ctrl+C in the TUI) exits the process with
 /// code 130, as `mason_logger` does on Ctrl+C. When input ends in plain
-/// mode, the prompt returns its default instead.
+/// mode, the prompt returns its default instead. The blocking twins throw a
+/// [StateError] when this logger was given its own `stdin` stream.
 ///
 /// [stdout], [stderr], [stdin] and [environment] replace the real ones, for
 /// tests. A custom [stdin] is listened to once per prompt, so pass a
 /// broadcast stream to answer several prompts. [exit] replaces `dart:io`'s
 /// `exit` for the cancel case.
+///
+/// ```dart
+/// final logger = Logger(level: Level.debug);
+/// logger.info('Starting');
+/// logger.warn('Config not found', tag: 'CONFIG');
+/// logger.err('Could not connect');
+/// ```
 final class Logger {
+  /// Creates a logger that writes to [stdout] and [stderr] (default: the
+  /// process's own), reads prompts from [stdin] (default: the process's own)
+  /// and reads [environment] (default: the process's environment). [level]
+  /// is [Level.info] by default, and [exit] is `dart:io`'s `exit`.
   Logger({
     this.level = Level.info,
     this.progressOptions = const ProgressOptions(),
@@ -263,23 +278,31 @@ final class Logger {
     _emit(sink, '${text ?? message}\n');
   }
 
-  /// Writes [message] to stdout as it is, with no newline.
+  /// Writes [message] to stdout with no newline, at every [level], even
+  /// [Level.quiet]. A null message writes `null`.
   void write(String? message) => _emit(_out, '$message');
 
-  /// Writes [message] to stdout.
+  /// Writes [message] to stdout, with a newline. It is shown unless [level]
+  /// is [Level.warning] or higher. A null message writes `null`.
+  ///
+  /// [style] builds the text from the message. It may return null to write
+  /// the message without colour.
   void info(String? message, {String? Function(String? message)? style}) =>
       _log(Level.info, _out, message, const Style(), style);
 
-  /// Writes [message] to stdout in dark grey, at [Level.debug].
+  /// Writes [message] to stdout in dark grey. It is shown only at
+  /// [Level.debug] and [Level.verbose]. See [info] for [style].
   void detail(String? message, {String? Function(String? message)? style}) =>
       _log(Level.debug, _out, message, _darkGray, style);
 
-  /// Writes [message] to stdout in green.
+  /// Writes [message] to stdout in green. It is shown unless [level] is
+  /// [Level.warning] or higher. See [info] for [style].
   void success(String? message, {String? Function(String? message)? style}) =>
       _log(Level.info, _out, message, _lightGreen, style);
 
   /// Writes `[tag] message` to stderr in bold yellow. An empty [tag] writes
-  /// the message alone.
+  /// the message alone. It is shown unless [level] is [Level.error] or
+  /// higher.
   void warn(
     String? message, {
     String tag = 'WARN',
@@ -293,11 +316,13 @@ final class Logger {
         style,
       );
 
-  /// Writes [message] to stderr in red.
+  /// Writes [message] to stderr in red. It is shown unless [level] is
+  /// [Level.critical] or higher.
   void err(String? message, {String? Function(String? message)? style}) =>
       _log(Level.error, _err, message, const Style(foreground256: 9), style);
 
-  /// Writes [message] to stderr in bold white on red.
+  /// Writes [message] to stderr in bold white on red. It is shown unless
+  /// [level] is [Level.quiet].
   void alert(String? message, {String? Function(String? message)? style}) =>
       _log(
         Level.critical,
@@ -307,10 +332,11 @@ final class Logger {
         style,
       );
 
-  /// Keeps [message] until [flush].
+  /// Keeps [message] until [flush] writes it.
   void delayed(String? message) => _queue.add(message);
 
-  /// Writes the [delayed] messages with [print] (default [info]).
+  /// Writes the [delayed] messages with [print] (default [info], so [level]
+  /// can hide them), then empties the queue.
   void flush([void Function(String?)? print]) {
     final writeln = print ?? info;
     for (final message in _queue) {
@@ -323,7 +349,8 @@ final class Logger {
   /// [Progress.fail] or [Progress.cancel].
   ///
   /// It runs on a timer and never reads stdin, enters raw mode or catches
-  /// signals, so Ctrl+C stops the process as in any CLI.
+  /// signals, so Ctrl+C stops the process as in any CLI. At [Level.warning]
+  /// and higher it writes nothing.
   Progress progress(String message, {ProgressOptions? options}) =>
       Progress._(this, message, options ?? progressOptions);
 
@@ -332,15 +359,20 @@ final class Logger {
   /// come from [TaskContext.tasks]. At the end it prints one summary line.
   ///
   /// [concurrency] tasks run at once; they always show in the order given.
+  /// An empty list returns at once and prints nothing.
+  ///
   /// With [exitOnError], a failure starts no new tasks (they are marked
   /// skipped), waits for the running ones, and then throws [TasksFailed]
-  /// with every failure. Without it, every task runs and failures are only
-  /// reported.
+  /// with every failure. Without it, every task runs, the call returns
+  /// normally, and the failures are only reported.
+  ///
+  /// Throws [ArgumentError] when [concurrency] is below 1, and [StateError]
+  /// when another task list is running on this logger.
   ///
   /// In plain mode (pipes, CI) it writes one line per finished task, and
-  /// each logged line prefixed with its task's title. Above [Level.info] it
-  /// writes only failures and the summary, to stderr. At [Level.verbose]
-  /// every logged line is also printed above the list.
+  /// each logged line prefixed with its task's title. At [Level.warning] and
+  /// higher it writes only failures and the summary, to stderr. At
+  /// [Level.verbose] every logged line is also printed above the list.
   ///
   /// Like [progress], it never reads stdin, enters raw mode, hides the
   /// cursor or catches signals.
@@ -369,7 +401,8 @@ final class Logger {
   }
 
   /// Asks for a line of text. Empty input returns [defaultValue] (or an
-  /// empty string). With [hidden], the answer is not shown.
+  /// empty string). With [hidden], the answer is not shown. In plain mode,
+  /// the end of input returns [defaultValue] too.
   Future<String> prompt(
     String? message, {
     Object? defaultValue,
@@ -386,7 +419,8 @@ final class Logger {
   }
 
   /// Asks for a line of text and splits it on [separator]. Items are
-  /// trimmed, and empty ones dropped.
+  /// trimmed, and empty ones dropped. In plain mode, the end of input returns
+  /// an empty list.
   Future<List<String>> promptAny(
     String? message, {
     String separator = ',',
@@ -398,14 +432,19 @@ final class Logger {
     ];
   }
 
-  /// Asks a yes / no question. Enter returns [defaultValue].
+  /// Asks a yes / no question. Enter returns [defaultValue], and so does the
+  /// end of input in plain mode.
   Future<bool> confirm(String? message, {bool defaultValue = false}) async =>
       await _ask(() => promptConfirm('$message',
           defaultValue: defaultValue, options: _options)) ??
       defaultValue;
 
   /// Asks for one of [choices], shown with [display] (default `toString`).
-  /// The cursor starts on [defaultValue], or the first choice.
+  /// The cursor starts on [defaultValue], or the first choice. A
+  /// [defaultValue] that is not in [choices] counts as none.
+  ///
+  /// Throws [ArgumentError] when [choices] is empty. In plain mode, the end
+  /// of input returns [defaultValue], or the first choice when there is none.
   Future<T> chooseOne<T extends Object?>(
     String? message, {
     required List<T> choices,
@@ -428,7 +467,9 @@ final class Logger {
   }
 
   /// Asks for any number of [choices], shown with [display]. The ones in
-  /// [defaultValues] start checked.
+  /// [defaultValues] start checked. It returns the checked choices in the
+  /// order of [choices]. In plain mode, the end of input returns the
+  /// checked defaults.
   Future<List<T>> chooseAny<T extends Object?>(
     String? message, {
     required List<T> choices,
@@ -471,8 +512,9 @@ final class Logger {
   }
 
   /// Like [prompt], but blocks and returns the answer, as mason_logger's
-  /// `prompt` does. For code that is already synchronous; see
-  /// [promptInputSync] for what sync prompts can't do.
+  /// `prompt` does. For code that is already synchronous. Sync prompts have
+  /// limits: see [promptSelectSync]. Throws [StateError] when this logger was
+  /// given a stdin stream.
   String promptSync(
     String? message, {
     Object? defaultValue,
@@ -559,7 +601,13 @@ final class Logger {
 ///
 /// On a terminal it rewrites one line on a timer: the frame, the message
 /// and the elapsed time. In plain mode it writes one line when it starts and
-/// one when it ends. Below [Level.info] it writes nothing.
+/// one when it ends. At [Level.warning] and higher it writes nothing.
+///
+/// ```dart
+/// final progress = logger.progress('Fetching packages');
+/// progress.update('Unpacking');
+/// progress.complete('Packages ready');
+/// ```
 final class Progress implements _Live {
   Progress._(this._logger, String message, this._options)
       : _message = _singleLine(message),
@@ -612,20 +660,24 @@ final class Progress implements _Live {
     return [truncate(line, max(columns - 1, 0))];
   }
 
-  /// Changes the message.
+  /// Changes the message. On a terminal the line is redrawn at once. In plain
+  /// mode nothing new is written.
   void update(String message) {
     _message = _singleLine(message);
     if (_timer != null) _draw();
   }
 
-  /// Ends with `✓ message (time)`; [update] replaces the message.
+  /// Ends with `✓ message (time)`; [update] replaces the message. Does
+  /// nothing when the progress has already ended.
   void complete([String? update]) =>
       _end(_logger._paint(_out, _lightGreen, '✓'), update);
 
-  /// Ends with `✗ message (time)`; [update] replaces the message.
+  /// Ends with `✗ message (time)`; [update] replaces the message. Does
+  /// nothing when the progress has already ended.
   void fail([String? update]) => _end(_logger._paint(_out, _red, '✗'), update);
 
-  /// Ends and removes the line.
+  /// Ends the progress and erases its line on a terminal. In plain mode the
+  /// start line stays.
   void cancel() {
     final animated = _timer != null;
     if (_stop() && animated && !_logger._hasOpenLine) {

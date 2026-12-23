@@ -105,17 +105,23 @@ bool shouldWatchDirectory(String path) => !p.basename(path).startsWith('.');
 
 /// Calls an action once no call has come for [delay].
 final class Debouncer {
+  /// Creates a debouncer that runs [action] after [delay] with no new call.
   Debouncer(this.delay, this.action);
 
+  /// How long to wait after the last call.
   final Duration delay;
+
+  /// The action to run.
   final void Function() action;
   Timer? _timer;
 
+  /// Restarts the wait, so that [action] runs [delay] after this call.
   void call() {
     _timer?.cancel();
     _timer = Timer(delay, action);
   }
 
+  /// Cancels the pending run of [action], if there is one.
   void cancel() => _timer?.cancel();
 }
 
@@ -149,6 +155,7 @@ const terminalResetSequence = '\x1b[?25h\x1b[?1000l\x1b[?1002l\x1b[?1003l'
     '\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[>4m\x1b[=0;1u'
     '\r\n\x1b[?1049h\x1b[?1049l';
 
+/// Starts the app's process, as `Process.start` does.
 typedef DevProcessStarter = Future<Process> Function(
   String executable,
   List<String> arguments, {
@@ -158,6 +165,10 @@ typedef DevProcessStarter = Future<Process> Function(
 
 /// One `dart_tui dev` run: the child app, the file watchers and the reloads.
 final class DevSession {
+  /// Creates a session that runs [file] in the project at [root]. [appArgs]
+  /// are the app's own arguments, and [debounce] is the quiet time after a
+  /// file change before the app is reloaded. The other parameters replace
+  /// the process, VM service and signal code.
   DevSession({
     required this.root,
     required this.file,
@@ -170,9 +181,16 @@ final class DevSession {
         _vmServiceConnector = vmServiceConnector ?? VmServiceClient.connect,
         _signalStream = signalStream ?? _watchSignal;
 
+  /// The project directory. `dart_tui dev` passes the current directory.
   final String root;
+
+  /// The app's entry file, as the user named it.
   final String file;
+
+  /// The arguments for the app, given after `--`.
   final List<String> appArgs;
+
+  /// The quiet time after a file change before the app is reloaded.
   final Duration debounce;
   final DevProcessStarter _processStarter;
   final Future<VmServiceClient> Function(Uri) _vmServiceConnector;

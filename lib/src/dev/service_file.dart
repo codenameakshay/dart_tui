@@ -90,6 +90,7 @@ final class ServiceFileWriter {
 
   static int _nextSession = 0;
 
+  /// The project directory whose service file this run writes.
   final String root;
   final String _session =
       '$pid-${DateTime.now().microsecondsSinceEpoch}-${++_nextSession}';

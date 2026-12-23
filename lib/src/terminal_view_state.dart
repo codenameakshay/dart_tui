@@ -15,12 +15,17 @@ final class TerminalViewState {
   bool _keyboardApplied = false;
   bool? _keyboardScreen;
 
+  /// Turns off the keyboard enhancements before the screen changes, when a
+  /// view set them on the other screen.
   void beforeScreenChange(IOSink output, bool altScreen) {
     if (_keyboardApplied && _keyboardScreen != altScreen) {
       _resetKeyboard(output);
     }
   }
 
+  /// Makes the terminal match the colours, native progress bar and keyboard
+  /// enhancements of [view], writing only what changed. The progress value is
+  /// clamped to 0 to 100. [altScreen] says which screen the view is on.
   void apply(IOSink output, View view, {required bool altScreen}) {
     _applyColor(
       output,
@@ -51,11 +56,15 @@ final class TerminalViewState {
     _applyKeyboard(output, nextKeyboardFlags, altScreen);
   }
 
+  /// Sets the keyboard enhancements of the last view again, for the screen
+  /// that [altScreen] names, if a view set any.
   void restoreKeyboard(IOSink output, bool altScreen) {
     final flags = _keyboardFlags;
     if (flags != null) _applyKeyboard(output, flags, altScreen);
   }
 
+  /// Restores the terminal's colours and progress bar, turns off the keyboard
+  /// enhancements, and forgets them.
   void reset(IOSink output) {
     if (_foregroundColor != null) output.write('\x1b]110\x07');
     if (_backgroundColor != null) output.write('\x1b]111\x07');

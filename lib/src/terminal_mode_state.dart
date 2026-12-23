@@ -2,8 +2,11 @@ import 'dart:io';
 
 import 'view.dart';
 
-/// Owns terminal modes shared by every renderer implementation.
+/// Owns terminal modes shared by every renderer implementation. It writes an
+/// escape sequence only when a mode changes.
 final class TerminalModeState {
+  /// Creates the state, with the modes that every view starts from. A view's
+  /// own settings are combined with these defaults.
   TerminalModeState({
     required bool defaultAltScreen,
     required bool defaultHideCursor,
@@ -19,6 +22,7 @@ final class TerminalModeState {
   final MouseMode _defaultMouseMode;
   final bool _defaultReportFocus;
 
+  /// Whether the alternate screen is on, as last written to the output.
   bool get altScreenEnabled => _altScreenEnabled;
 
   bool _altScreenEnabled = false;
@@ -27,9 +31,12 @@ final class TerminalModeState {
   bool _bracketedPasteEnabled = false;
   MouseMode _mouseMode = MouseMode.none;
 
+  /// Whether [view] uses the alternate screen: its own setting, or the default.
   bool effectiveAltScreen(View view) => view.altScreen || _defaultAltScreen;
 
-  /// Applies [view] modes and returns whether the screen buffer changed.
+  /// Applies the modes of [view] and writes only the ones that change. Returns
+  /// whether the alternate screen changed, which means the screen buffer has
+  /// changed too.
   bool apply(IOSink output, View view) {
     final screenChanged = _setAltScreen(
       output,
@@ -70,12 +77,16 @@ final class TerminalModeState {
     return screenChanged;
   }
 
+  /// Turns the alternate screen on or off. Returns true when it changed.
   bool setAltScreen(IOSink output, bool enabled) =>
       _setAltScreen(output, enabled);
 
+  /// Shows or hides the cursor. Returns true when it changed.
   bool setCursorVisibility(IOSink output, bool visible) =>
       _setCursorHidden(output, !visible);
 
+  /// Restores the terminal: shows the cursor, leaves the alternate screen if
+  /// it is on, and turns off mouse, focus and bracketed-paste reporting.
   void reset(IOSink output) {
     output.write('\x1b[?25h');
     if (_altScreenEnabled) {
