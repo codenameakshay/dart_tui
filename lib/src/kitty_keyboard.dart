@@ -193,10 +193,8 @@ Msg _keyMessage({
   }
 
   var text = associatedText;
-  final textModifiers = modifiers
-      .where(
-          (modifier) => modifier != KeyMod.shift && modifier != KeyMod.capsLock)
-      .isEmpty;
+  const typing = {KeyMod.shift, KeyMod.capsLock, KeyMod.numLock};
+  final textModifiers = typing.containsAll(modifiers);
   if (text.isEmpty && code == KeyCode.rune && textModifiers) {
     var textCodePoint = codePoint;
     if (shiftedCode != null && modifiers.contains(KeyMod.shift)) {

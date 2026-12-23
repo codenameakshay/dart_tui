@@ -645,4 +645,15 @@ void main() {
     expect(drag.mouse.button, MouseButton.backward);
     expect(drag.mouse.modifiers, {KeyMod.ctrl});
   });
+
+  test('Kitty key codes: Ctrl+Space has a name, and Num Lock keeps text', () {
+    KeyMsg key(String bytes) =>
+        TerminalInputDecoder().feed(bytes.codeUnits).single as KeyMsg;
+    expect(key('\x1b[32;5u').key, 'ctrl+space');
+    expect(key('\x1b[27;5;32~').key, 'ctrl+space');
+    expect(key('\x1b[32u').key, 'space');
+    expect(key('\x1b[97;129u').keyEvent.text, 'a');
+    expect(key('\x1b[97;130u').keyEvent.text, 'A');
+    expect(key('\x1b[97;5u').keyEvent.text, isEmpty);
+  });
 }

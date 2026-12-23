@@ -961,6 +961,8 @@ String _codeName(KeyCode code, String text, int? codePoint) {
   if (code == KeyCode.rune) {
     if (text == ' ') return 'space';
     if (text.isNotEmpty) return text;
+    // Ctrl+Space from the Kitty keyboard protocol has no text.
+    if (codePoint == 0x20) return 'space';
     if (codePoint != null && codePoint >= 0 && codePoint <= 0x10ffff) {
       return String.fromCharCode(codePoint);
     }
