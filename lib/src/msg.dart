@@ -517,9 +517,9 @@ final class TeaKey {
 /// the Kitty keyboard protocol; others send a keypad key as the character or
 /// arrow that it stands for.
 ///
-/// Enter, the arrows and the other keys of the keypad that move have the name
-/// of the normal key, so `enter` matches both. Compare [TeaKey.code] to tell
-/// them apart.
+/// On the keypad, Enter, the arrows, Page Up, Page Down, Home, End, Insert and
+/// Delete have the name of the normal key, so `enter` matches both. Compare
+/// [TeaKey.code] to tell them apart.
 enum KeyCode {
   /// A key of the Kitty keyboard protocol that has no value here. Named
   /// `kitty+<code point>`, or `extended` without a [TeaKey.codePoint].
