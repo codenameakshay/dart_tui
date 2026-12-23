@@ -299,8 +299,7 @@ final class FilePickerModel extends Model {
   /// Draws the directory path, a rule, the visible entries with `>` on the
   /// cursor row, a rule and a footer. While loading it draws `Loading...`
   /// instead of the entries and footer; after a failed load it draws the error
-  /// instead. An empty directory draws `(empty)`. The footer names Esc, but
-  /// this model does not handle Esc: the parent must.
+  /// instead. An empty directory draws `(empty)`.
   @override
   View view() {
     final b = StringBuffer();
@@ -333,7 +332,7 @@ final class FilePickerModel extends Model {
 
     b.writeln();
     b.writeln('─' * 40);
-    b.write('↑↓ navigate · Enter open · ← parent · Esc cancel');
+    b.write('↑↓ navigate · Enter open · ← parent');
     return newView(b.toString());
   }
 }
