@@ -355,7 +355,8 @@ final class Form extends Model implements OutcomeModel<FormValues> {
   /// so far, and a multi-select takes comma-separated numbers. Dates and times
   /// are typed in the format the question shows, and an [AsyncCheck] is awaited
   /// after its answer. [Group.rows] makes no difference. The values equal what
-  /// the terminal form returns for the same answers. The end of input cancels.
+  /// the terminal form returns for the same answers. The end of input cancels
+  /// there; the terminal form goes on when its input stream closes.
   Future<FormValues?> run({List<ProgramOption> options = const []}) async {
     final program = Program(options: options);
     final plain = PlainSession.open(program);

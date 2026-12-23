@@ -34,8 +34,8 @@ final class TimerModel extends Model {
   final bool running;
 
   /// The time of the last tick that was counted, or null. The next tick counts
-  /// the time since it. [stop] and [reset] clear it, so the time spent stopped is
-  /// not counted.
+  /// the time since it. [stop] and [reset] clear it, so the time spent stopped
+  /// is not counted.
   final DateTime? lastTick;
 
   /// Optional discriminator. Only [TickMsg]s with a matching [id] advance
