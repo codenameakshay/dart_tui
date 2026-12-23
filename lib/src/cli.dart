@@ -420,8 +420,8 @@ final class Logger {
     void Function(List<int>)? onSelection,
   }) async {
     final plain = _plain;
-    final value = await runZoned(prompt,
-        zoneValues: {promptSummaryKey: onSelection ?? true});
+    final value =
+        await runZoned(prompt, zoneValues: {promptSelectionKey: onSelection});
     // In plain mode null means the input ended; the caller takes the default.
     if (value == null && !plain) {
       try {
@@ -536,7 +536,7 @@ final class Logger {
     }
     final plain = _plain;
     final value = runZoned(prompt, zoneValues: {
-      promptSummaryKey: onSelection ?? true,
+      promptSelectionKey: onSelection,
       promptExitKey: _exit,
     });
     if (value == null && !plain) _exit(130);

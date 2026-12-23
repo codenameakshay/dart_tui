@@ -10,7 +10,6 @@ import 'dart:isolate';
 import 'package:dart_tui/cli.dart';
 import 'package:dart_tui/dart_tui.dart';
 import 'package:dart_tui/src/posix_terminal.dart' show posixInputReady;
-import 'package:dart_tui/src/prompts.dart' show promptSummaryKey;
 import 'package:dart_tui/src/program.dart'
     show
         ProgramTestHook,
@@ -194,7 +193,7 @@ void main() {
   );
 
   // The sync prompts draw the compact frames of the `Logger` prompts.
-  group('frames equal the async prompt in Logger style', () {
+  group('frames equal the async prompt', () {
     final cases = <(
       String,
       Object? Function(List<ProgramOption>),
@@ -240,8 +239,7 @@ void main() {
     ];
     for (final (name, sync, asyncPrompt, keys) in cases) {
       test(name, () async {
-        final expected = await runZoned(() => _async(asyncPrompt, keys),
-            zoneValues: {promptSummaryKey: true});
+        final expected = await _async(asyncPrompt, keys);
         final actual = _sync(sync, keys);
         expect(actual.value, expected.value);
         expect(actual.out, expected.out);
@@ -398,27 +396,23 @@ void main() {
       expect(summary.trimRight().split('\n'), ['Choose one b']);
     });
 
-    test('compact navigation wraps while bare async navigation clamps',
-        () async {
-      for (final (initial, key, compactValue, asyncValue) in [
-        (0, _up, 'c', 'a'),
-        (2, _down, 'a', 'c'),
-      ]) {
-        final compact = _sync(
-          (o) =>
-              promptSelectSync(['a', 'b', 'c'], initial: initial, options: o),
-          [key, '\r'],
-        );
-        final full = await _async(
-          (o) => promptSelect(['a', 'b', 'c'], initial: initial, options: o),
-          [key, '\r'],
-        );
-        expect(compact.value, compactValue);
-        expect(full.value, asyncValue);
-        expect(
-          plainScreen(full.out.substring(full.out.lastIndexOf('Choose one'))),
-          contains('↑/↓ navigate, Enter confirm, Esc cancel'),
-        );
+    test('navigation wraps, and both twins fold to the answer', () async {
+      for (final (initial, key, answer) in [(0, _up, 'c'), (2, _down, 'a')]) {
+        for (final done in [
+          _sync(
+            (o) =>
+                promptSelectSync(['a', 'b', 'c'], initial: initial, options: o),
+            [key, '\r'],
+          ),
+          await _async(
+            (o) => promptSelect(['a', 'b', 'c'], initial: initial, options: o),
+            [key, '\r'],
+          ),
+        ]) {
+          expect(done.value, answer);
+          final last = done.out.substring(done.out.lastIndexOf('Choose one'));
+          expect(plainScreen(last).trim(), 'Choose one $answer');
+        }
       }
     });
 

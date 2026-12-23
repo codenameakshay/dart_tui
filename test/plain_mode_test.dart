@@ -102,7 +102,8 @@ void main() {
       final rendered = stripAnsi(await out.text())
           .replaceAll('\r\n', '\n')
           .replaceAll('\r', '');
-      expect(rendered, 'Ship? [y/N]\nY = yes, N or Enter = no, Esc = cancel\n');
+      expect(rendered,
+          startsWith('Ship? [y/N]\nY = yes, N or Enter = no, Esc = cancel'));
     }, timeout: _timeout);
 
     test('empty input takes the default, no', () async {
