@@ -17,8 +17,11 @@ final class FileLog {
   /// Opens the file at [path] and adds to its end. It is created when it does
   /// not exist; its folder must exist.
   ///
-  /// The constructor does not throw when the file cannot be opened: [close]
-  /// does. [clock] gives the times, by default [DateTime.now]. Pass a fixed one
+  /// The constructor does not throw when the file cannot be opened. The error
+  /// comes from [close], or, when the program does other work first, as an
+  /// unhandled error that ends it. So make sure that the folder exists.
+  ///
+  /// [clock] gives the times, by default [DateTime.now]. Pass a fixed one
   /// in tests.
   FileLog(String path, {DateTime Function()? clock})
       : _sink = File(path).openWrite(mode: FileMode.append),

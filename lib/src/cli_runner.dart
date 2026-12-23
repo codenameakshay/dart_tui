@@ -17,15 +17,18 @@ const _errorStyle = Style(foreground256: 9, isBold: true);
 ///
 /// * [logger], shared by every [CliCommand] as [CliCommand.logger].
 /// * Global flags: `-v, --verbose` ([Level.verbose]), `-q, --quiet`
-///   ([Level.quiet]), `--[no-]color` (`--no-color` turns colour off,
-///   `--color` turns it on even in pipes: at least 16 colours, and more when
-///   `TERM`, `COLORTERM` or `FORCE_COLOR` asks for them), `--plain` (the
+///   ([Level.quiet]), `--[no-]color` (see below), `--plain` (the
 ///   logger's prompts ask plain line questions, see [withPlainMode]), and
 ///   `--version` when [version] is set. They apply while [run] runs and are
 ///   restored after. A global flag is not added when the runner's [argParser]
 ///   or any command's parser already defines an option with the same name (or
 ///   `no-color` for `--color`); the user's option wins. An abbreviation that
 ///   is already taken is left out.
+///   `--no-color` turns colour off. `--color` sets [Style.defaultProfile] to
+///   at least 16 colours, also in a pipe, and to more when `TERM`, `COLORTERM`
+///   or `FORCE_COLOR` asks for them. The [logger] and the help stay without
+///   colour while [Logger.isPlain] is true, which it is in a pipe, also with
+///   `--color`.
 /// * Help in the layout of Cobra and gh, wrapped to `usageLineLength`: the
 ///   description, `Usage:`, commands grouped by [Command.category] in
 ///   aligned columns, flags with their defaults and allowed values,
