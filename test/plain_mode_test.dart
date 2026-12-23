@@ -108,10 +108,21 @@ void main() {
     }, timeout: _timeout);
 
     test('a question with a space at its end gets no second one', () async {
-      for (final question in ['Ship?', 'Ship? ']) {
+      final bold = const Style(isBold: true).render;
+      for (final question in [
+        'Ship?',
+        'Ship? ',
+        bold('Ship?'),
+        bold('Ship? ')
+      ]) {
         final out = _Out();
         await promptConfirm(question, options: _plain('\n', out));
-        expect(await _noEscapes(out), 'Ship? (y/N) \n');
+        expect(await _noEscapes(out), 'Ship? (y/N) \n', reason: question);
+      }
+      for (final empty in ['', bold('')]) {
+        final out = _Out();
+        await promptConfirm(empty, options: _plain('\n', out));
+        expect(await _noEscapes(out), '(y/N) \n', reason: empty);
       }
     });
 
@@ -175,6 +186,20 @@ void main() {
       expect(
           await promptInput('N: ', options: _plain('\x1b[Ahi\r\n', out)), 'hi');
       expect(await _noEscapes(out), 'N: hi\n');
+    }, timeout: _timeout);
+
+    test('a styled label with a space at its end gets no second one', () async {
+      final bold = const Style(isBold: true).render;
+      for (final label in ['N:', 'N: ', bold('N:'), bold('N: ')]) {
+        final out = _Out();
+        expect(await promptInput(label, options: _plain('hi\n', out)), 'hi');
+        expect(await _noEscapes(out), 'N: hi\n', reason: label);
+      }
+      for (final empty in ['', bold('')]) {
+        final out = _Out();
+        expect(await promptInput(empty, options: _plain('hi\n', out)), 'hi');
+        expect(await _noEscapes(out), 'hi\n', reason: empty);
+      }
     }, timeout: _timeout);
 
     test('a last line without a newline still counts; then EOF', () async {

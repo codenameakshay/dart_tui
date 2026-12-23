@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:characters/characters.dart';
 
+import 'ansi_state.dart' show stripAnsiSequences;
 import 'bubbles/multi_select.dart';
 import 'bubbles/nested_style.dart';
 import 'bubbles/style.dart';
@@ -31,9 +32,12 @@ void _reportSelection(List<int> indexes) {
 }
 
 /// Internal: [label] with one space after it, for what comes next on its line.
-/// A label that ends with a space, and an empty one, stay as they are.
-String withSpace(String label) =>
-    label.isEmpty || label.endsWith(' ') ? label : '$label ';
+/// A label that ends with a space, and an empty one, stay as they are
+/// (escape codes ignored).
+String withSpace(String label) {
+  final plain = stripAnsiSequences(label);
+  return plain.isEmpty || plain.endsWith(' ') ? label : '$label ';
+}
 
 String _answered(String title, String answer) {
   final lineBreaks = RegExp(r'\r\n|[\r\n]');

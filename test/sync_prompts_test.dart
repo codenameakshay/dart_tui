@@ -193,10 +193,12 @@ void main() {
   );
 
   test('a label with a space at its end draws like one without', () {
+    final bold = const Style(isBold: true).render;
     String out(String label) =>
         _sync((o) => promptInputSync(label, options: o), ['a', '\r']).out;
     expect(out('Notes: '), out('Notes:'));
     expect(plainScreen(out('Notes: ')), contains('Notes: a'));
+    expect(plainScreen(out(bold('Notes: '))), plainScreen(out(bold('Notes:'))));
   });
 
   // Both twins draw the same frames, also the folded one at the end.
@@ -704,6 +706,27 @@ void main() {
       expect(out.text, contains('Go?'));
       expect(out.text, contains('Yes'));
       expect(out.text, isNot(contains('pw')));
+    });
+
+    test('promptSync draws one space before the default hint', () {
+      final bold = const Style(isBold: true).render;
+      String run(String label) {
+        final out = CaptureSink();
+        final l = logger(out: out);
+        expect(keys(['\r'], () => l.promptSync(label, defaultValue: 'app')),
+            'app');
+        return plainScreen(out.text);
+      }
+
+      final want = run('Notes:');
+      for (final label in ['Notes: ', bold('Notes:'), bold('Notes: ')]) {
+        expect(run(label), want, reason: label);
+      }
+      for (final empty in ['', bold('')]) {
+        final screen = run(empty);
+        expect(screen, contains('\r(app) '), reason: empty);
+        expect(screen, isNot(contains('\r ')), reason: empty);
+      }
     });
 
     test('Esc and Ctrl+C exit with 130', () {
