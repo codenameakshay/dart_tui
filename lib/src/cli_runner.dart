@@ -24,6 +24,8 @@ const _errorStyle = Style(foreground256: 9, isBold: true);
 ///   or any command's parser already defines an option with the same name (or
 ///   `no-color` for `--color`); the user's option wins. An abbreviation that
 ///   is already taken is left out.
+///   `--quiet` also hides what a command writes with [Logger.err]. An error
+///   that ends the command, or a usage error, still shows.
 ///   `--no-color` turns colour off. `--color` turns it on, also in a pipe and
 ///   with `--plain`: at least 16 colours, and more when `TERM`, `COLORTERM` or
 ///   `FORCE_COLOR` asks for them. It counts for the [logger], the help and, as
@@ -125,7 +127,7 @@ class CliRunner<T> extends CommandRunner<T> {
 
     add('verbose', 'Show all log output, and stack traces on errors.',
         abbr: 'v');
-    add('quiet', 'Hide log output. Errors still show.', abbr: 'q');
+    add('quiet', 'Hide log output and logged errors.', abbr: 'q');
     add('color', 'Force colour on, even in pipes, or off with --no-color.',
         negatable: true);
     add('plain', 'Ask prompts as plain lines, without the terminal UI.');
