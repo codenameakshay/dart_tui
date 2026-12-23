@@ -21,7 +21,7 @@ Runs every step:
 [1mGlobal flags:[0m
   [38;5;6m-c, --config=<value>[0m   Read settings from this file. [38;5;8m(default: tool.yaml)[0m
   [38;5;6m-v, --verbose[0m          Show all log output, and stack traces on errors.
-  [38;5;6m-q, --quiet[0m            Hide log output. Errors still show.
+  [38;5;6m-q, --quiet[0m            Hide log output and logged errors.
   [38;5;6m    --[no-]color[0m       Force colour on, even in pipes, or off with --no-color.
   [38;5;6m    --plain[0m            Ask prompts as plain lines, without the terminal UI.
   [38;5;6m    --version[0m          Print the version and exit.

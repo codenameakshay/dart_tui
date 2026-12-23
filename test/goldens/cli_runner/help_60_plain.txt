@@ -17,7 +17,7 @@ Flags:
                          (default: tool.yaml)
   -v, --verbose          Show all log output, and stack
                          traces on errors.
-  -q, --quiet            Hide log output. Errors still show.
+  -q, --quiet            Hide log output and logged errors.
       --[no-]color       Force colour on, even in pipes, or
                          off with --no-color.
       --plain            Ask prompts as plain lines, without

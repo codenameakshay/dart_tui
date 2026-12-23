@@ -799,6 +799,15 @@ void main() {
     expect(await runner.run(['c', '--radius', '1']), isNotEmpty);
     expect(runner.usage, contains('square'));
   });
+
+  test('--quiet hides logged errors, and its help says so', () async {
+    final out = CaptureSink(), err = CaptureSink();
+    final app = _app(out, err);
+    expect(app.usage, contains('Hide log output and logged errors.'));
+    app.logger.level = Level.quiet;
+    app.logger.err('logged');
+    expect(err.text, isEmpty);
+  });
 }
 
 class _Verbose extends CliCommand<int> {
