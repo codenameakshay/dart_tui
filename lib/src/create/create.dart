@@ -195,6 +195,10 @@ class CreateCommand extends CliCommand<int> {
       } on ProcessException catch (e) {
         failed.add(command);
         throw 'could not start ${e.executable}: ${e.message}';
+      } catch (_) {
+        failed.add(command);
+        output.forEach(logger.err);
+        rethrow;
       }
       if (code != 0) {
         failed.add(command);
@@ -309,9 +313,12 @@ String packageNameFor(String dir) {
   var name = p
       .basename(p.normalize(p.absolute(dir)))
       .toLowerCase()
-      .replaceAll(RegExp('[^a-z0-9_]+'), '_');
-  if (name.isEmpty || RegExp(r'^_*$').hasMatch(name)) return 'my_app';
-  if (RegExp('^[0-9]').hasMatch(name)) name = 'app_$name';
+      .replaceAll(RegExp('[^a-z0-9]+'), '_')
+      .replaceFirst(RegExp(r'_$'), '');
+  if (name.isEmpty) return 'my_app';
+  if (RegExp('^_?[0-9]').hasMatch(name)) {
+    name = name.startsWith('_') ? 'app$name' : 'app_$name';
+  }
   return nameProblem(name) == null ? name : '${name}_app';
 }
 
@@ -375,7 +382,8 @@ Future<int> _runProcess(
   await Future.wait([
     for (final stream in [process.stdout, process.stderr])
       stream
-          .transform(utf8.decoder)
+          // cmd.exe writes its own messages in the code page of the console.
+          .transform(const Utf8Decoder(allowMalformed: true))
           .transform(const LineSplitter())
           .forEach(log),
   ]);

@@ -304,6 +304,10 @@ Future<void> main(List<String> arguments) async {
       ..writeln('CONFIRM=${await logger.confirm('Ok?', defaultValue: true)}')
       ..writeln('CHOICE=${logger.chooseOneSync('Which?', choices: ['x'])}')
       ..writeln('SPIN=${await spin(Future.value(42), label: 'Work')}');
+    final form = await Form([
+      Group([Field.input(key: 'name', title: 'Name')]),
+    ]).run();
+    stdout.writeln('FORM=$form');
     return;
   }
   if (scenario.startsWith('alt-no-input')) {

@@ -646,7 +646,7 @@ class ProgramRuntimePtyTest(unittest.TestCase):
         output = probe.finish()
         self.assertNotIn(b"\x1b", output)
         for answer in (b"SELECT=null", b"INPUT=null", b"SYNC=null",
-                       b"CONFIRM=true", b"CHOICE=x", b"SPIN=42"):
+                       b"CONFIRM=true", b"CHOICE=x", b"SPIN=42", b"FORM=null"):
             self.assertIn(answer, output)
         self.assert_cooked_mode(probe)
 

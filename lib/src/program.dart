@@ -1343,14 +1343,17 @@ final class Program {
               }
             } on ProcessException catch (error) {
               // Shell exit codes: 126 when found but cannot run, else 127.
-              // Windows: ACCESS_DENIED, BAD_FORMAT, SHARING_VIOLATION,
-              // BAD_EXE_FORMAT, ELEVATION_REQUIRED.
+              // Windows has many codes for a file it cannot run, so these are
+              // the ones for a missing file: FILE_NOT_FOUND, PATH_NOT_FOUND,
+              // BAD_NETPATH, BAD_NET_NAME, INVALID_PARAMETER (an empty name),
+              // INVALID_NAME, CANT_RESOLVE_FILENAME (a symlink loop).
               // POSIX: EPERM, ENOEXEC, EACCES, EISDIR, ETXTBSY.
-              const windowsCannotRun = {5, 11, 32, 193, 740};
+              const windowsNotFound = {2, 3, 53, 67, 87, 123, 1921};
               const posixCannotRun = {1, 8, 13, 21, 26};
-              final cannotRun =
-                  Platform.isWindows ? windowsCannotRun : posixCannotRun;
-              exitCode = cannotRun.contains(error.errorCode) ? 126 : 127;
+              final cannotRun = Platform.isWindows
+                  ? !windowsNotFound.contains(error.errorCode)
+                  : posixCannotRun.contains(error.errorCode);
+              exitCode = cannotRun ? 126 : 127;
             }
             if (msg.onExit != null && current()) {
               final followUp = msg.onExit!(exitCode);
