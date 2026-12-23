@@ -12,16 +12,19 @@ You need Dart 3.5 or later. Run these commands, and press Enter at each question
 
 ```bash
 dart pub global activate dart_tui
+export PATH="$PATH:$HOME/.pub-cache/bin"   # so that the shell finds dart_tui
 dart_tui create
 cd my_app
 dart_tui dev
 ```
 
+In PowerShell, the second line is `$env:PATH += ";$env:LOCALAPPDATA\Pub\Cache\bin"`. It counts for this window only: [how to keep it](https://dart-tui.vercel.app/guides/get-started#install-and-create).
+
 A checklist now runs in your terminal. Leave it open. Change the title `Checklist` in `lib/my_app.dart` and save. The running app changes, and the items you ticked stay ticked.
 
 ![dart_tui create makes a project, and dart_tui dev shows a change without a restart](https://dart-tui.vercel.app/gifs/start.gif)
 
-The project comes with tests: `dart test` runs them. If your shell cannot find `dart_tui`, add the folder that the first command prints to your `PATH`.
+The project comes with tests: `dart test` runs them.
 
 Next: [what `create` can make](https://dart-tui.vercel.app/guides/get-started), [hot reload](https://dart-tui.vercel.app/guides/hot-reload), or [all guides](https://dart-tui.vercel.app/guides).
 
@@ -42,14 +45,14 @@ More projects: [Made with dart_tui](https://dart-tui.vercel.app/made-with).
 
 ## What the code looks like
 
-A model holds the state. `update` takes a message, such as a key press, and returns the next model. `view` returns the text to show. This is the Elm architecture, as in [Bubble Tea](https://github.com/charmbracelet/bubbletea) for Go.
+A model holds the state. `update` takes a message, such as a key press, and returns the next model. `view` returns the text to show. This way to build an app is called the Elm architecture, after the language Elm. [Bubble Tea](https://github.com/charmbracelet/bubbletea), a terminal library for Go, works the same way.
 
 ```dart
 import 'package:dart_tui/dart_tui.dart';
 
 void main() async {
   await Program(
-    options: [withAltScreen()],
+    options: [withAltScreen()], // use the whole window, and restore it at the end
   ).run(CounterModel());
 }
 
@@ -70,7 +73,7 @@ final class CounterModel extends Model {
 }
 ```
 
-The second value that `update` returns is a command: work such as a timer or a request, whose result comes back as a message. See [Model–Update–View](https://dart-tui.vercel.app/guides/mvu-architecture) and [Commands](https://dart-tui.vercel.app/guides/commands).
+The second value that `update` returns is a `Cmd`: work such as a timer or a request, whose result comes back as a message. See [Model–Update–View](https://dart-tui.vercel.app/guides/mvu-architecture) and [Commands](https://dart-tui.vercel.app/guides/commands).
 
 A script needs no model:
 
@@ -98,7 +101,7 @@ To use dart_tui in a project you already have, run `dart pub add dart_tui`.
 | Pick colours for light and dark terminals | [Themes](https://dart-tui.vercel.app/guides/themes) |
 | Test your app without a terminal | [Testing your app](https://dart-tui.vercel.app/guides/testing) |
 | See why your app does what it does | [Inspect a running app](https://dart-tui.vercel.app/guides/devtools) |
-| Run it in a pipe, in CI or on Windows | [Pipes, CI and Windows](https://dart-tui.vercel.app/guides/pipes-ci-and-windows) |
+| Run it in a pipe (`app \| cat`), in CI or on Windows | [Pipes, CI and Windows](https://dart-tui.vercel.app/guides/pipes-ci-and-windows) |
 | Move from mason_logger, interact or prompts | [Migration guide](https://dart-tui.vercel.app/guides/migrating-from-mason-logger) |
 
 ## Is it the right package for you?

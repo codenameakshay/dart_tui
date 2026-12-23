@@ -34,7 +34,7 @@ Future<void> main() async {
         ),
       ],
     ], title: 'Ask for days off'),
-  ], validate: (values) {
+  ], styles: Theme.auto.formStyles, validate: (values) {
     final from = values.get<CalendarDate>('from')!;
     final to = values.get<CalendarDate>('to')!;
     return {
@@ -110,20 +110,27 @@ final class Reader extends Model {
   @override
   (Model, Cmd?) update(Msg msg) {
     switch (msg) {
+      // The text gets its width and its colours when it is rendered, so
+      // render it again when the window or the known background changes.
       case WindowSizeMsg(:final width, :final height):
-        // The text is wrapped when it is rendered, so render it again.
-        final next = ViewportModel(
-          content: renderMarkdown(text, width: width),
-          width: width,
-          height: height,
-        );
-        return (Reader(text, next.scrollTo(page.yOffset)), null);
+        return (_render(width, height), null);
+      case BackgroundColorMsg():
+        return (_render(page.width, page.height), null);
       case KeyPressMsg(key: 'q' || 'esc' || 'ctrl+c'):
         return (this, () => quit());
     }
     // The page scrolls with the arrows, space, page up and page down.
     final (next, cmd) = page.update(msg);
     return (Reader(text, next as ViewportModel), cmd);
+  }
+
+  Reader _render(int width, int height) {
+    final next = ViewportModel(
+      content: renderMarkdown(text, width: width),
+      width: width,
+      height: height,
+    );
+    return Reader(text, next.scrollTo(page.yOffset));
   }
 
   @override
@@ -133,7 +140,7 @@ final class Reader extends Model {
       { type: "code", lang: "bash", code: `dart run bin/reader.dart CHANGELOG.md` },
       { type: "prose", md: "The recording shows `example/markdown.dart`, which adds margins and a line with help." },
       { type: "heading", text: "Why it renders again" },
-      { type: "prose", md: "`renderMarkdown` wraps the text for one width. When the window changes, `update` gets a `WindowSizeMsg`, so the program renders the file again for the new width. To show the page in one part of the screen, use the width and height of that part. [Split the screen](/guides/split-the-screen) shows how to get them." },
+      { type: "prose", md: "`renderMarkdown` wraps the text for one width, and picks colours for a light or a dark terminal. When the window changes, `update` gets a `WindowSizeMsg`. When the terminal answers what its background is, `update` gets a `BackgroundColorMsg`. The program renders the file again for both. To show the page in one part of the screen, use the width and height of that part. [Split the screen](/guides/split-the-screen) shows how to get them." },
       { type: "heading", text: "One line instead" },
       { type: "prose", md: "A script that only prints the text needs no model:" },
       { type: "code", lang: "dart", code: `format(File('README.md').readAsStringSync());` },
@@ -156,6 +163,9 @@ final class Reader extends Model {
         lang: "dart",
         code: `import 'package:dart_tui/dart_tui.dart';
 
+// Follows the light or dark background of the terminal.
+const theme = Theme.auto;
+
 Future<void> main() async {
   await Program(options: [withAltScreen()]).run(Notes());
 }
@@ -165,8 +175,8 @@ final class Notes extends Model {
     this.notes = const ['Buy milk', 'Call Ada', 'Water the plants'],
     ModalModel? modal,
     ToastModel? toasts,
-  })  : modal = modal ?? ModalModel(),
-        toasts = toasts ?? ToastModel();
+  })  : modal = modal ?? ModalModel(styles: theme.modalStyles),
+        toasts = toasts ?? ToastModel(styles: theme.toastStyles);
 
   final List<String> notes;
   final ModalModel modal;
@@ -198,7 +208,10 @@ final class Notes extends Model {
         return (this, () => quit());
       case KeyPressMsg(key: 'd') when notes.isNotEmpty:
         final (opened, cmd) = modal.open(
-          DialogModel.confirm('Delete "\${notes.first}"?'),
+          DialogModel.confirm(
+            'Delete "\${notes.first}"?',
+            styles: theme.dialogStyles,
+          ),
           id: 'delete',
         );
         return (copyWith(modal: opened), cmd);
@@ -217,7 +230,7 @@ final class Notes extends Model {
 }`,
       },
       { type: "heading", text: "How it works" },
-      { type: "prose", md: "- `modal.open` shows the dialog and gives it an `id`.\n- `modal.captures(msg)` is true while the dialog is open and the message is for the dialog. The app then does nothing with it. Ctrl+C still reaches the app.\n- The answer comes back as a `ModalClosedMsg` with the same `id`. `value` is `true` for yes, `false` for no and `null` for Esc.\n- `toasts.show` returns a command that removes the message later. Return that command from `update`, or the message stays." },
+      { type: "prose", md: "- `modal.open` shows the dialog and gives it an `id`.\n- `modal.captures(msg)` is true while the dialog is open and the message is for the dialog. The app then does nothing with it. Ctrl+C still reaches the app.\n- The answer comes back as a `ModalClosedMsg` with the same `id`. `value` is `true` for yes, `false` for no and `null` for Esc.\n- `toasts.show` returns a command that removes the message later. Return that command from `update`, or the message stays.\n- The styles of `Theme.auto` make the dialog and the message readable on light and dark terminals. Without them, the colours are made for a dark terminal only." },
       { type: "prose", md: "No is selected when the dialog opens. Left, right and Tab move between the buttons, and Enter chooses one." },
       { type: "heading", text: "In a script" },
       { type: "prose", md: "Outside a full-screen app, ask with one line. In a pipe, this is a plain question:" },
@@ -242,6 +255,9 @@ if (sure != true) return; // no, Esc or the end of the input` },
         lang: "dart",
         code: `import 'package:dart_tui/dart_tui.dart';
 
+// Follows the light or dark background of the terminal.
+const theme = Theme.auto;
+
 Future<void> main() async {
   await Program(options: [withAltScreen()]).run(Counter());
 }
@@ -249,7 +265,8 @@ Future<void> main() async {
 enum Action { add, reset, exit }
 
 final class Counter extends Model {
-  Counter({this.count = 0, ModalModel? modal}) : modal = modal ?? ModalModel();
+  Counter({this.count = 0, ModalModel? modal})
+      : modal = modal ?? ModalModel(styles: theme.modalStyles);
 
   final int count;
   final ModalModel modal;
@@ -263,12 +280,14 @@ final class Counter extends Model {
         return (this, () => quit());
       case KeyPressMsg() when CommandPaletteModel.openKey.matches(msg):
         final (opened, openCmd) = next.open(
-          CommandPaletteModel<Action>(commands: const [
-            PaletteCommand('Add one', value: Action.add),
-            PaletteCommand('Start again',
-                keywords: ['reset'], value: Action.reset),
-            PaletteCommand('Quit', keyHint: 'q', value: Action.exit),
-          ]),
+          CommandPaletteModel<Action>(
+              styles: theme.commandPaletteStyles,
+              commands: const [
+                PaletteCommand('Add one', value: Action.add),
+                PaletteCommand('Start again',
+                    keywords: ['reset'], value: Action.reset),
+                PaletteCommand('Quit', keyHint: 'q', value: Action.exit),
+              ]),
           id: 'palette',
         );
         return (Counter(count: count, modal: opened), batch([cmd, openCmd]));
@@ -310,6 +329,9 @@ final class Counter extends Model {
         lang: "dart",
         code: `import 'package:dart_tui/dart_tui.dart';
 
+// Follows the light or dark background of the terminal.
+const theme = Theme.auto;
+
 Future<void> main() async {
   await Program(
     options: [withAltScreen(), withMouseCellMotion()], // the mouse is optional
@@ -318,8 +340,12 @@ Future<void> main() async {
 
 final class TwoPanes extends Model {
   TwoPanes({this.width = 0, this.height = 0, SplitPaneModel? split})
-      : split =
-            split ?? SplitPaneModel(ratio: 0.3, minFirst: 12, minSecond: 20);
+      : split = split ??
+            SplitPaneModel(
+                ratio: 0.3,
+                minFirst: 12,
+                minSecond: 20,
+                styles: theme.splitPaneStyles);
 
   final int width, height;
   final SplitPaneModel split;
@@ -334,6 +360,7 @@ final class TwoPanes extends Model {
         CellLayout(
           size: const LayoutSize.fixed(1),
           (width, height) => StatusBarModel(
+            styles: theme.statusBarStyles,
             left: 'Mail',
             right: 'q quit',
             center: 'shift+left/right moves the divider',

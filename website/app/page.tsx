@@ -18,9 +18,12 @@ export const metadata = {
 };
 
 const start = `dart pub global activate dart_tui
+export PATH="$PATH:$HOME/.pub-cache/bin"
 dart_tui create
 cd my_app
 dart_tui dev`;
+
+const powershell = '$env:PATH += ";$env:LOCALAPPDATA\\Pub\\Cache\\bin"';
 
 const steps = [
   "You need Dart 3.5 or later. Install dart_tui and press Enter at each question of dart_tui create.",
@@ -47,7 +50,7 @@ const counter = `import 'package:dart_tui/dart_tui.dart';
 
 void main() async {
   await Program(
-    options: [withAltScreen()],
+    options: [withAltScreen()], // use the whole window
   ).run(CounterModel());
 }
 
@@ -100,9 +103,11 @@ export default function HomePage() {
                 ))}
               </ol>
               <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-                If your shell cannot find <code className="font-mono">dart_tui</code>,
-                add the folder that the first command prints to your{" "}
-                <code className="font-mono">PATH</code>.
+                The second line lets your shell find dart_tui. In PowerShell it is{" "}
+                <code className="break-all font-mono">{powershell}</code>.{" "}
+                <Link href="/guides/get-started#install-and-create" className={link}>
+                  How to keep it
+                </Link>
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
                 <Link
@@ -210,7 +215,8 @@ export default function HomePage() {
               <code className="font-mono">view</code> returns the text to show.
             </p>
             <p className="mt-4 leading-relaxed text-muted-foreground">
-              This is the Elm architecture, as in Bubble Tea for Go.{" "}
+              This is called the Elm architecture, after the language Elm. Bubble
+              Tea, a terminal library for Go, works the same way.{" "}
               <Link href="/guides/mvu-architecture" className={link}>
                 How it works
               </Link>
