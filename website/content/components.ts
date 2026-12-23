@@ -583,6 +583,7 @@ final rendered = 'hello\${cursor.view().content}world'; // → hello█world`,
 // Start it, then forward ticks in update():
 timer = timer.start();
 final (next, cmd) = timer.update(tickMsg);
+timer = next as TimerModel;
 
 if (timer.finished) {
   // countdown complete

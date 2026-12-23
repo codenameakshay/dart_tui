@@ -59,7 +59,7 @@ final class LogEntry {
 enum LinkState {
   connecting('connecting'),
   starting('waiting for the app to start'),
-  noProgram('waiting for a Program (the app needs dart_tui 3.4.0 or later)'),
+  noProgram('waiting for a Program (the app needs dart_tui 3.6.0 or later)'),
   connected('connected'),
   busy('the app does not answer'),
   ended('the app ended; waiting for dart_tui dev'),
