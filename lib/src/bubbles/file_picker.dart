@@ -94,10 +94,9 @@ final class FilePickerModel extends Model {
   /// reloads the directory.
   final bool showHidden;
 
-  /// The extensions that files must have to be listed, such as `.dart`. The
-  /// check compares the lowercased extension of each file with this list, so
-  /// write the entries in lowercase: `.DART` never matches. Directories are
-  /// always listed. An empty list lists every file.
+  /// The extensions that files must have to be listed, such as `.dart`, in small
+  /// letters or capitals. Directories are always listed. An empty list lists
+  /// every file.
   final List<String> allowedExtensions;
 
   /// The path of the file that was last chosen with enter or right, or null.
@@ -170,12 +169,13 @@ final class FilePickerModel extends Model {
       if (!await d.exists()) {
         throw FileSystemException('Directory does not exist', dir);
       }
+      final allowed = {for (final e in allowedExtensions) e.toLowerCase()};
       final all = (await d.list().toList()).where((e) {
         final name = p.basename(e.path);
         if (!showHidden && name.startsWith('.')) return false;
         if (e is File && allowedExtensions.isNotEmpty) {
           final ext = p.extension(e.path).toLowerCase();
-          return allowedExtensions.contains(ext);
+          return allowed.contains(ext);
         }
         return true;
       }).toList()

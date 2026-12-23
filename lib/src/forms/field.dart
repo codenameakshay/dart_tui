@@ -640,7 +640,8 @@ Future<FormField?> _askOnce(
         if (!File(answer).existsSync()) {
           io.writeln('✗ No file at $answer.');
         } else if (allowed.isNotEmpty &&
-            !allowed.contains(p.extension(answer).toLowerCase())) {
+            !allowed.any(
+                (e) => e.toLowerCase() == p.extension(answer).toLowerCase())) {
           io.writeln('✗ Choose a ${allowed.join(', ')} file.');
         } else {
           return field._copy(picker: picker.copyWith(selected: answer));

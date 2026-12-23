@@ -95,4 +95,18 @@ void main() {
       expect(loaded.view().content, isNot(contains('(empty)')));
     });
   });
+
+  test('allowedExtensions in capitals match, on both sides', () async {
+    final dir = Directory.systemTemp.createTempSync('file_picker_caps');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    for (final name in ['a.png', 'b.PNG', 'c.txt']) {
+      File('${dir.path}/$name').writeAsStringSync('');
+    }
+    final picker =
+        FilePickerModel(currentDir: dir.path, allowedExtensions: ['.PnG']);
+    final msg = await picker.init()!();
+    final loaded = picker.update(msg!).$1 as FilePickerModel;
+    expect(loaded.entries.map((e) => e.path.split(RegExp(r'[/\\]')).last),
+        ['a.png', 'b.PNG']);
+  });
 }
