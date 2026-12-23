@@ -254,6 +254,7 @@ final class _SpinModel extends Model {
 
   @override
   (Model, Cmd?) update(Msg msg) {
+    if (interrupted) return (this, null);
     if (msg is TickMsg) {
       return (_SpinModel(spinner.update(msg).$1 as SpinnerModel, label), null);
     }

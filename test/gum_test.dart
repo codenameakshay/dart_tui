@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
 
 import 'package:dart_tui/dart_tui.dart';
 import 'package:dart_tui/testing.dart';
@@ -58,6 +61,47 @@ void main() {
       final t = _drive(() => spin<int>(Future<int>.error(StateError('boom'))));
       await expectLater(t.done(), throwsStateError);
     });
+
+    test(
+      'still raises SIGINT when a tick runs after Ctrl+C',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('dart_tui_spin_sigint');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final script = File('${dir.path}${Platform.pathSeparator}probe.dart')
+          ..writeAsStringSync(_spinSigintProbe);
+        final packageConfig = (await Isolate.packageConfig)!.toFilePath();
+        final process = await Process.start(
+          Platform.resolvedExecutable,
+          ['--packages=$packageConfig', script.path],
+        );
+        addTearDown(() => process.kill(ProcessSignal.sigkill));
+
+        final output = StringBuffer();
+        final ready = Completer<bool>();
+        final stdoutDone = process.stdout
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .forEach((line) {
+          output.writeln(line);
+          if (line == 'READY' && !ready.isCompleted) ready.complete(true);
+        }).whenComplete(() {
+          if (!ready.isCompleted) ready.complete(false);
+        });
+        final errors = process.stderr.transform(utf8.decoder).join();
+
+        if (await ready.future.timeout(const Duration(seconds: 15))) {
+          process.stdin.add(const [0x03]);
+          await process.stdin.flush();
+        }
+
+        final code =
+            await process.exitCode.timeout(const Duration(seconds: 15));
+        await stdoutDone;
+        expect(code, 0, reason: await errors);
+        expect(output.toString(), contains('GOT_SIGINT'));
+      },
+      skip: Platform.isWindows ? 'POSIX signal test' : null,
+    );
   });
 
   group('pager', () {
@@ -111,3 +155,83 @@ void main() {
     await expectLater(failing, throwsStateError);
   });
 }
+
+const _spinSigintProbe = r'''
+import 'dart:async';
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:dart_tui/dart_tui.dart';
+import 'package:dart_tui/testing.dart';
+
+void main() async {
+  // Put the child in its own process group so raising SIGINT to pgid 0 stays
+  // in this process and never signals the test runner.
+  DynamicLibrary.process()
+      .lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>(
+        'setpgid',
+      )(0, 0);
+
+  final gotSigint = Completer<void>();
+  final sigSub = ProcessSignal.sigint.watch().listen((_) {
+    if (!gotSigint.isCompleted) gotSigint.complete();
+  });
+
+  final task = Completer<int>();
+  final quitting = Completer<void>();
+  var ready = false;
+  var sawCtrlC = false;
+  var sawTickAfterCtrlC = false;
+  var heldQuit = false;
+
+  final run = spin(
+    task.future,
+    label: 'Working',
+    spinner: const Spinner(
+      ['-', r'\'],
+      Duration(milliseconds: 5),
+    ),
+    options: [
+      withPlainMode(false),
+      withOutput(CaptureSink()),
+      withFilter((model, msg) {
+        if (!ready && msg is EnvMsg) {
+          ready = true;
+          stdout.writeln('READY');
+        }
+        if (msg case KeyPressMsg(key: 'ctrl+c')) {
+          sawCtrlC = true;
+          return msg;
+        }
+        if (sawCtrlC && !sawTickAfterCtrlC && msg is QuitMsg) {
+          heldQuit = true;
+          return null;
+        }
+        if (sawCtrlC && !sawTickAfterCtrlC && msg is TickMsg) {
+          sawTickAfterCtrlC = true;
+          return msg;
+        }
+        if (heldQuit && sawTickAfterCtrlC && msg is TickMsg) {
+          if (!quitting.isCompleted) quitting.complete();
+          return QuitMsg();
+        }
+        if (sawTickAfterCtrlC && msg is QuitMsg) {
+          if (!quitting.isCompleted) quitting.complete();
+          return msg;
+        }
+        return msg;
+      }),
+    ],
+  );
+
+  await quitting.future;
+  await gotSigint.future.timeout(
+    const Duration(seconds: 1),
+    onTimeout: () {},
+  );
+  stdout.writeln(gotSigint.isCompleted ? 'GOT_SIGINT' : 'NO_SIGINT');
+  task.complete(0);
+  await run;
+  await sigSub.cancel();
+}
+''';
