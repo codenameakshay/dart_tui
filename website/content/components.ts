@@ -424,6 +424,11 @@ final class Files extends Model {
         type: "prose",
         md: "The mouse needs `withMouseCellMotion()`. Clicks also need `withAltScreen()`, so that row 0 is the top of the screen.",
       },
+      { type: "heading", text: "When rows go away" },
+      {
+        type: "prose",
+        md: "If you give the table fewer rows with `copyWith(rows: ...)`, the cursor stays on a row: it moves to the last one if its own is gone. An empty table has no selected row. Check `table.rows.isEmpty` before you read `table.rows[table.cursor]`.",
+      },
     ],
     related: ["tree", "list"],
   },

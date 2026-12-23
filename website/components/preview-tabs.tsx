@@ -15,7 +15,14 @@ export interface PreviewTab {
  * frame and shiki-highlighted code) and handed in as ReactNodes; this client
  * shell only toggles which one is visible.
  */
-export function PreviewTabs({ tabs }: { tabs: PreviewTab[] }) {
+export function PreviewTabs({
+  tabs,
+  label = "Show the recording or the code",
+}: {
+  tabs: PreviewTab[];
+  /** What the tabs are for, for screen readers. */
+  label?: string;
+}) {
   const baseId = useId();
   const [active, setActive] = useState(tabs[0]?.id);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -28,7 +35,7 @@ export function PreviewTabs({ tabs }: { tabs: PreviewTab[] }) {
     <div className="overflow-hidden rounded-xl border border-border bg-card">
       <div
         role="tablist"
-        aria-label="Show the recording or the code"
+        aria-label={label}
         className="flex items-center gap-1 overflow-x-auto border-b border-border bg-muted/40 px-2"
       >
         {tabs.map((tab, index) => {

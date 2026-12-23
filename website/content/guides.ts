@@ -14,24 +14,27 @@ export const guides: DocEntry[] = [
     blocks: [
       { type: "heading", text: "Install and create" },
       {
-        type: "code",
-        lang: "bash",
-        code: `dart pub global activate dart_tui
-export PATH="$PATH:$HOME/.pub-cache/bin"   # so that the shell finds dart_tui
+        type: "compare",
+        items: [
+          {
+            label: "zsh or bash",
+            lang: "bash",
+            code: `dart pub global activate dart_tui
+export PATH="$PATH:$HOME/.pub-cache/bin"
 dart_tui create`,
+          },
+          {
+            label: "PowerShell",
+            lang: "powershell",
+            code: `dart pub global activate dart_tui
+$env:PATH += ";$env:LOCALAPPDATA\\Pub\\Cache\\bin"
+dart_tui create`,
+          },
+        ],
       },
       {
         type: "prose",
-        md: "In PowerShell, use this as the second line:",
-      },
-      {
-        type: "code",
-        lang: "text",
-        code: `$env:PATH += ";$env:LOCALAPPDATA\\Pub\\Cache\\bin"`,
-      },
-      {
-        type: "prose",
-        md: "The second line counts for this window only. To keep it, add it to the file that your shell reads at the start: `~/.zshrc`, `~/.bashrc`, or the file that `$PROFILE` names in PowerShell. If you moved pub's cache, use the folder that the first command prints.",
+        md: "The second line lets the shell find `dart_tui`, in this window only. To keep it, add it to the file that your shell reads at the start: `~/.zshrc`, `~/.bashrc`, or the file that `$PROFILE` names in PowerShell. If you moved pub's cache, use the folder that the first command prints.",
       },
       {
         type: "prose",
@@ -54,7 +57,7 @@ dart_tui create`,
         rows: [
           ["`script`", "One file in `bin/` that asks with `Logger` prompts and prints a result. Its test answers the prompts with `TuiTester`.", "`dart run`"],
           ["`cli`", "A `CliRunner` app with two commands in one category, a progress line, styled `--help`, `--plain`, `--no-color` and shell completions. Its tests check the help and run a command.", "`dart run my_app --help`"],
-          ["`app`", "A full-screen `Program`: a checklist with a help bar and quit keys. Its tests press keys with `TuiTester` and read the screen.", "`dart run`"],
+          ["`app`", "A full-screen `Program`: a checklist with a help bar and quit keys. Its tests press keys with `TuiTester` and read the screen. In a pipe, it draws nothing until it ends.", "`dart run`"],
         ],
       },
       {
@@ -85,7 +88,7 @@ dart_tui create`,
       },
       {
         type: "prose",
-        md: "In a pipe, in CI or with `--plain`, it never prompts. A missing directory or `--template` then exits with code 64 and names what is missing.",
+        md: "In a pipe, in CI or with `--plain`, it never prompts. A missing directory or `--template` then exits with code 64 and names what is missing. The exit code is the number that a program gives back to the shell: 0 means that all went well.",
       },
       { type: "heading", text: "Safety" },
       {
@@ -174,6 +177,10 @@ dart_tui create`,
         type: "code",
         lang: "bash",
         code: `dart_tui dev         # terminal 1\ndart_tui devtools    # terminal 2, in the same directory`,
+      },
+      {
+        type: "prose",
+        md: "If the second terminal cannot find `dart_tui`, run the `PATH` line from [Get started](/guides/get-started#install-and-create) there too.",
       },
       {
         type: "prose",
@@ -372,7 +379,7 @@ final class _TickMsg extends Msg {}`,
           ["Msg", "A tagged event: key press, window resize, tick or custom data."],
           ["Cmd", "FutureOr<Msg?> Function() — an async side-effect that delivers one message back."],
           ["View", "Declared output string plus optional cursor position, mouse mode and window title."],
-          ["Program", "Owns the event loop, terminal raw mode, renderer and signal handling."],
+          ["Program", "Owns the event loop, the renderer, the signals and the raw mode of the terminal. In raw mode, a program gets each key at once, and the terminal does not show it."],
         ],
       },
       {
@@ -587,6 +594,10 @@ Border.rounded.topOnly;
 Border.rounded.sidesOnly;`,
       },
       { type: "heading", text: "SGR text attributes" },
+      {
+        type: "prose",
+        md: "SGR is the name of the escape codes that make text bold, italic or coloured.",
+      },
       {
         type: "code",
         lang: "dart",
@@ -1530,14 +1541,12 @@ Future<void> main(List<String> args) {
       { type: "heading", text: "Your own colours, and prompts without a user" },
       {
         type: "prose",
-        md: "This tool colours one word and asks a question. `Style` is in `package:dart_tui/dart_tui.dart`, so it needs a second import.",
+        md: "This tool colours one word and asks a question when a flag is missing. `Style` is in `package:dart_tui/dart_tui.dart`, so it needs a second import.",
       },
       {
         type: "code",
         lang: "dart",
-        code: `import 'dart:io';
-
-import 'package:dart_tui/cli.dart';
+        code: `import 'package:dart_tui/cli.dart';
 import 'package:dart_tui/dart_tui.dart';
 
 const _good = Style(foreground256: 2, isBold: true);
@@ -1559,13 +1568,15 @@ class DeployCommand extends CliCommand<int> {
   @override
   Future<int> run() async {
     var target = argResults!.option('to');
-    if (target == null && (!stdin.hasTerminal || !stdout.hasTerminal)) {
+    target ??= await promptSelect(
+      ['staging', 'production'],
+      title: 'Where to?',
+      options: [if (logger.isPlain) withPlainMode()], // for --plain
+    );
+    // Nobody answered: the input ended, or the user pressed Esc.
+    if (target == null) {
       usageException('Say where to: --to staging or --to production.');
     }
-    target ??= await logger.chooseOne<String>(
-      'Where to?',
-      choices: ['staging', 'production'],
-    );
     logger.info('Deployed to \${_good.render(target)}.');
     return 0;
   }
@@ -1578,7 +1589,7 @@ class DeployCommand extends CliCommand<int> {
       {
         type: "callout",
         variant: "warn",
-        md: "For a question that matters, take the answer from a flag. If there is no terminal, stop with `usageException`, as above. In plain mode (a pipe or CI), a `Logger` prompt returns its `defaultValue` (or `defaultValues` for `chooseAny`) when the input ends. Without a default, `chooseOne` returns the first choice, `prompt` returns an empty string, and `confirm` returns `false`. `chooseAny` and `promptAny` return an empty list. A tool in CI can then continue with an answer that nobody gave.",
+        md: "Without a terminal, `logger` prompts can give you an answer that nobody chose. In plain mode (a pipe or CI), a `Logger` prompt returns its `defaultValue` (or `defaultValues` for `chooseAny`) when the input ends. Without a default, `chooseOne` returns the first choice, `prompt` returns an empty string, and `confirm` returns `false`. `chooseAny` and `promptAny` return an empty list. So use them only where that answer does no harm. For a question that matters, use `promptSelect`, `promptInput` or `promptConfirm`, as above: they return `null` when the input ends, and the tool can stop.",
       },
       { type: "heading", text: "Group commands and add examples" },
       {

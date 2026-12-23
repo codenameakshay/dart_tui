@@ -148,10 +148,19 @@ print('Hello, \$name!');`,
       ],
     },
     blocks: [
+      { type: "heading", text: "After the answer" },
+      {
+        type: "prose",
+        md: "On a terminal, the question folds to one line with its answer, so prompts that follow each other read like a list. In plain mode the question and the answer stay as they are.",
+      },
+      {
+        type: "prose",
+        md: "`promptInput` does not check the text. Ask again in a loop, or use a [form](/blocks/forms) with one `Field.input` and its `validate`: it shows the error below the field.",
+      },
       { type: "heading", text: "Sync prompts" },
       {
         type: "prose",
-        md: "`promptSelectSync`, `promptMultiSelectSync`, `promptConfirmSync` and `promptInputSync` take the same parameters as the async prompts and return values directly, not a `Future`. Use them in code that already calls `prompts`, `interact` or mason_logger synchronously. On an interactive terminal, an answered sync prompt collapses to one line. Esc cancels without replacing the full prompt with an answer summary. Plain mode keeps its line-based questions. The summary can be truncated to the terminal width. Arrow navigation wraps only at the ends of interactive `promptSelectSync`, `Logger.chooseOne` and `Logger.chooseOneSync` prompts. `promptSelect` and the multi-select prompts stop at the ends. Use async prompts in new code.",
+        md: "`promptSelectSync`, `promptMultiSelectSync`, `promptConfirmSync` and `promptInputSync` take the same parameters as the async prompts and return values directly, not a `Future`. Use them in code that already calls `prompts`, `interact` or mason_logger synchronously. Esc cancels without replacing the full prompt with an answer summary. Plain mode keeps its line-based questions. The summary can be truncated to the terminal width. Arrow navigation wraps only at the ends of interactive `promptSelectSync`, `Logger.chooseOne` and `Logger.chooseOneSync` prompts. `promptSelect` and the multi-select prompts stop at the ends. Use async prompts in new code.",
       },
       {
         type: "prose",
@@ -176,7 +185,7 @@ void main() {
       },
       {
         type: "prose",
-        md: "On a terminal a sync prompt turns on raw mode, reads stdin with `readByteSync`, decodes keys the same way and repaints inline. It restores the terminal in a `finally` block: cooked mode, cursor shown. In plain mode (pipes, CI, `TERM=dumb`, `ACCESSIBLE=1` or `DART_TUI_ACCESSIBLE=1`, `withPlainMode()`) it asks the same numbered line questions and reads with `readLineSync`.",
+        md: "On a terminal a sync prompt turns on raw mode (each key reaches the program at once, and the terminal does not show it), reads stdin with `readByteSync`, decodes keys the same way and repaints inline. It restores the terminal in a `finally` block: cooked mode, cursor shown. In plain mode (pipes, CI, `TERM=dumb`, `ACCESSIBLE=1` or `DART_TUI_ACCESSIBLE=1`, `withPlainMode()`) it asks the same numbered line questions and reads with `readLineSync`.",
       },
       {
         type: "table",
