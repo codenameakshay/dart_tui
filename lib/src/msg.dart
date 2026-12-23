@@ -516,6 +516,10 @@ final class TeaKey {
 /// Pause and Menu keys, and F21 to F35, are reported only by terminals with
 /// the Kitty keyboard protocol; others send a keypad key as the character or
 /// arrow that it stands for.
+///
+/// Enter, the arrows and the other keys of the keypad that move have the name
+/// of the normal key, so `enter` matches both. Compare [TeaKey.code] to tell
+/// them apart.
 enum KeyCode {
   /// A key of the Kitty keyboard protocol that has no value here. Named
   /// `kitty+<code point>`, or `extended` without a [TeaKey.codePoint].
@@ -779,7 +783,7 @@ enum KeyCode {
   /// The menu key, which opens a context menu. Named `menu`.
   menu,
 
-  /// Enter on the keypad. Named `keypadEnter`.
+  /// Enter on the keypad. Named `enter`.
   keypadEnter,
 
   /// `=` on the keypad. Named `keypadEqual`.
@@ -833,34 +837,34 @@ enum KeyCode {
   /// The digit 9 on the keypad. Named `keypad9`.
   keypad9,
 
-  /// Left arrow on the keypad. Named `keypadLeft`.
+  /// Left arrow on the keypad. Named `left`.
   keypadLeft,
 
-  /// Right arrow on the keypad. Named `keypadRight`.
+  /// Right arrow on the keypad. Named `right`.
   keypadRight,
 
-  /// Up arrow on the keypad. Named `keypadUp`.
+  /// Up arrow on the keypad. Named `up`.
   keypadUp,
 
-  /// Down arrow on the keypad. Named `keypadDown`.
+  /// Down arrow on the keypad. Named `down`.
   keypadDown,
 
-  /// Page Up on the keypad. Named `keypadPageUp`.
+  /// Page Up on the keypad. Named `pgup`.
   keypadPageUp,
 
-  /// Page Down on the keypad. Named `keypadPageDown`.
+  /// Page Down on the keypad. Named `pgdown`.
   keypadPageDown,
 
-  /// Home on the keypad. Named `keypadHome`.
+  /// Home on the keypad. Named `home`.
   keypadHome,
 
-  /// End on the keypad. Named `keypadEnd`.
+  /// End on the keypad. Named `end`.
   keypadEnd,
 
-  /// Insert on the keypad. Named `keypadInsert`.
+  /// Insert on the keypad. Named `insert`.
   keypadInsert,
 
-  /// Delete on the keypad. Named `keypadDelete`.
+  /// Delete on the keypad. Named `delete`.
   keypadDelete,
 
   /// The middle key without Num Lock on the keypad. Named `keypadBegin`.
@@ -969,19 +973,19 @@ String _codeName(KeyCode code, String text, int? codePoint) {
     return 'rune';
   }
   return switch (code) {
-    KeyCode.up => 'up',
-    KeyCode.down => 'down',
-    KeyCode.right => 'right',
-    KeyCode.left => 'left',
-    KeyCode.home => 'home',
-    KeyCode.end => 'end',
-    KeyCode.pageUp => 'pgup',
-    KeyCode.pageDown => 'pgdown',
-    KeyCode.insert => 'insert',
-    KeyCode.delete => 'delete',
+    KeyCode.up || KeyCode.keypadUp => 'up',
+    KeyCode.down || KeyCode.keypadDown => 'down',
+    KeyCode.right || KeyCode.keypadRight => 'right',
+    KeyCode.left || KeyCode.keypadLeft => 'left',
+    KeyCode.home || KeyCode.keypadHome => 'home',
+    KeyCode.end || KeyCode.keypadEnd => 'end',
+    KeyCode.pageUp || KeyCode.keypadPageUp => 'pgup',
+    KeyCode.pageDown || KeyCode.keypadPageDown => 'pgdown',
+    KeyCode.insert || KeyCode.keypadInsert => 'insert',
+    KeyCode.delete || KeyCode.keypadDelete => 'delete',
     KeyCode.backspace => 'backspace',
     KeyCode.tab => 'tab',
-    KeyCode.enter => 'enter',
+    KeyCode.enter || KeyCode.keypadEnter => 'enter',
     KeyCode.escape => 'esc',
     KeyCode.space => 'space',
     KeyCode.f1 => 'f1',

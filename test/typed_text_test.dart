@@ -239,7 +239,7 @@ void main() {
     const keys = '\x1b[57400;129;49u\x1b[57413;129;43u\x1b[57410;129;47u'
         '\x1b[57401;5u\x1b[57414u';
     expect(_after(TextInputModel(), keys).value, '1+/');
-    expect(_after(TextAreaModel(), keys).value, '1+/');
+    expect(_after(TextAreaModel(), keys).value, '1+/\n');
     final list = ListModel(items: const [], filterMode: true);
     expect(_after(list, keys).filter, '1+/');
 
@@ -273,7 +273,9 @@ void main() {
       expect(input.value, 'a', reason: '${key.code} should not type');
       final area = TextAreaModel(value: 'a', cursorCol: 1).update(msg).$1
           as TextAreaModel;
-      expect(area.value, 'a', reason: '${key.code} should not type');
+      // Enter is a line break there, but its own text is not typed.
+      expect(area.value, key.code == KeyCode.keypadEnter ? 'a\n' : 'a',
+          reason: '${key.code} should not type');
       final list = ListModel(items: const [], filterMode: true).update(msg).$1
           as ListModel;
       expect(list.filter, '', reason: '${key.code} should not type');
@@ -315,7 +317,7 @@ void main() {
         TextAreaModel(value: 'a', cursorCol: 1),
         kittyKeypadEnterWithText,
       ).value,
-      'a',
+      'a\n',
     );
     expect(
       _after(
@@ -324,5 +326,54 @@ void main() {
       ).filter,
       '',
     );
+  });
+
+  test('Enter and the arrows of the keypad have the names of the normal keys',
+      () {
+    // In the order of the Kitty code points, from 57417 on.
+    const names = [
+      'left', 'right', 'up', 'down', 'pgup', 'pgdown', 'home', 'end', //
+      'insert', 'delete',
+    ];
+    KeyMsg key(String bytes) =>
+        TerminalInputDecoder().feed(utf8.encode(bytes)).single as KeyMsg;
+    for (final (i, name) in names.indexed) {
+      expect(key('\x1b[${57417 + i}u').key, name);
+      expect(key('\x1b[${57417 + i};5u').key, 'ctrl+$name');
+    }
+    final enter = key('\x1b[57414u');
+    expect(enter.key, 'enter');
+    expect(enter.keyEvent.code, KeyCode.keypadEnter);
+    expect(key('\x1b[57414;129u').key, 'enter'); // With Num Lock.
+    // These keep their own names.
+    expect(key('\x1b[57399u').key, 'keypad0');
+    expect(key('\x1b[57413u').key, 'keypadPlus');
+    expect(key('\x1b[57427u').key, 'keypadBegin');
+  });
+
+  test('Enter and the arrows of the keypad work in the components', () async {
+    for (final enter in ['\x1b[57414u', '\x1b[57414;129u']) {
+      expect(
+          _after(TextAreaModel(value: 'a', cursorCol: 1), enter).value, 'a\n');
+      final list = ListModel(
+          items: const [ListItem(title: 'a'), ListItem(title: 'b')],
+          filter: 'b',
+          filterMode: true);
+      expect(_after(list, enter).filterMode, isFalse);
+      expect(_after(list, enter).filter, 'b');
+
+      final form = Form([
+        Group([Field.input(key: 'name')])
+      ]);
+      expect(_after(form, 'Ada$enter').outcome?.get<String>('name'), 'Ada');
+
+      final answer = await promptInput('Name?', options: [
+        withInput(Stream.value(utf8.encode('Ada$enter'))),
+        withoutRenderer(),
+      ]);
+      expect(answer, 'Ada');
+    }
+    final list = SelectListModel(items: const ['a', 'b', 'c']);
+    expect(_after(list, '\x1b[57420u\x1b[57420u\x1b[57419u').cursor, 1);
   });
 }
