@@ -493,7 +493,7 @@ final class _TaskRun implements _Live {
       final path = context._path;
       _logger._emit(
         _logger._out,
-        '${_plain ? '$path |' : _paint(_darkGray, '$path |')} $line\n',
+        '${_paint(_darkGray, '$path |')} $line\n',
       );
     }
   }

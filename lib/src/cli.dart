@@ -6,7 +6,7 @@ import 'dart:math' show max, min;
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 
-import 'ansi_state.dart' show stripAnsiSequences;
+import 'ansi_state.dart' show stripAnsiSequences, tokenizeAnsi;
 import 'bubbles/spinner.dart';
 import 'bubbles/style.dart';
 import 'color_detect.dart';
@@ -72,6 +72,18 @@ const _defaultAnimation = Spinner(
 const _darkGray = Style(foreground256: 8);
 const _lightGreen = Style(foreground256: 10);
 const _red = Style(foreground256: 1);
+
+final _colorCode = RegExp('^\x1b\\[[0-9;:]*m\$');
+
+/// [text] with its colours, but without its other escape codes, such as cursor
+/// moves.
+String _onlyColors(String text) => [
+      for (final token in tokenizeAnsi(text))
+        if (_colorCode.hasMatch(token.value))
+          token.value
+        else if (!token.isControl)
+          token.value.replaceAll('\x1b', ''),
+    ].join();
 
 String _singleLine(String text) => text.replaceAll(RegExp(r'[\r\n]+'), ' ');
 
@@ -192,6 +204,9 @@ final class Logger {
   /// So a logger with its own `stdin` or `stdout` is plain only by the first
   /// two. `NO_COLOR`, `CI` and [level] do not matter. It is worked out on
   /// each read and never throws, and it says nothing about stderr.
+  ///
+  /// It is not about colour: with `--color`, `FORCE_COLOR` or
+  /// `CLICOLOR_FORCE` the messages are coloured in plain mode too.
   bool get isPlain => _plain;
 
   /// The prompt helpers' plain-mode rule, for the same input and output.
@@ -200,10 +215,18 @@ final class Logger {
   String _paint(io.IOSink sink, Style style, String text) =>
       _painter(sink)(style, text);
 
+  /// Whether the user asked for colour, with `--color`, `FORCE_COLOR` or
+  /// `CLICOLOR_FORCE`. Then it is written in plain mode too, as in a pipe.
+  bool get _wantsColor =>
+      (_profile ??
+          detectColorProfileLazy(environment: _env, isTerminal: () => false)) !=
+      ColorProfile.noColor;
+
   /// Paints text for [sink], deciding plain mode and colour once.
   _Paint _painter(io.IOSink sink) {
     // --no-color decides without asking the terminal.
-    if (_profile == ColorProfile.noColor || _plain) return _noPaint;
+    if (_profile == ColorProfile.noColor) return _noPaint;
+    if (!_wantsColor && _plain) return _noPaint;
     var profile = _profile;
     if (profile == null) {
       final terminal = identical(sink, io.stdout)
@@ -221,7 +244,11 @@ final class Logger {
   /// Writes [text] to [sink]. The live region is cleared first and drawn
   /// again after it, when [text] ends a line.
   void _emit(io.IOSink sink, String text) {
-    if (_plain) text = stripAnsiSequences(text).replaceAll('\x1b', '');
+    if (text.contains('\x1b') && _plain) {
+      text = _wantsColor
+          ? _onlyColors(text)
+          : stripAnsiSequences(text).replaceAll('\x1b', '');
+    }
     if (_active == null) {
       sink.write(text);
       if (text.isNotEmpty) _hasOpenLine = !text.endsWith('\n');

@@ -24,16 +24,16 @@ const _errorStyle = Style(foreground256: 9, isBold: true);
 ///   or any command's parser already defines an option with the same name (or
 ///   `no-color` for `--color`); the user's option wins. An abbreviation that
 ///   is already taken is left out.
-///   `--no-color` turns colour off. `--color` sets [Style.defaultProfile] to
-///   at least 16 colours, also in a pipe, and to more when `TERM`, `COLORTERM`
-///   or `FORCE_COLOR` asks for them. The [logger] and the help stay without
-///   colour while [Logger.isPlain] is true, which it is in a pipe, also with
-///   `--color`.
+///   `--no-color` turns colour off. `--color` turns it on, also in a pipe and
+///   with `--plain`: at least 16 colours, and more when `TERM`, `COLORTERM` or
+///   `FORCE_COLOR` asks for them. It counts for the [logger], the help and, as
+///   [Style.defaultProfile], for every [Style].
 /// * Help in the layout of Cobra and gh, wrapped to `usageLineLength`: the
 ///   description, `Usage:`, commands grouped by [Command.category] in
 ///   aligned columns, flags with their defaults and allowed values,
 ///   [CliCommand.examples], and the footer. Colour follows the logger:
-///   none in pipes, with `NO_COLOR`, `--no-color` or in plain mode.
+///   none in pipes, with `NO_COLOR`, `--no-color` or in plain mode, unless
+///   `--color`, `FORCE_COLOR` or `CLICOLOR_FORCE` asks for it.
 /// * [runAndExit], which prints errors and exits with a standard code.
 /// * Shell completions for bash, zsh and fish, when [completions] is true
 ///   and the runner has a command: a `completion` command that prints,

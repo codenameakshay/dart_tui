@@ -379,7 +379,7 @@ void main() {
       expect(err.text, contains('\x1b['));
 
       final plainOut = CaptureSink(), plainErr = CaptureSink();
-      _logger(plainOut, plainErr, plain: true, env: {'FORCE_COLOR': '3'})
+      _logger(plainOut, plainErr, plain: true, env: {'TERM': 'xterm-256color'})
         ..success('ok')
         ..info('x', style: (m) => '\x1b[31m$m\x1b[0m')
         ..alert('bad')
