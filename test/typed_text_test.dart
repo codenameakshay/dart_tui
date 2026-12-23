@@ -7,6 +7,7 @@ import 'package:dart_tui/src/dev/inspect_log.dart';
 import 'package:dart_tui/src/input_decoder.dart';
 import 'package:dart_tui/src/program.dart'
     show SyncPromptInput, syncPromptInputKey;
+import 'package:dart_tui/src/typed_text.dart';
 import 'package:dart_tui/testing.dart' show CaptureSink;
 import 'package:test/test.dart';
 
@@ -233,10 +234,95 @@ void main() {
     }
   });
 
-  test('keypad keys that come as key codes type their text', () {
-    // Keypad 1 with Num Lock, keypad 2 with Ctrl, keypad Enter.
-    const keys = '\x1b[57400;129;49u\x1b[57401;5u';
-    expect(_after(TextInputModel(), keys).value, '1');
-    expect(_after(TextAreaModel(), keys).value, '1');
+  test('keypad keys that come as key codes type their text', () async {
+    // Keypad 1, +, / with Num Lock; keypad 2 with Ctrl; keypad Enter.
+    const keys = '\x1b[57400;129;49u\x1b[57413;129;43u\x1b[57410;129;47u'
+        '\x1b[57401;5u\x1b[57414u';
+    expect(_after(TextInputModel(), keys).value, '1+/');
+    expect(_after(TextAreaModel(), keys).value, '1+/');
+    final list = ListModel(items: const [], filterMode: true);
+    expect(_after(list, keys).filter, '1+/');
+
+    final answer = await promptInput('Math?', options: [
+      withInput(Stream.value(utf8.encode('$keys\r'))),
+      withoutRenderer(),
+    ]);
+    expect(answer, '1+/');
+
+    // Keypad digits 2, 0, 2, 6, 1; keypad '/' separator; keypad 5 and Enter.
+    const keypadDate = '\x1b[57401;129;50u\x1b[57399;129;48u'
+        '\x1b[57401;129;50u\x1b[57405;129;54u\x1b[57400;129;49u'
+        '\x1b[57410;129;47u\x1b[57404;129;53u\x1b[57414u';
+    expect(
+      _editField(Field.date(key: 'd'), keypadDate).value,
+      CalendarDate(2026, 1, 5),
+    );
+  });
+
+  test('non-typing keypad keys do not type text', () {
+    const nonTypingKeys = [
+      TeaKey(code: KeyCode.keypadEnter, text: '\r'),
+      TeaKey(code: KeyCode.keypadDelete, text: '\x7f'),
+      TeaKey(code: KeyCode.keypadUp, text: 'A'),
+    ];
+    for (final key in nonTypingKeys) {
+      expect(typedText(key), isNull, reason: '${key.code} should not type');
+      final msg = KeyPressMsg(key);
+      final input = TextInputModel(value: 'a', cursorPos: 1).update(msg).$1
+          as TextInputModel;
+      expect(input.value, 'a', reason: '${key.code} should not type');
+      final area = TextAreaModel(value: 'a', cursorCol: 1).update(msg).$1
+          as TextAreaModel;
+      expect(area.value, 'a', reason: '${key.code} should not type');
+      final list = ListModel(items: const [], filterMode: true).update(msg).$1
+          as ListModel;
+      expect(list.filter, '', reason: '${key.code} should not type');
+    }
+
+    // All non-typing keypad codes return null from typedText even with text.
+    for (final code in const [
+      KeyCode.keypadEnter,
+      KeyCode.keypadLeft,
+      KeyCode.keypadRight,
+      KeyCode.keypadUp,
+      KeyCode.keypadDown,
+      KeyCode.keypadPageUp,
+      KeyCode.keypadPageDown,
+      KeyCode.keypadHome,
+      KeyCode.keypadEnd,
+      KeyCode.keypadInsert,
+      KeyCode.keypadDelete,
+      KeyCode.keypadBegin,
+    ]) {
+      expect(
+        typedText(TeaKey(code: code, text: 'x')),
+        isNull,
+        reason: '$code should not type',
+      );
+    }
+
+    // Kitty keypad Enter carrying associated space text does not type.
+    const kittyKeypadEnterWithText = '\x1b[57414;1;32u';
+    expect(
+      _after(
+        TextInputModel(value: 'a', cursorPos: 1),
+        kittyKeypadEnterWithText,
+      ).value,
+      'a',
+    );
+    expect(
+      _after(
+        TextAreaModel(value: 'a', cursorCol: 1),
+        kittyKeypadEnterWithText,
+      ).value,
+      'a',
+    );
+    expect(
+      _after(
+        ListModel(items: const [], filterMode: true),
+        kittyKeypadEnterWithText,
+      ).filter,
+      '',
+    );
   });
 }
