@@ -187,7 +187,9 @@ Model? runModelSync(Program program, Model initial, {required String name}) {
       if (msgs.isEmpty) continue;
       for (final (msg, _) in msgs) {
         handled++;
-        if (msg is KeyMsg && msg.key == 'ctrl+c') interrupted = true;
+        if (msg is KeyMsg && msg is! KeyReleaseMsg && msg.key == 'ctrl+c') {
+          interrupted = true;
+        }
         final (next, cmd) = model.update(msg);
         model = next;
         if (interrupted ||

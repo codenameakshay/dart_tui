@@ -1261,7 +1261,7 @@ final class _SelectField<T> extends FormField with _FieldCommon {
 
   @override
   FormField updateEditor(Msg msg) {
-    if (msg is! KeyMsg || options.isEmpty) return this;
+    if (msg is! KeyMsg || msg is KeyReleaseMsg || options.isEmpty) return this;
     final int nextIndex;
     switch (msg.key) {
       case 'up':
@@ -1388,7 +1388,7 @@ final class _MultiSelectField<T> extends FormField with _FieldCommon {
 
   @override
   FormField updateEditor(Msg msg) {
-    if (msg is! KeyMsg || options.isEmpty) return this;
+    if (msg is! KeyMsg || msg is KeyReleaseMsg || options.isEmpty) return this;
     switch (msg.key) {
       case 'up':
       case 'k':
@@ -1506,7 +1506,7 @@ final class _ConfirmField extends FormField with _FieldCommon {
 
   @override
   FormField updateEditor(Msg msg) {
-    if (msg is! KeyMsg) return this;
+    if (msg is! KeyMsg || msg is KeyReleaseMsg) return this;
     switch (msg.key) {
       case 'y':
       case 'Y':

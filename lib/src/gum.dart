@@ -219,7 +219,7 @@ final class _FilterModel extends Model implements OutcomeModel<String> {
 
   @override
   (Model, Cmd?) update(Msg msg) {
-    if (msg is KeyMsg) {
+    if (msg is KeyMsg && msg is! KeyReleaseMsg) {
       switch (msg.key) {
         case 'enter':
         case 'ctrl+j':
@@ -275,6 +275,7 @@ final class _PagerModel extends Model {
   @override
   (Model, Cmd?) update(Msg msg) {
     if (msg is KeyMsg &&
+        msg is! KeyReleaseMsg &&
         (msg.key == 'q' || msg.key == 'esc' || msg.key == 'ctrl+c')) {
       return (this, () => QuitMsg());
     }

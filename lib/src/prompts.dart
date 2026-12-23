@@ -440,7 +440,7 @@ final class _SelectPromptModel extends Model implements OutcomeModel<String> {
   @override
   (Model, Cmd?) update(Msg msg) {
     if (msg is WindowSizeMsg || msg is TickMsg) return (this, null);
-    if (msg is! KeyMsg) return (this, null);
+    if (msg is! KeyMsg || msg is KeyReleaseMsg) return (this, null);
     final last = choices.length - 1;
     switch (msg.key) {
       case 'up':
@@ -494,7 +494,7 @@ final class _MultiPromptModel extends Model implements OutcomeModel<List<int>> {
 
   @override
   (Model, Cmd?) update(Msg msg) {
-    if (msg is KeyMsg) {
+    if (msg is KeyMsg && msg is! KeyReleaseMsg) {
       switch (msg.key) {
         case 'enter':
         case 'ctrl+j':
@@ -553,7 +553,7 @@ final class _ConfirmPromptModel extends Model implements OutcomeModel<bool> {
   @override
   (Model, Cmd?) update(Msg msg) {
     if (msg is WindowSizeMsg || msg is TickMsg) return (this, null);
-    if (msg is! KeyMsg) return (this, null);
+    if (msg is! KeyMsg || msg is KeyReleaseMsg) return (this, null);
     switch (msg.key) {
       case 'y':
       case 'Y':
@@ -621,7 +621,7 @@ final class _InputPromptModel extends Model implements OutcomeModel<String> {
           .replaceAll(RegExp(r'[\x00-\x1f\x7f-\x9f]'), '');
       return text.isEmpty ? (this, null) : (_with(value + text), null);
     }
-    if (msg is! KeyMsg) return (this, null);
+    if (msg is! KeyMsg || msg is KeyReleaseMsg) return (this, null);
     switch (msg.key) {
       case 'enter':
       case 'ctrl+j':

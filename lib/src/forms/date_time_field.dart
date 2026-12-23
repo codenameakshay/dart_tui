@@ -352,7 +352,7 @@ final class _PartsField<T extends Comparable<T>> extends FormField
       final pasted = kind.parse(msg.content);
       return pasted == null ? _copy(error: kind.help) : _set(pasted);
     }
-    if (msg is! KeyMsg) return this;
+    if (msg is! KeyMsg || msg is KeyReleaseMsg) return this;
     switch (msg.key) {
       case 'left':
         return _goTo(part - 1);
