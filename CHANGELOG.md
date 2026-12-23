@@ -124,6 +124,8 @@ No existing call breaks, but these change what happens:
 
 **Output**
 
+- A prompt label that ends with a space, as in `promptInput('Name: ')`, is followed by
+  one space, not two.
 - `dart_tui create` reports a command that fails with text that is not UTF-8. It ended
   with 0. It also makes better package names from folders such as `my app é`.
 - `--no-color` and `--color` also apply to the message about a wrong option.
