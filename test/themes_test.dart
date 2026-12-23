@@ -1878,6 +1878,16 @@ void main() {
     expect(compound[2].underline, isFalse);
     expect(compound[2].foreground, isNull);
   });
+
+  test('success is green on a light terminal with 256 colours', () {
+    addTearDown(() => Style.hasDarkBackground = true);
+    Style.hasDarkBackground = false;
+    for (final theme in [Theme.auto, Theme.catppuccinLatte]) {
+      expect(theme.success.withProfile(ColorProfile.ansi256).render('x'),
+          contains('\x1b[38;5;22m'),
+          reason: theme.name);
+    }
+  });
 }
 
 Theme _customTheme({

@@ -251,7 +251,11 @@ final class Theme {
     highlight: Style(
       backgroundRgb: RgbColor(204, 208, 218), // #CCD0DA Surface0
     ),
-    success: Style(foregroundRgb: RgbColor(40, 104, 40)), // Green, darker
+    success: Style(
+      foregroundRgb: RgbColor(40, 104, 40), // Green, darker
+      // The nearest of the 256 colours is a grey.
+      foregroundComplete: CompleteColor(ansi256: 22),
+    ),
     warning: Style(foregroundRgb: RgbColor(142, 85, 8)), // Yellow, darker
     error: Style(foregroundRgb: RgbColor(210, 15, 57)), // #D20F39 Red
     border: Style(
@@ -414,7 +418,8 @@ final class Theme {
     ),
     success: Style(
       adaptiveForeground: AdaptiveColor(
-        light: RgbColor(40, 104, 40),
+        // With more red and blue, 256 colours show a grey.
+        light: RgbColor(36, 104, 36),
         dark: RgbColor(166, 227, 161),
       ),
     ),
