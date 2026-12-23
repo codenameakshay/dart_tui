@@ -225,4 +225,26 @@ void main() {
         xOffset: 99);
     expect(view.scrollLeft(1).xOffset, 5);
   });
+
+  test('scrollRight starts from what is shown', () {
+    final view = ViewportModel(
+        content: '0123456789',
+        width: 4,
+        height: 1,
+        softWrap: false,
+        xOffset: -5);
+    expect(view.scrollRight(1).xOffset, 1);
+  });
+
+  test('scrollBy starts from top when yOffset is negative', () {
+    final lines = List.generate(10, (i) => 'line $i').join('\n');
+    final view = ViewportModel(content: lines, height: 4, yOffset: -5);
+    expect(view.scrollBy(1).yOffset, 1);
+  });
+
+  test('scrollBy starts from bottom when yOffset is past the end', () {
+    final lines = List.generate(10, (i) => 'line $i').join('\n');
+    final view = ViewportModel(content: lines, height: 4, yOffset: 99);
+    expect(view.scrollBy(-1).yOffset, 5);
+  });
 }

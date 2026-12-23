@@ -377,7 +377,8 @@ final class ViewportModel extends Model {
 
   /// Returns a viewport scrolled by [delta] rows: down for a positive value, up
   /// for a negative one. The result is clamped as in [scrollTo].
-  ViewportModel scrollBy(int delta) => scrollTo(yOffset + delta);
+  ViewportModel scrollBy(int delta) =>
+      scrollTo(yOffset.clamp(0, _maxYOffset) + delta);
 
   /// Returns a viewport scrolled left by [columns] cells, to no less than the
   /// left edge. A negative count is treated as 0. It does nothing with
@@ -388,8 +389,8 @@ final class ViewportModel extends Model {
   /// Returns a viewport scrolled right by [columns] cells, clamped so the view
   /// stops at the end of the longest line. A negative count is treated as 0. It
   /// does nothing with [softWrap].
-  ViewportModel scrollRight(int columns) =>
-      _withXOffset(xOffset + columns.clamp(0, _maxXOffset));
+  ViewportModel scrollRight(int columns) => _withXOffset(
+      xOffset.clamp(0, _maxXOffset) + columns.clamp(0, _maxXOffset));
 
   /// Scrolls sideways so that [column] is the first one that shows, clamped
   /// between 0 and the end of the longest line. Does nothing with [softWrap].
