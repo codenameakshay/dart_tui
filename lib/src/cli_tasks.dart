@@ -463,7 +463,7 @@ final class _TaskRun implements _Live {
     final paint = _logger._painter(sink);
     if (_silent) {
       for (final line in node.output) {
-        _logger._emit(sink, '$path | $line\n');
+        _logger._emit(sink, '${paint(_darkGray, '$path |')} $line\n');
       }
     }
     final time = paint(_darkGray, '(${_formatElapsed(node.elapsed!)})');

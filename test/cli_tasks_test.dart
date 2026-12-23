@@ -28,13 +28,14 @@ Logger _logger(
   bool plain = false,
   Level level = Level.info,
   Stream<List<int>>? stdin,
+  Map<String, String> env = const {},
 }) =>
     Logger(
       level: level,
       stdout: out,
       stderr: err,
       stdin: stdin,
-      environment: {if (plain) 'ACCESSIBLE': '1'},
+      environment: {...env, if (plain) 'ACCESSIBLE': '1'},
       progressOptions: _fast,
       exit: _throwExit,
     );
@@ -465,6 +466,56 @@ void main() {
             '✗ Bad: Exception: bad',
             '✗ 1 of 2 failed (T)',
           ].map((l) => '$l\n').join());
+    });
+
+    test('Level.quiet colours failure log prefixes when colour is forced',
+        () async {
+      List<Task> tasks() => [
+            Task('Parent', (t) async {
+              await t.tasks([
+                Task('Bad', (t) {
+                  t.log('first');
+                  t.log('second');
+                  throw Exception('bad');
+                }),
+              ]);
+            }),
+          ];
+
+      final colorOut = CaptureSink(), colorErr = CaptureSink();
+      await _logger(
+        colorOut,
+        colorErr,
+        plain: true,
+        level: Level.quiet,
+        env: const {'FORCE_COLOR': '1'},
+      ).tasks(tasks(), exitOnError: false);
+
+      final plainOut = CaptureSink(), plainErr = CaptureSink();
+      await _logger(
+        plainOut,
+        plainErr,
+        plain: true,
+        level: Level.quiet,
+      ).tasks(tasks(), exitOnError: false);
+
+      expect(colorOut.text, isEmpty);
+      expect(plainOut.text, isEmpty);
+      expect(plainErr.text, isNot(contains('\x1b')));
+      expect(plainErr.text, contains('Parent > Bad | first\n'));
+      expect(plainErr.text, contains('Parent > Bad | second\n'));
+      expect(
+        colorErr.text,
+        contains('\x1b[90mParent > Bad |\x1b[0m first\n'),
+      );
+      expect(
+        colorErr.text,
+        contains('\x1b[90mParent > Bad |\x1b[0m second\n'),
+      );
+      expect(
+        stripAnsiSequences(_noTimes(colorErr.text)),
+        _noTimes(plainErr.text),
+      );
     });
 
     test('Level.verbose on the live path prints logged lines above the list',
