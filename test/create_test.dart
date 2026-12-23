@@ -225,6 +225,11 @@ void main() {
     expect(packageNameFor('my app é'), 'my_app');
     expect(packageNameFor('My_-_App'), 'my_app');
     expect(packageNameFor('_tool'), '_tool');
+    expect(packageNameFor('___'), 'my_app');
+    expect(packageNameFor('_2048'), 'app_2048');
+    expect(packageNameFor('-2048'), 'app_2048');
+    expect(packageNameFor('é2048'), 'app_2048');
+    expect(packageNameFor('_1a'), 'app_1a');
   });
 
   test('a command that fails with text that is not UTF-8 is reported',
@@ -405,6 +410,22 @@ void main() {
           throw ProcessException(exe, args, 'No such file'),
     );
     expect(await r.run(['create', dir('a'), '-t', 'app', '--no-pub-get']), 1);
+    expect(err.text, contains('git init failed.'));
+  });
+
+  test('a command that throws another error still fails create and logs output',
+      () async {
+    final logger = Logger(
+        stdout: out, stderr: err, environment: const {'ACCESSIBLE': '1'});
+    final r = DartTuiRunner(
+      logger: logger,
+      runProcess: (exe, args, {required workingDirectory, required log}) {
+        log('partial output');
+        throw const FileSystemException('pipe closed');
+      },
+    );
+    expect(await r.run(['create', dir('a'), '-t', 'app', '--no-pub-get']), 1);
+    expect(err.text, contains('partial output'));
     expect(err.text, contains('git init failed.'));
   });
 

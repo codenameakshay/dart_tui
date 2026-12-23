@@ -195,6 +195,10 @@ class CreateCommand extends CliCommand<int> {
       } on ProcessException catch (e) {
         failed.add(command);
         throw 'could not start ${e.executable}: ${e.message}';
+      } catch (_) {
+        failed.add(command);
+        output.forEach(logger.err);
+        rethrow;
       }
       if (code != 0) {
         failed.add(command);
@@ -312,7 +316,9 @@ String packageNameFor(String dir) {
       .replaceAll(RegExp('[^a-z0-9]+'), '_')
       .replaceFirst(RegExp(r'_$'), '');
   if (name.isEmpty) return 'my_app';
-  if (RegExp('^[0-9]').hasMatch(name)) name = 'app_$name';
+  if (RegExp('^_?[0-9]').hasMatch(name)) {
+    name = name.startsWith('_') ? 'app$name' : 'app_$name';
+  }
   return nameProblem(name) == null ? name : '${name}_app';
 }
 
