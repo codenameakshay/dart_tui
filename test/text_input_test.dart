@@ -71,6 +71,14 @@ void main() {
           'ab');
     });
 
+    test('delete normalizes a negative cursorPos', () {
+      final next = TextInputModel(value: 'ab', cursorPos: -5)
+          .update(KeyPressMsg(const TeaKey(code: KeyCode.delete)))
+          .$1 as TextInputModel;
+      expect(next.value, 'b');
+      expect(next.cursorPos, 0);
+    });
+
     test('left/right/home/end move the cursor with clamping', () {
       expect(
           _apply(TextInputModel(value: 'ab', cursorPos: 2), _k(KeyCode.left))

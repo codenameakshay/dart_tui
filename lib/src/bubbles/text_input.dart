@@ -386,7 +386,7 @@ final class TextInputModel extends Model {
       case 'delete':
         if (pos >= chars.length) return (this, null);
         final nextChars = List<String>.from(chars)..removeAt(pos);
-        return (copyWith(value: nextChars.join()), null);
+        return (copyWith(value: nextChars.join(), cursorPos: pos), null);
 
       case 'left':
         if (pos == 0) return (this, null);
