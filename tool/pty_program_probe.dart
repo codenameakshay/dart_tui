@@ -244,6 +244,40 @@ Future<void> main(List<String> arguments) async {
     stdout.writeln('LOGGER_NOT_CANCELLED');
     return;
   }
+  if (scenario == 'logger-spin') {
+    await spin(Future<void>.delayed(const Duration(seconds: 60)),
+        label: 'SPIN_LABEL');
+    stdout.writeln('SPIN_WENT_ON');
+    return;
+  }
+  if (scenario == 'logger-spin-app') {
+    final sub = ProcessSignal.sigint
+        .watch()
+        .listen((_) => stdout.writeln('APP_GOT_SIGINT'));
+    final value = await spin(
+        Future.delayed(const Duration(seconds: 2), () => 42),
+        label: 'SPIN_LABEL');
+    stdout.writeln('SPIN_VALUE=$value');
+    await sub.cancel();
+    return;
+  }
+  if (scenario == 'logger-closed-stdin') {
+    final input = StreamController<List<int>>();
+    Timer(const Duration(milliseconds: 500), () => unawaited(input.close()));
+    await Logger(stdin: input.stream).confirm('LOGGER_CONFIRM');
+    stdout.writeln('LOGGER_NOT_CANCELLED');
+    return;
+  }
+  if (scenario == 'logger-explicit-stdin') {
+    await Program(options: [withInput(stdin)])
+        .run(const _ProbeModel('sync-followup'));
+    return;
+  }
+  if (scenario == 'exec-missing') {
+    await Program(options: [withAltScreen()]).run(_ExecMissing());
+    stdout.writeln('EXEC_MISSING_DONE');
+    return;
+  }
   if (scenario == 'logger-flow') {
     await createProject(Logger(), step: const Duration(milliseconds: 50));
     return;
@@ -658,6 +692,11 @@ final _scenarios = {
   'logger-progress-end-overlap',
   'logger-progress',
   'logger-cancel',
+  'logger-spin',
+  'logger-spin-app',
+  'logger-closed-stdin',
+  'logger-explicit-stdin',
+  'exec-missing',
   'logger-tasks',
   'logger-flow',
   'plain-then-tui',
@@ -1016,3 +1055,20 @@ Cmd _delayedQuit() => () async {
       await Future<void>.delayed(const Duration(milliseconds: 100));
       return QuitMsg();
     };
+
+/// Runs a program that does not exist, and quits on q after that.
+final class _ExecMissing extends Model {
+  _ExecMissing([this.code]);
+  final int? code;
+  @override
+  Cmd? init() => execProcess('/no/such/program', const [],
+      onExit: (code) => _ExecDoneMsg(code));
+  @override
+  (Model, Cmd?) update(Msg msg) => switch (msg) {
+        _ExecDoneMsg(:final code) => (_ExecMissing(code), null),
+        KeyPressMsg(key: 'q') => (this, quit),
+        _ => (this, null),
+      };
+  @override
+  View view() => newView('EXEC_CODE=$code');
+}

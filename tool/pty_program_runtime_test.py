@@ -602,6 +602,51 @@ class ProgramRuntimePtyTest(unittest.TestCase):
                 self.assertTrue(probe.data.rfind(b"\x1b[?25h") > probe.data.rfind(b"\x1b[?25l"))
                 self.assert_cooked_mode(probe)
 
+    def test_ctrl_c_stops_a_process_that_shows_a_spinner(self) -> None:
+        for send in ("key", "SIGINT", "SIGTERM"):
+            with self.subTest(send=send):
+                probe = self._probe("logger-spin")
+                probe.read_until(b"SPIN_LABEL")
+                time.sleep(0.2)
+                if send == "key":
+                    probe.send(b"\x03")
+                else:
+                    os.kill(probe.pid, getattr(signal, send))
+                stopped_by = signal.SIGTERM if send == "SIGTERM" else signal.SIGINT
+                self.assertEqual(probe.exit_code(), -stopped_by)
+                output = bytes(probe.data)
+                self.assertNotIn(b"SPIN_WENT_ON", output)
+                self._assert_cursor_shown(output)
+                self.assert_cooked_mode(probe)
+
+    def test_ctrl_c_in_a_spinner_reaches_an_app_that_handles_it(self) -> None:
+        probe = self._probe("logger-spin-app")
+        probe.read_until(b"SPIN_LABEL")
+        time.sleep(0.2)
+        probe.send(b"\x03")
+        probe.read_until(b"APP_GOT_SIGINT")
+        self.assert_cooked_mode(probe)
+        self._assert_cursor_shown(bytes(probe.data))
+        self.assertIn(b"SPIN_VALUE=42", probe.finish())
+
+    def test_a_prompt_ends_when_its_input_closes(self) -> None:
+        probe = self._probe("logger-closed-stdin")
+        probe.read_until(b"LOGGER_CONFIRM")
+        self.assertEqual(probe.exit_code(), 130)
+        output = bytes(probe.data)
+        self.assertNotIn(b"LOGGER_NOT_CANCELLED", output)
+        self._assert_cursor_shown(output)
+        self.assert_cooked_mode(probe)
+
+    def test_a_missing_program_leaves_the_app_running(self) -> None:
+        probe = self._probe("exec-missing")
+        probe.read_until(b"EXEC_CODE=127")
+        probe.send(b"q")
+        output = probe.finish()
+        self.assertIn(b"EXEC_MISSING_DONE", output)
+        self.assert_terminal_restored(output)
+        self.assert_cooked_mode(probe)
+
     def _assert_cursor_shown(self, output: bytes) -> None:
         self.assertGreater(output.rfind(b"\x1b[?25h"), output.rfind(b"\x1b[?25l"))
 
@@ -1072,6 +1117,15 @@ class PlainPipeTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         for n, answer in enumerate((b"one", b"two", b"three", b"null")):
             self.assertIn(b"GOT%d=[%s]" % (n, answer), result.stdout)
+
+    def test_explicit_stdin_keeps_plain_output_in_a_pipe(self) -> None:
+        result = subprocess.run(
+            ["dart", str(PROBES[""]), "logger-explicit-stdin"],
+            cwd=ROOT, input=b"q", capture_output=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(b"\x1b", result.stdout)
+        self.assertIn(b"SYNC_FOLLOWUP_READY", result.stdout)
 
     def test_prompts_chain_answers_from_a_pipe(self) -> None:
         out = self._run("example/prompts_chain.dart", b"2\ny\nAda\n")

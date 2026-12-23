@@ -57,8 +57,12 @@ Future<String?> filter(
 
 /// Render an animated spinner labelled [label] while awaiting [task], returning
 /// its result (or rethrowing its error). The spinner is torn down as soon as
-/// [task] settles. In interactive mode, keys do nothing until then, and that
-/// includes Ctrl+C.
+/// [task] settles.
+///
+/// Ctrl+C restores the terminal and then stops the process, as it does without
+/// a spinner. When the app handles SIGINT itself, or the run ends early for
+/// another reason such as `withContext`, the spinner goes and [spin] still
+/// waits for [task].
 ///
 /// ```dart
 /// final data = await spin(fetchData(), label: 'Loading…');
@@ -98,26 +102,16 @@ Future<T> spin<T>(
     }
   }
   final run = program.run(_SpinModel(SpinnerModel(spinner: spinner), label));
-
-  T? value;
-  Object? error;
-  StackTrace? stack;
-  unawaited(() async {
-    try {
-      value = await task;
-    } catch (e, s) {
-      error = e;
-      stack = s;
-    } finally {
-      program.quit();
-    }
-  }());
-
-  await run;
-  if (error != null) {
-    Error.throwWithStackTrace(error!, stack ?? StackTrace.current);
+  var settled = false;
+  unawaited(task.then((_) {}, onError: (_) {}).whenComplete(() {
+    settled = true;
+    program.quit();
+  }));
+  final last = await run;
+  if (!settled) {
+    passSignalOn(program, ctrlC: last is _SpinModel && last.interrupted);
   }
-  return value as T;
+  return await task;
 }
 
 /// Show [content] in a scrollable pager. Scroll with the usual viewport keys;
@@ -250,15 +244,21 @@ final class _FilterModel extends Model implements OutcomeModel<String> {
 }
 
 final class _SpinModel extends Model {
-  _SpinModel(this.spinner, this.label);
+  _SpinModel(this.spinner, this.label, {this.interrupted = false});
 
   final SpinnerModel spinner;
   final String label;
+
+  /// Whether the user pressed Ctrl+C.
+  final bool interrupted;
 
   @override
   (Model, Cmd?) update(Msg msg) {
     if (msg is TickMsg) {
       return (_SpinModel(spinner.update(msg).$1 as SpinnerModel, label), null);
+    }
+    if (msg case KeyPressMsg(key: 'ctrl+c')) {
+      return (_SpinModel(spinner, label, interrupted: true), quit);
     }
     return (this, null);
   }

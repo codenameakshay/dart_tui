@@ -77,4 +77,37 @@ void main() {
     await t.press('enter');
     expect((await t.done()).value, 'dev branch');
   });
+
+  test('Ctrl+C ends the spinner, and spin still gives the result', () async {
+    final task = Completer<int>();
+    final t = TuiTester.run(() => spin(task.future, label: 'Working'));
+    addTearDown(t.dispose);
+    await t.waitFor((screen) => screen.contains('Working'));
+    await t.press('ctrl+c');
+    expect(t.isRunning, isTrue);
+    task.complete(42);
+    expect((await t.done()).value, 42);
+  });
+
+  test('spin waits for its task when the run ends before it', () async {
+    final value = spin(
+      Future.delayed(const Duration(milliseconds: 100), () => 42),
+      options: [
+        withInput(null),
+        withoutRenderer(),
+        withContext(() async {}),
+      ],
+    );
+    expect(await value, 42);
+    final failing = spin<int>(
+      Future.delayed(
+          const Duration(milliseconds: 100), () => throw StateError('late')),
+      options: [
+        withInput(null),
+        withoutRenderer(),
+        withContext(() async {}),
+      ],
+    );
+    await expectLater(failing, throwsStateError);
+  });
 }
