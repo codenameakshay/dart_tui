@@ -1346,9 +1346,9 @@ final class Program {
               // Windows has many codes for a file it cannot run, so these are
               // the ones for a missing file: FILE_NOT_FOUND, PATH_NOT_FOUND,
               // BAD_NETPATH, BAD_NET_NAME, INVALID_PARAMETER (an empty name),
-              // INVALID_NAME.
+              // INVALID_NAME, CANT_RESOLVE_FILENAME (a symlink loop).
               // POSIX: EPERM, ENOEXEC, EACCES, EISDIR, ETXTBSY.
-              const windowsNotFound = {2, 3, 53, 67, 87, 123};
+              const windowsNotFound = {2, 3, 53, 67, 87, 123, 1921};
               const posixCannotRun = {1, 8, 13, 21, 26};
               final cannotRun = Platform.isWindows
                   ? !windowsNotFound.contains(error.errorCode)
