@@ -155,7 +155,7 @@ print('Hello, \$name!');`,
       },
       {
         type: "prose",
-        md: "In a list of choices, the arrow keys go from the last choice to the first one, and back.",
+        md: "In `promptSelect` and `Logger.chooseOne`, the arrow keys go from the last choice to the first one, and back. In `promptMultiSelect`, they stop at the ends.",
       },
       {
         type: "prose",
