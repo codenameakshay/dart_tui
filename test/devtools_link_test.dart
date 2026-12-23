@@ -277,7 +277,7 @@ void main() {
     });
 
     test('drops access rules that it inherits from the folder', () async {
-      final rule = await Process.run('chmod', [
+      final rule = await Process.run('/bin/chmod', [
         '+a',
         'everyone allow read,file_inherit,directory_inherit',
         dir.path,
@@ -285,10 +285,41 @@ void main() {
       expect(rule.exitCode, 0);
       final writer = ServiceFileWriter(dir.path);
       await writer.write(Uri.parse('http://127.0.0.1:1/t=/'));
-      final list = await Process.run('ls', ['-le', serviceFilePath(dir.path)]);
+      final list =
+          await Process.run('/bin/ls', ['-le', serviceFilePath(dir.path)]);
       expect(list.exitCode, 0);
       expect(list.stdout, isNot(contains('everyone')));
       await writer.close();
+    }, testOn: 'mac-os');
+
+    test('does not use a chmod from PATH, which can be the one of GNU',
+        () async {
+      final bin = Directory('${dir.path}/bin')..createSync();
+      final fake = File('${bin.path}/chmod')
+        ..writeAsStringSync(
+            '#!/bin/sh\necho "\$0: invalid option" >&2\nexit 1\n');
+      Process.runSync('/bin/chmod', ['755', fake.path]);
+      // A process cannot change its own PATH, so another one writes the file.
+      final script = File('${dir.path}/write.dart')..writeAsStringSync('''
+import 'dart:io';
+import 'package:dart_tui/src/dev/service_file.dart';
+Future<void> main(List<String> args) async {
+  if (Process.runSync('chmod', ['-N', args[0]]).exitCode == 0) exit(3);
+  await ServiceFileWriter(args[0]).write(Uri.parse('http://127.0.0.1:1/t=/'));
+}
+''');
+      final result = await Process.run(Platform.resolvedExecutable, [
+        '--packages=.dart_tool/package_config.json',
+        script.path,
+        dir.path,
+      ], environment: {
+        'PATH': '${bin.path}:${Platform.environment['PATH']}',
+      });
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+          readServiceFile(dir.path)!.uri, Uri.parse('http://127.0.0.1:1/t=/'));
+      final file = File(serviceFilePath(dir.path));
+      expect(file.statSync().modeString(), 'rw-------');
     }, testOn: 'mac-os');
 
     test('is not written where chmod works but changes nothing', () async {
