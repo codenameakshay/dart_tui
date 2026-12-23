@@ -320,6 +320,9 @@ final class AnsiRenderer implements TeaRenderer {
   /// used to fit frames. They default to `stdout`'s size when [output] is an
   /// interactive `stdout`, or 0 otherwise (0 means unknown, no fitting). An
   /// alternate-screen frame taller than the terminal shows its first rows.
+  ///
+  /// Without [takesInput] the terminal is not asked to report keys, the mouse,
+  /// focus or pastes: nobody would read them.
   AnsiRenderer({
     required IOSink output,
     IOSink? logSink,
@@ -327,6 +330,7 @@ final class AnsiRenderer implements TeaRenderer {
     required bool defaultHideCursor,
     MouseMode defaultMouseMode = MouseMode.none,
     bool defaultReportFocus = false,
+    bool takesInput = true,
     int Function()? terminalColumns,
     int Function()? terminalLines,
   })  : _output = output,
@@ -338,7 +342,9 @@ final class AnsiRenderer implements TeaRenderer {
           defaultHideCursor: defaultHideCursor,
           defaultMouseMode: defaultMouseMode,
           defaultReportFocus: defaultReportFocus,
-        );
+          takesInput: takesInput,
+        ),
+        _terminalViewState = TerminalViewState(takesInput: takesInput);
 
   final IOSink _output;
   final IOSink? _logSink;
@@ -351,7 +357,7 @@ final class AnsiRenderer implements TeaRenderer {
   bool _syncUpdates = false;
   bool _unicodeCoreEnabled = false;
   final _cursorState = _CursorRendererState();
-  final _terminalViewState = TerminalViewState();
+  final TerminalViewState _terminalViewState;
   final _frame = _InlineFrame();
   int _clippedRows = 0;
 
@@ -641,6 +647,7 @@ final class CellRenderer implements TeaRenderer {
     required bool defaultHideCursor,
     MouseMode defaultMouseMode = MouseMode.none,
     bool defaultReportFocus = false,
+    bool takesInput = true,
     int Function()? terminalColumns,
     int Function()? terminalLines,
   })  : _output = output,
@@ -652,7 +659,9 @@ final class CellRenderer implements TeaRenderer {
           defaultHideCursor: defaultHideCursor,
           defaultMouseMode: defaultMouseMode,
           defaultReportFocus: defaultReportFocus,
-        );
+          takesInput: takesInput,
+        ),
+        _terminalViewState = TerminalViewState(takesInput: takesInput);
 
   final IOSink _output;
   final IOSink? _logSink;
@@ -664,7 +673,7 @@ final class CellRenderer implements TeaRenderer {
   List<List<_Cell>>? _lastGrid;
   String? _lastContent;
   final _cursorState = _CursorRendererState();
-  final _terminalViewState = TerminalViewState();
+  final TerminalViewState _terminalViewState;
   final _frame = _InlineFrame();
   int _clippedRows = 0;
 

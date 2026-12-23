@@ -8,19 +8,31 @@ Build terminal programs in Dart: a script that asks a few questions, a tool with
 
 ## Start in one minute
 
-You need Dart 3.5 or later. Run these commands, and press Enter at each question:
+You need Dart 3.5 or later. Run these commands, and press Enter at each question.
+
+In zsh or bash:
 
 ```bash
 dart pub global activate dart_tui
-export PATH="$PATH:$HOME/.pub-cache/bin"   # so that the shell finds dart_tui
+export PATH="$PATH:$HOME/.pub-cache/bin"
 dart_tui create
 cd my_app
 dart_tui dev
 ```
 
-In PowerShell, the second line is `$env:PATH += ";$env:LOCALAPPDATA\Pub\Cache\bin"`. It counts for this window only: [how to keep it](https://dart-tui.vercel.app/guides/get-started#install-and-create).
+In PowerShell:
 
-A checklist now runs in your terminal. Leave it open. Change the title `Checklist` in `lib/my_app.dart` and save. The running app changes, and the items you ticked stay ticked.
+```powershell
+dart pub global activate dart_tui
+$env:PATH += ";$env:LOCALAPPDATA\Pub\Cache\bin"
+dart_tui create
+cd my_app
+dart_tui dev
+```
+
+The second line lets the shell find `dart_tui`, in this window only. To keep it, add that line to `~/.zshrc`, `~/.bashrc` or [your PowerShell profile](https://dart-tui.vercel.app/guides/get-started#install-and-create).
+
+A checklist now runs in your terminal. Leave it open. Change the title `Checklist` in `lib/my_app.dart` and save. The running app changes, and the items you ticked stay ticked. A reload keeps the state, so a changed starting value, such as a new item in the list, shows only after a restart.
 
 ![dart_tui create makes a project, and dart_tui dev shows a change without a restart](https://dart-tui.vercel.app/gifs/start.gif)
 
@@ -83,6 +95,8 @@ final kind = await promptSelect(['app', 'package'], title: 'What is it?');
 if (name == null || kind == null) return; // Esc or Ctrl+C
 print('$name is a new $kind.');
 ```
+
+After each answer, the question folds to one line.
 
 To use dart_tui in a project you already have, run `dart pub add dart_tui`.
 

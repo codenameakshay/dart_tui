@@ -570,4 +570,47 @@ void main() {
     await t.resize(40, 4);
     expect(t.model!.view().cursor, isNull);
   });
+
+  test('the key to quit shows at 60 columns, also while paused', () async {
+    final t = open(_sample(), width: 60);
+    await t.waitFor((screen) => screen.contains('enter details'));
+    expect(t.screen, contains('q quit'));
+    await t.press('p');
+    expect(t.screen, contains('PAUSED'));
+    expect(t.screen, contains('q quit'));
+  });
+
+  test('a hidden model is not told to have a toString', () async {
+    final t = open(_sample(), fetch: () async => [('AppModel', null)]);
+    await t.press('4');
+    await t.waitFor((screen) => screen.contains('--raw'));
+    final text = t.screen.replaceAll(RegExp(r'\s+'), ' ');
+    expect(text, contains("It shows what the model's toString() returns."));
+    expect(text, isNot(contains('give the model one')));
+  });
+
+  test('the colours follow the background', () {
+    final savedProfile = Style.defaultProfile;
+    final savedDark = Style.hasDarkBackground;
+    addTearDown(() {
+      Style.defaultProfile = savedProfile;
+      Style.hasDarkBackground = savedDark;
+    });
+    Style.defaultProfile = ColorProfile.trueColor;
+    String frame({required bool dark}) {
+      Style.hasDarkBackground = dark;
+      final model = DevtoolsModel(log: _sample())
+        ..update(WindowSizeMsg(80, 12));
+      return model.view().content;
+    }
+
+    final light = frame(dark: false), night = frame(dark: true);
+    expect(stripAnsi(light), stripAnsi(night));
+    // Theme.auto's accent: a dark purple on light, a pale one on dark.
+    String accent() => Theme.auto.accent.render('dart_tui devtools');
+    expect(night, startsWith(accent()));
+    Style.hasDarkBackground = false;
+    expect(light, startsWith(accent()));
+    expect(light.split('\n')[1], isNot(night.split('\n')[1]));
+  });
 }

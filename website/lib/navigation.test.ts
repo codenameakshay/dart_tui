@@ -164,3 +164,17 @@ test("highlight renders diff additions and deletions with distinct token colours
     "diff deleted and added lines must have distinct colour styles",
   );
 });
+
+test("highlight renders powershell with token colours rather than plain text", async () => {
+  const sample = '$env:PATH += ";$env:LOCALAPPDATA\\Pub\\Cache\\bin"';
+  const psHtml = await highlight(sample, "powershell");
+  const textHtml = await highlight(sample, "text");
+
+  assert.notEqual(
+    psHtml,
+    textHtml,
+    "powershell highlighting must not fall back to plain text",
+  );
+  assert.match(psHtml, /--shiki-light:/);
+  assert.match(psHtml, /--shiki-dark:/);
+});

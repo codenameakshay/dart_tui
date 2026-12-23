@@ -193,12 +193,12 @@ List<String> renderTasks(
       TaskStatus.pending => (dim('·'), ''),
       TaskStatus.running => (
           paint(
-            _lightGreen,
+            _green,
             frames.isEmpty ? '•' : _taskText(frames[frame % frames.length]),
           ),
           '',
         ),
-      TaskStatus.success => (paint(_lightGreen, '✓'), ''),
+      TaskStatus.success => (paint(_green, '✓'), ''),
       TaskStatus.failed => (paint(_red, '✗'), ''),
       TaskStatus.skipped => (
           paint(_yellow, '↓'),
@@ -469,7 +469,7 @@ final class _TaskRun implements _Live {
     final time = paint(_darkGray, '(${_formatElapsed(node.elapsed!)})');
     final error = node.error;
     final line = switch (node.status) {
-      TaskStatus.success => '${paint(_lightGreen, '✓')} $path $time',
+      TaskStatus.success => '${paint(_green, '✓')} $path $time',
       TaskStatus.failed
           when error is TasksFailed &&
               node.children.isNotEmpty &&
@@ -512,7 +512,7 @@ final class _TaskRun implements _Live {
     count(_roots);
     final time = paint(_darkGray, '(${_formatElapsed(_clock.elapsed)})');
     final line = _failures.isEmpty
-        ? '${paint(_lightGreen, '✓')} $_count ${_count == 1 ? 'task' : 'tasks'}'
+        ? '${paint(_green, '✓')} $_count ${_count == 1 ? 'task' : 'tasks'}'
             '${skipped > 0 ? ', $skipped skipped' : ''} $time'
         : '${paint(_red, '✗')} ${_failures.length} of $_count failed $time';
     _logger._emit(sink, '$line\n');

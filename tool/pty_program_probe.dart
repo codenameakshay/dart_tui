@@ -295,6 +295,31 @@ Future<void> main(List<String> arguments) async {
     stdout.writeln('EXEC_MISSING_DONE');
     return;
   }
+  if (scenario == 'logger-no-input') {
+    final logger = Logger();
+    stdout
+      ..writeln('SELECT=${await promptSelect(['a', 'b'])}')
+      ..writeln('INPUT=${await promptInput('Name?')}')
+      ..writeln('SYNC=${promptConfirmSync('Sure?')}')
+      ..writeln('CONFIRM=${await logger.confirm('Ok?', defaultValue: true)}')
+      ..writeln('CHOICE=${logger.chooseOneSync('Which?', choices: ['x'])}')
+      ..writeln('SPIN=${await spin(Future.value(42), label: 'Work')}');
+    final form = await Form([
+      Group([Field.input(key: 'name', title: 'Name')]),
+    ]).run();
+    stdout.writeln('FORM=$form');
+    return;
+  }
+  if (scenario.startsWith('alt-no-input')) {
+    await Program(options: [
+      withAltScreen(),
+      withMouseAllMotion(),
+      withReportFocus(),
+      if (scenario.endsWith('-cell')) withCellRenderer(),
+    ]).run(_NoInputModel());
+    stdout.writeln('NO_INPUT_DONE');
+    return;
+  }
   if (scenario == 'logger-flow') {
     await createProject(Logger(), step: const Duration(milliseconds: 50));
     return;
@@ -715,6 +740,9 @@ final _scenarios = {
   'logger-progress-end-overlap',
   'logger-progress',
   'logger-cancel',
+  'logger-no-input',
+  'alt-no-input',
+  'alt-no-input-cell',
   'logger-spin',
   'logger-spin-app',
   'logger-closed-stdin',
@@ -1137,4 +1165,37 @@ final class _ShortModel extends Model {
         if (isSized) ...['SHORT_TOP', 'middle', 'SHORT_END'] else
           for (var i = 0; i < 20; i++) 'OLD_ROW $i',
       ].join('\n'));
+}
+
+/// Asks the terminal everything, and shows how many answers came.
+final class _NoInputModel extends Model {
+  _NoInputModel([this.answers = 0]);
+  final int answers;
+
+  @override
+  Cmd? init() => batch([
+        requestForegroundColor,
+        requestBackgroundColor,
+        requestCursorColor,
+        requestCursorPosition,
+        requestTerminalVersion,
+        requestCapability('Tc'),
+        readClipboard,
+        readPrimaryClipboard,
+      ]);
+
+  @override
+  (Model, Cmd?) update(Msg msg) => switch (msg) {
+        ForegroundColorMsg() ||
+        BackgroundColorMsg() ||
+        CursorColorMsg() ||
+        CursorPositionMsg() ||
+        TerminalVersionMsg() ||
+        CapabilityMsg() =>
+          (_NoInputModel(answers + 1), null),
+        _ => (this, null),
+      };
+
+  @override
+  View view() => newView('ANSWERS=$answers');
 }

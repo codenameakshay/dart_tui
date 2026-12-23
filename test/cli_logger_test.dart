@@ -982,6 +982,21 @@ void main() {
       expect((await t.done()).value, isTrue);
     });
   });
+
+  test('success and answers can be read on a white background', () async {
+    // The bright green and cyan (10 and 14) are nearly white there.
+    final out = CaptureSink();
+    _logger(out, CaptureSink(), env: {'FORCE_COLOR': '2'})
+      ..success('ok')
+      ..progress('work').complete();
+    expect(out.text, contains('\x1b[38;5;2mok\x1b[0m'));
+    expect(out.text, contains('\x1b[38;5;2m✓\x1b[0m'));
+    final t = TuiTester.run(() => promptConfirm('Ok?'),
+        profile: ColorProfile.ansi256);
+    addTearDown(t.dispose);
+    await t.press('y');
+    expect((await t.done()).styledScreen, contains('38;5;6m'));
+  });
 }
 
 /// A piped stdin that answers [readLineSync] from [_lines].

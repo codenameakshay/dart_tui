@@ -4,6 +4,7 @@ import { ArrowRight, Github } from "lucide-react";
 import { TerminalFrame } from "@/components/terminal-frame";
 import { ComponentCard } from "@/components/component-card";
 import { CodeBlock } from "@/components/code-block";
+import { PreviewTabs } from "@/components/preview-tabs";
 import { getEntries } from "@/content";
 import { pageMetadata } from "@/lib/metadata";
 import { siteConfig } from "@/lib/utils";
@@ -17,13 +18,24 @@ export const metadata = {
   title: { absolute: `${siteConfig.name}: ${siteConfig.tagline}` },
 };
 
-const start = `dart pub global activate dart_tui
-export PATH="$PATH:$HOME/.pub-cache/bin"
+const start = (path: string) => `dart pub global activate dart_tui
+${path}
 dart_tui create
 cd my_app
 dart_tui dev`;
 
-const powershell = '$env:PATH += ";$env:LOCALAPPDATA\\Pub\\Cache\\bin"';
+const shells = [
+  {
+    id: "bash",
+    label: "zsh, bash",
+    code: start('export PATH="$PATH:$HOME/.pub-cache/bin"'),
+  },
+  {
+    id: "powershell",
+    label: "PowerShell",
+    code: start('$env:PATH += ";$env:LOCALAPPDATA\\Pub\\Cache\\bin"'),
+  },
+];
 
 const steps = [
   "You need Dart 3.5 or later. Install dart_tui and press Enter at each question of dart_tui create.",
@@ -96,16 +108,36 @@ export default function HomePage() {
 
           <div className="mt-8 grid items-start gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
             <div className="min-w-0">
-              <CodeBlock code={start} lang="bash" />
+              <PreviewTabs
+                label="Your shell"
+                flush
+                tabs={shells.map((s) => ({
+                  id: s.id,
+                  label: s.label,
+                  copy: s.code,
+                  content: (
+                    <CodeBlock
+                      code={s.code}
+                      lang={s.id}
+                      showChrome={false}
+                      showCopy={false}
+                      framed={false}
+                    />
+                  ),
+                }))}
+              />
               <ol className="mt-5 list-decimal space-y-2 pl-5 leading-relaxed text-muted-foreground">
                 {steps.map((s) => (
                   <li key={s}>{s}</li>
                 ))}
               </ol>
               <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-                The second line lets your shell find dart_tui. In PowerShell it is{" "}
-                <code className="break-all font-mono">{powershell}</code>.{" "}
-                <Link href="/guides/get-started#install-and-create" className={link}>
+                The second line lets the shell find dart_tui, in this window
+                only.{" "}
+                <Link
+                  href="/guides/get-started#install-and-create"
+                  className={link}
+                >
                   How to keep it
                 </Link>
               </p>

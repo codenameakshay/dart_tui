@@ -194,7 +194,7 @@ final class Notes extends Model {
   (Model, Cmd?) update(Msg msg) {
     // The dialog and the toasts see every message first.
     final (nextModal, modalCmd) = modal.update(msg);
-    final (nextToasts, _) = toasts.update(msg);
+    final (nextToasts, _) = toasts.update(msg); // it never returns a command
     final next = copyWith(modal: nextModal, toasts: nextToasts);
     // An open dialog keeps the keys for itself.
     if (modal.captures(msg)) return (next, modalCmd);
@@ -483,6 +483,9 @@ final class Cover extends Model {
   }
   await Program(options: [withAltScreen()]).run(MyModel());
 }` },
+      { type: "prose", md: "The check needs both halves. The keys come from the input, and the screen goes to the output. In `app < file` only the output is a terminal, and in `app | cat` only the input is." },
+      { type: "prose", md: "Do not use this check to decide if you can ask a question. For Dart, `stdin.hasTerminal` is `true` for `/dev/null` and `NUL`, so the check passes in `tool </dev/null`, but nobody can answer. Ask with `promptSelect`, `promptInput` or `promptConfirm`. When the answer is `null`, stop. A `Logger` prompt returns its default instead, or the first choice, and your tool can save something that nobody chose. [Build a CLI with commands](/guides/cli-commands#your-own-colours-and-prompts-without-a-user) shows a whole tool." },
+      { type: "prose", md: "When the reader stops early, as in `tool list | head -1`, Dart can end your program with an exception about a broken pipe. The reader gets the right lines, but the exception shows in the terminal." },
       { type: "heading", text: "Answer the questions from a script" },
       { type: "code", lang: "bash", code: `printf 'my_app\\n2\\ny\\n' | dart run bin/setup.dart` },
       { type: "prose", md: "A script that must never wait for an answer needs flags for all of them. `dart_tui create my_app --template app` does this: with all answers given, it asks nothing." },

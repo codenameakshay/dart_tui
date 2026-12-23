@@ -109,4 +109,24 @@ void main() {
     expect(press(KeyCode.home).cursor, 0);
     expect(press(KeyCode.end).cursor, 4);
   });
+
+  test('other rows keep the cursor on a row', () {
+    TableModel table(int cursor, [int count = 3]) => TableModel(
+          columns: const [TableColumn(title: 'a', width: 3)],
+          rows: [
+            for (var i = 0; i < count; i++) ['$i']
+          ],
+          cursor: cursor,
+        );
+    final two = table(0, 2).rows;
+    expect(table(2).copyWith(rows: two).cursor, 1);
+    expect(table(1).copyWith(rows: two).cursor, 1);
+    expect(table(2).copyWith(rows: const []).cursor, 0);
+    expect(table(1).copyWith(rows: table(0, 9).rows).cursor, 1);
+    // No row was selected, or the app says which.
+    expect(table(-1).copyWith(rows: two).cursor, -1);
+    expect(table(3).copyWith(rows: two).cursor, 3);
+    expect(table(2).copyWith(rows: two, cursor: 7).cursor, 7);
+    expect(table(2).copyWith(height: 1).cursor, 2);
+  });
 }

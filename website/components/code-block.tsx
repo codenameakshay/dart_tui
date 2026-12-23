@@ -7,6 +7,7 @@ const langLabel: Record<string, string> = {
   bash: "bash",
   sh: "bash",
   shell: "bash",
+  powershell: "powershell",
   yaml: "yaml",
   yml: "yaml",
   text: "text",
@@ -23,18 +24,23 @@ export async function CodeBlock({
   lang = "dart",
   className,
   showChrome = true,
+  showCopy = true,
+  framed = true,
 }: {
   code: string;
   lang?: string;
   className?: string;
   showChrome?: boolean;
+  showCopy?: boolean;
+  framed?: boolean;
 }) {
   const html = await highlight(code, lang);
 
   return (
     <div
       className={cn(
-        "group relative overflow-hidden rounded-lg border border-border bg-card",
+        "group relative overflow-hidden",
+        framed && "rounded-lg border border-border bg-card",
         className,
       )}
     >
@@ -43,10 +49,10 @@ export async function CodeBlock({
           <span className="font-mono text-xs text-muted-foreground">
             {langLabel[lang] ?? lang}
           </span>
-          <CopyButton value={code} />
+          {showCopy && <CopyButton value={code} />}
         </div>
       )}
-      {!showChrome && (
+      {!showChrome && showCopy && (
         <CopyButton
           value={code}
           className="absolute right-3 top-3 opacity-0 transition-opacity focus:opacity-100 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"

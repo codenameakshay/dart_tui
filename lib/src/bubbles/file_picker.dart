@@ -94,8 +94,8 @@ final class FilePickerModel extends Model {
   final int cursor;
 
   /// The 0-based index of the first entry shown. The constructor moves it as
-  /// far as needed to show the entry at [cursor], and counts a negative value
-  /// as 0.
+  /// far as needed to show the entry at [cursor] and to fill [height], and
+  /// counts a negative value as 0.
   final int scrollOffset;
 
   /// Maximum number of entry rows shown, at least 1. The path, the rules and

@@ -115,4 +115,28 @@ void main() {
       expect((await t.done()).value, isNull);
     });
   });
+
+  test('an answered prompt leaves one line; a cancelled one its frame',
+      () async {
+    for (final (prompt, keys, line)
+        in <(Future<Object?> Function(), List<String>, String)>[
+      (() => promptSelect(['a', 'b'], title: 'Pick'), ['down'], 'Pick b'),
+      (() => promptMultiSelect(['a', 'b'], title: 'Any'), ['a'], 'Any [a, b]'),
+      (() => promptConfirm('Ok?', defaultValue: true), [], 'Ok? Yes'),
+      (() => promptInput('Name'), ['A', 'd', 'a'], 'Name Ada'),
+      (() => promptInput('Key', hidden: true), ['x'], 'Key ******'),
+    ]) {
+      for (final (end, folds) in [('enter', true), ('esc', false)]) {
+        final t = TuiTester.run(prompt);
+        addTearDown(t.dispose);
+        for (final key in keys) {
+          await t.press(key);
+        }
+        final before = t.screen;
+        await t.press(end);
+        final screen = (await t.done()).screen;
+        expect(screen, folds ? line : before, reason: '$line, $end');
+      }
+    }
+  });
 }

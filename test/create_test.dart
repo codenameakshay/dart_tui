@@ -221,6 +221,41 @@ void main() {
     expect(packageNameFor('type'), 'type_app');
     expect(packageNameFor('dart_tui'), 'dart_tui_app');
     expect(packageNameFor('---'), 'my_app');
+    // The lint package_names wants single underscores between the words.
+    expect(packageNameFor('my app é'), 'my_app');
+    expect(packageNameFor('My_-_App'), 'my_app');
+    expect(packageNameFor('_tool'), '_tool');
+    expect(packageNameFor('___'), 'my_app');
+    expect(packageNameFor('_2048'), 'app_2048');
+    expect(packageNameFor('-2048'), 'app_2048');
+    expect(packageNameFor('é2048'), 'app_2048');
+    expect(packageNameFor('_1a'), 'app_1a');
+  });
+
+  test('a command that fails with text that is not UTF-8 is reported',
+      () async {
+    // As cmd.exe does on a French Windows when git is missing.
+    final bin = Directory(p.join(tmp.path, 'bin'))..createSync();
+    File(p.join(bin.path, 'message'))
+        .writeAsBytesSync([...'not a program ex'.codeUnits, 0x82, 0x0a]);
+    if (Platform.isWindows) {
+      File(p.join(bin.path, 'git.bat'))
+          .writeAsStringSync('@type "%~dp0message"\r\n@exit /b 1\r\n');
+    } else {
+      final git = File(p.join(bin.path, 'git'))
+        ..writeAsStringSync('#!/bin/sh\ncat "\${0%/*}/message"\nexit 1\n');
+      expect(Process.runSync('chmod', ['+x', git.path]).exitCode, 0);
+    }
+    final separator = Platform.isWindows ? ';' : ':';
+    final result = await Process.run(Platform.resolvedExecutable, [
+      p.absolute('bin', 'dart_tui.dart'),
+      ...['create', dir('demo'), '-t', 'script', '--no-pub-get'],
+    ], environment: {
+      'PATH': '${bin.path}$separator${Platform.environment['PATH']}',
+    });
+    expect(result.exitCode, 1);
+    expect(result.stderr, contains('not a program ex'));
+    expect(result.stderr, contains('git init failed.'));
   });
 
   group('a directory that is not empty', () {
@@ -375,6 +410,22 @@ void main() {
           throw ProcessException(exe, args, 'No such file'),
     );
     expect(await r.run(['create', dir('a'), '-t', 'app', '--no-pub-get']), 1);
+    expect(err.text, contains('git init failed.'));
+  });
+
+  test('a command that throws another error still fails create and logs output',
+      () async {
+    final logger = Logger(
+        stdout: out, stderr: err, environment: const {'ACCESSIBLE': '1'});
+    final r = DartTuiRunner(
+      logger: logger,
+      runProcess: (exe, args, {required workingDirectory, required log}) {
+        log('partial output');
+        throw const FileSystemException('pipe closed');
+      },
+    );
+    expect(await r.run(['create', dir('a'), '-t', 'app', '--no-pub-get']), 1);
+    expect(err.text, contains('partial output'));
     expect(err.text, contains('git init failed.'));
   });
 

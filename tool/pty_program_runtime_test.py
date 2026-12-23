@@ -61,6 +61,7 @@ class _Probe:
         in_shell: bool = False,
         ignore_sighup: bool = False,
         termios_cc: dict[int, bytes] | None = None,
+        no_input: bool = False,
     ):
         command = ["dart", str(PROBES[helper]), scenario]
         if in_shell:
@@ -73,6 +74,8 @@ class _Probe:
                 for index, value in termios_cc.items():
                     attrs[6][index] = value
                 termios.tcsetattr(0, termios.TCSANOW, attrs)
+            if no_input:
+                os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
             if ignore_sighup:
                 signal.signal(signal.SIGHUP, signal.SIG_IGN)
             env = os.environ.copy()
@@ -636,6 +639,33 @@ class ProgramRuntimePtyTest(unittest.TestCase):
                 output = probe.finish()
                 self.assertIn(b"APP_SIGINT_COUNT=1", output.splitlines())
                 self.assertIn(b"SPIN_VALUE=42", output)
+
+    def test_prompts_without_input_in_a_terminal_are_plain(self) -> None:
+        # As with `tool < /dev/null`.
+        probe = self._probe("logger-no-input", no_input=True)
+        output = probe.finish()
+        self.assertNotIn(b"\x1b", output)
+        for answer in (b"SELECT=null", b"INPUT=null", b"SYNC=null",
+                       b"CONFIRM=true", b"CHOICE=x", b"SPIN=42", b"FORM=null"):
+            self.assertIn(answer, output)
+        self.assert_cooked_mode(probe)
+
+    def test_app_without_input_asks_the_terminal_nothing(self) -> None:
+        # The answers would be typed into the shell after the app.
+        for scenario in ("alt-no-input", "alt-no-input-cell"):
+            with self.subTest(scenario=scenario):
+                probe = self._probe(scenario, no_input=True)
+                probe.read_until(b"6")
+                time.sleep(0.3)
+                probe.send(b"\x03")  # A signal: the terminal is not raw.
+                output = probe.finish()
+                self.assertIn(b"NO_INPUT_DONE", output)
+                for sequence in (b"$p", b";?", b"[6n", b"[>0c", b"P+q", b"?u",
+                                 b"[>4;2m", b"[=1;1u", b"?1003h", b"?1004h",
+                                 b"?2004h"):
+                    self.assertNotIn(sequence, output)
+                self.assert_terminal_restored(output)
+                self.assert_cooked_mode(probe)
 
     def test_a_prompt_ends_when_its_input_closes(self) -> None:
         probe = self._probe("logger-closed-stdin")

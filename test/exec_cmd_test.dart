@@ -46,8 +46,25 @@ void main() {
       final chmod = Process.runSync('chmod', ['+x', badBinary.path]);
       expect(chmod.exitCode, 0);
     }
+    // Windows has a code of its own for each kind of damage.
+    final badExe = File('${dir.path}/bad.exe')..writeAsStringSync('MZ');
+    final loopA = Link('${dir.path}/loop-a.exe');
+    final loopB = Link('${dir.path}/loop-b.exe');
+    var hasSymlinks = true;
+    try {
+      loopA.createSync(loopB.path);
+      loopB.createSync(loopA.path);
+    } on FileSystemException {
+      hasSymlinks = false;
+    }
     for (final (executable, code) in [
+      ('', 127),
       ('${dir.path}/no-such-program', 127),
+      if (hasSymlinks) (loopA.path, 127),
+      if (Platform.isWindows) ('${dir.path}/no-such-folder/a.exe', 127),
+      if (Platform.isWindows) (badExe.path, 126),
+      if (Platform.isWindows) (notExecutable.path, 126),
+      if (Platform.isWindows) (dir.path, 126),
       // Windows does not know execute permission.
       if (!Platform.isWindows) (notExecutable.path, 126),
       if (!Platform.isWindows) (badBinary.path, 126),

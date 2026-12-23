@@ -71,7 +71,7 @@ const _defaultAnimation = Spinner(
 );
 
 const _darkGray = Style(foreground256: 8);
-const _lightGreen = Style(foreground256: 10);
+const _green = Style(foreground256: 2);
 const _red = Style(foreground256: 1);
 
 final _colorCode = RegExp('^\x1b\\[[0-9;:]*m\$');
@@ -330,7 +330,7 @@ final class Logger {
   /// Writes [message] to stdout in green. It is shown unless [level] is
   /// [Level.warning] or higher. See [info] for [style].
   void success(String? message, {String? Function(String? message)? style}) =>
-      _log(Level.info, _out, message, _lightGreen, style);
+      _log(Level.info, _out, message, _green, style);
 
   /// Writes `[tag] message` to stderr in bold yellow. An empty [tag] writes
   /// the message alone. It is shown unless [level] is [Level.error] or
@@ -420,8 +420,8 @@ final class Logger {
     void Function(List<int>)? onSelection,
   }) async {
     final plain = _plain;
-    final value = await runZoned(prompt,
-        zoneValues: {promptSummaryKey: onSelection ?? true});
+    final value =
+        await runZoned(prompt, zoneValues: {promptSelectionKey: onSelection});
     // In plain mode null means the input ended; the caller takes the default.
     if (value == null && !plain) {
       try {
@@ -536,7 +536,7 @@ final class Logger {
     }
     final plain = _plain;
     final value = runZoned(prompt, zoneValues: {
-      promptSummaryKey: onSelection ?? true,
+      promptSelectionKey: onSelection,
       promptExitKey: _exit,
     });
     if (value == null && !plain) _exit(130);
@@ -685,7 +685,7 @@ final class Progress implements _Live {
     final frames = _options.animation.frames;
     final frame = frames.isEmpty
         ? ''
-        : '${_logger._paint(_out, _lightGreen, frames[_tick % frames.length])} ';
+        : '${_logger._paint(_out, _green, frames[_tick % frames.length])} ';
     // Keep the line on one row, so \r can redraw it.
     final trailing = _singleLine(_options.trailing);
     final message = truncate(_message, max(columns - 15, 15));
@@ -703,7 +703,7 @@ final class Progress implements _Live {
   /// Ends with `✓ message (time)`; [update] replaces the message. Does
   /// nothing when the progress has already ended.
   void complete([String? update]) =>
-      _end(_logger._paint(_out, _lightGreen, '✓'), update);
+      _end(_logger._paint(_out, _green, '✓'), update);
 
   /// Ends with `✗ message (time)`; [update] replaces the message. Does
   /// nothing when the progress has already ended.

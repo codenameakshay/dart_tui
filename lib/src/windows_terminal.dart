@@ -65,7 +65,22 @@ const int _infinite = 0xFFFFFFFF;
 
 final class _NativeIO extends IOOverrides {}
 
-bool get _isNativeStdin => identical(stdin, _NativeIO().stdin);
+/// Whether stdin is a console, or null when that is not known: off Windows, or
+/// when `stdin` is overridden. `NUL` is not one.
+bool? windowsStdinIsConsole() => Platform.isWindows && _isNativeStdin
+    ? _mode(_stdInputHandle) != null
+    : null;
+
+bool get _isNativeStdin {
+  if (IOOverrides.current == null) return true;
+  final current = stdin;
+  try {
+    return identical(current, _NativeIO().stdin);
+  } on IOException {
+    return false;
+  }
+}
+
 bool get _isNativeStdout => identical(stdout, _NativeIO().stdout);
 
 final DynamicLibrary _k32 = DynamicLibrary.open('kernel32.dll');

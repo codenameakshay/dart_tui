@@ -17,20 +17,16 @@ import 'view.dart';
 /// Each one works without a terminal too: in plain mode (see [withPlainMode])
 /// it asks a plain line question and writes no escape codes. In both modes,
 /// the end of the input cancels, like Esc.
+///
+/// Once answered, an interactive prompt collapses to one line with the answer.
+/// A cancelled one keeps its frame.
 
-/// Internal Logger zone key. `true` enables compact answered frames (and
-/// cursor wrap in [promptSelect]) for interactive async prompts; a
-/// `void Function(List<int>)` also receives 0-based selected indexes for
-/// select and multi-select prompts.
-final Object promptSummaryKey = Object();
-
-Object? get _summaryValue => Zone.current[promptSummaryKey];
-
-bool get _summary =>
-    _summaryValue == true || _summaryValue is void Function(List<int>);
+/// Internal Logger zone key. A `void Function(List<int>)` there receives the
+/// 0-based selected indexes of select and multi-select prompts.
+final Object promptSelectionKey = Object();
 
 void _reportSelection(List<int> indexes) {
-  final value = _summaryValue;
+  final value = Zone.current[promptSelectionKey];
   if (value is void Function(List<int>)) value(indexes);
 }
 
@@ -38,8 +34,8 @@ String _answered(String title, String answer) {
   final lineBreaks = RegExp(r'\r\n|[\r\n]');
   String oneLine(String text) => text.replaceAll(lineBreaks, ' ');
   final oneLineTitle = oneLine(title);
-  final shown = faintWithoutColour(const Style(foreground256: 14))
-      .render(oneLine(answer));
+  final shown =
+      faintWithoutColour(const Style(foreground256: 6)).render(oneLine(answer));
   return oneLineTitle.isEmpty ? shown : '$oneLineTitle $shown';
 }
 
@@ -53,7 +49,9 @@ String _answered(String title, String answer) {
 /// ```
 ///
 /// The cursor starts on the 0-based [initial] (default the first choice),
-/// clamped to the list.
+/// clamped to the list. Arrow keys and `k`/`j` wrap from either end of the
+/// list. Once answered, the prompt collapses to one line with the answer; a
+/// cancelled one keeps its frame.
 ///
 /// In plain mode it writes [title] (when non-empty) and the numbered choices,
 /// then reads a number from 1 to N, asking again until the answer is valid.
@@ -80,7 +78,6 @@ Future<String?> promptSelect(
     choices: choices,
     title: title,
     cursor: start ?? 0,
-    summary: _summary,
   );
   final done = await program.run(model);
   final index = done is _SelectPromptModel ? done.result : null;
@@ -104,7 +101,7 @@ Future<String?> promptSelect(
 /// checks all of them (or clears them when all are checked), `Enter`
 /// confirms, and Esc, Ctrl+C or the end of the input returns `null`. The
 /// 0-based indexes in [initial] start checked; out-of-range indexes are
-/// ignored.
+/// ignored. Once answered, it collapses to one line, like [promptSelect].
 ///
 /// In plain mode it writes [title] (when non-empty) and the numbered choices,
 /// then reads comma-separated numbers; empty input keeps [initial], and the
@@ -139,7 +136,6 @@ Future<List<String>?> promptMultiSelect(
           MultiSelectItem(label: c, selected: initial.contains(i)),
       ],
     ),
-    summary: _summary,
   );
   final picks = await program.runForResult(model);
   if (picks != null) _reportSelection(picks);
@@ -147,7 +143,8 @@ Future<List<String>?> promptMultiSelect(
 }
 
 /// Yes / no; returns `null` on cancel (Esc, Ctrl+C or the end of the input).
-/// Enter returns [defaultValue] (false by default).
+/// Enter returns [defaultValue] (false by default). Once answered, it
+/// collapses to one line, like [promptSelect].
 ///
 /// ```dart
 /// if (await promptConfirm('Publish now?') ?? false) {
@@ -170,7 +167,6 @@ Future<bool?> promptConfirm(
   final model = _ConfirmPromptModel(
     question: question,
     defaultValue: defaultValue,
-    summary: _summary,
   );
   return program.runForResult(model);
 }
@@ -178,7 +174,7 @@ Future<bool?> promptConfirm(
 /// Single-line text; returns `null` on cancel (Esc, Ctrl+C or the end of the
 /// input). Empty input returns [defaultValue]
 /// (default `''`). The prompt does not show that value, so name it in the
-/// [label].
+/// [label]. Once answered, it collapses to one line, like [promptSelect].
 ///
 /// ```dart
 /// final name = await promptInput('Name (default: app)?', defaultValue: 'app');
@@ -186,7 +182,7 @@ Future<bool?> promptConfirm(
 /// ```
 ///
 /// With [hidden], the answer is shown as `•` while typing (like a password
-/// text input) and is not echoed in plain mode.
+/// text input) and as `******` once answered. It is not echoed in plain mode.
 ///
 /// In plain mode it writes [label] and reads one line.
 Future<String?> promptInput(
@@ -207,7 +203,6 @@ Future<String?> promptInput(
     label: label,
     hidden: hidden,
     defaultValue: defaultValue,
-    summary: _summary,
   );
   return program.runForResult(model);
 }
@@ -271,7 +266,6 @@ String? promptSelectSync(
       choices: choices,
       title: title,
       cursor: start ?? 0,
-      summary: true,
     ),
     name: 'promptSelectSync',
   );
@@ -324,7 +318,6 @@ List<String>? promptMultiSelectSync(
             MultiSelectItem(label: c, selected: initial.contains(i)),
         ],
       ),
-      summary: true,
     ),
     name: 'promptMultiSelectSync',
   );
@@ -359,7 +352,6 @@ bool? promptConfirmSync(
     _ConfirmPromptModel(
       question: question,
       defaultValue: defaultValue,
-      summary: true,
     ),
     name: 'promptConfirmSync',
   );
@@ -399,7 +391,6 @@ String? promptInputSync(
       label: label,
       hidden: hidden,
       defaultValue: defaultValue,
-      summary: true,
     ),
     name: 'promptInputSync',
   );
@@ -412,17 +403,12 @@ final class _SelectPromptModel extends Model implements OutcomeModel<String> {
     required this.title,
     this.cursor = 0,
     this.result,
-    this.summary = false,
   });
 
   final List<String> choices;
   final String title;
   final int cursor;
   final int? result;
-
-  /// The compact `Logger` style: the answered prompt collapses to one line,
-  /// and the cursor wraps at the ends of the list.
-  final bool summary;
 
   /// The picked index; [outcome] is its label.
   @override
@@ -436,7 +422,6 @@ final class _SelectPromptModel extends Model implements OutcomeModel<String> {
         title: title,
         cursor: cursor,
         result: result,
-        summary: summary,
       );
 
   @override
@@ -447,11 +432,11 @@ final class _SelectPromptModel extends Model implements OutcomeModel<String> {
     switch (msg.key) {
       case 'up':
       case 'k':
-        final up = _c > 0 ? _c - 1 : (summary ? last : 0);
+        final up = _c > 0 ? _c - 1 : last;
         return (_copy(cursor: up, result: result), null);
       case 'down':
       case 'j':
-        final down = _c < last ? _c + 1 : (summary ? 0 : last);
+        final down = _c < last ? _c + 1 : 0;
         return (_copy(cursor: down, result: result), null);
       case 'enter':
       // LF (0x0a) maps to ctrl+j; CR (0x0d) maps to enter — terminals differ.
@@ -467,7 +452,7 @@ final class _SelectPromptModel extends Model implements OutcomeModel<String> {
 
   @override
   View view() {
-    if (summary && result != null) {
+    if (result != null) {
       return newView(_answered(title, choices[result!]));
     }
     final b = StringBuffer(title)
@@ -485,11 +470,10 @@ final class _SelectPromptModel extends Model implements OutcomeModel<String> {
 }
 
 final class _MultiPromptModel extends Model implements OutcomeModel<List<int>> {
-  _MultiPromptModel(this.list, {this.result, this.summary = false});
+  _MultiPromptModel(this.list, {this.result});
 
   final MultiSelectModel list;
   final List<int>? result;
-  final bool summary;
 
   @override
   List<int>? get outcome => result;
@@ -504,23 +488,20 @@ final class _MultiPromptModel extends Model implements OutcomeModel<List<int>> {
             for (final (i, item) in list.items.indexed)
               if (item.selected) i,
           ];
-          return (
-            _MultiPromptModel(list, result: picks, summary: summary),
-            null
-          );
+          return (_MultiPromptModel(list, result: picks), null);
         case 'esc':
         case 'ctrl+c':
           return (this, () => QuitMsg());
       }
     }
     final (next, cmd) = list.update(msg);
-    return (_MultiPromptModel(next as MultiSelectModel, summary: summary), cmd);
+    return (_MultiPromptModel(next as MultiSelectModel), cmd);
   }
 
   @override
   View view() {
     final picks = result;
-    if (summary && picks != null) {
+    if (picks != null) {
       final labels = [for (final i in picks) list.items[i].label];
       return newView(_answered(list.title, '$labels'));
     }
@@ -534,13 +515,11 @@ final class _ConfirmPromptModel extends Model implements OutcomeModel<bool> {
     required this.question,
     this.defaultValue = false,
     this.result,
-    this.summary = false,
   });
 
   final String question;
   final bool defaultValue;
   final bool? result;
-  final bool summary;
 
   @override
   bool? get outcome => result;
@@ -549,7 +528,6 @@ final class _ConfirmPromptModel extends Model implements OutcomeModel<bool> {
         question: question,
         defaultValue: defaultValue,
         result: result,
-        summary: summary,
       );
 
   @override
@@ -578,7 +556,7 @@ final class _ConfirmPromptModel extends Model implements OutcomeModel<bool> {
 
   @override
   View view() {
-    if (summary && result != null) {
+    if (result != null) {
       return newView(_answered(question, result! ? 'Yes' : 'No'));
     }
     return newView(defaultValue
@@ -594,7 +572,6 @@ final class _InputPromptModel extends Model implements OutcomeModel<String> {
     this.result,
     this.hidden = false,
     this.defaultValue = '',
-    this.summary = false,
   });
 
   final String label;
@@ -602,7 +579,6 @@ final class _InputPromptModel extends Model implements OutcomeModel<String> {
   final String? result;
   final bool hidden;
   final String defaultValue;
-  final bool summary;
 
   @override
   String? get outcome => result;
@@ -613,7 +589,6 @@ final class _InputPromptModel extends Model implements OutcomeModel<String> {
         result: result,
         hidden: hidden,
         defaultValue: defaultValue,
-        summary: summary,
       );
 
   @override
@@ -648,7 +623,7 @@ final class _InputPromptModel extends Model implements OutcomeModel<String> {
 
   @override
   View view() {
-    if (summary && result != null) {
+    if (result != null) {
       return newView(_answered(label, hidden ? '******' : result!));
     }
     final shown = hidden ? '•' * value.characters.length : value;
