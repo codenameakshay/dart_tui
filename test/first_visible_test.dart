@@ -121,4 +121,61 @@ void main() {
     expect(_rows(picker), hasLength(3));
     expect(_rows(picker.copyWith(height: 20)), hasLength(12));
   });
+
+  test('expanding or collapsing a tree node keeps the visible rows anchored',
+      () {
+    final tree = TreeModel(
+      root: TreeNode(label: 'r0', children: [
+        for (var i = 1; i < 8; i++) TreeNode(label: 'r$i'),
+        TreeNode(
+          label: 'r8',
+          isExpanded: false,
+          children: [for (var i = 10; i < 14; i++) TreeNode(label: 'r$i')],
+        ),
+        const TreeNode(label: 'r9'),
+      ]),
+      cursor: 8,
+      scrollOffset: 7,
+      height: 3,
+    );
+    expect(_rows(tree), ['r7', 'r8', 'r9']);
+
+    final tall = tree.copyWith(height: 6);
+    expect(_rows(tall), ['r4', 'r5', 'r6', 'r7', 'r8', 'r9']);
+
+    for (final key in [KeyCode.enter, KeyCode.right]) {
+      final expanded =
+          tall.update(KeyPressMsg(TeaKey(code: key))).$1 as TreeModel;
+      expect(_rows(expanded), ['r4', 'r5', 'r6', 'r7', 'r8', 'r10']);
+      expect(expanded.scrollOffset, 4);
+    }
+
+    final bottom = TreeModel(
+      root: TreeNode(label: 'r0', children: [
+        for (var i = 1; i < 8; i++) TreeNode(label: 'r$i'),
+        TreeNode(
+          label: 'r8',
+          isExpanded: true,
+          children: [for (var i = 9; i < 12; i++) TreeNode(label: 'r$i')],
+        ),
+      ]),
+      cursor: 8,
+      scrollOffset: 7,
+      height: 5,
+    );
+    expect(_rows(bottom), ['r7', 'r8', 'r9', 'r10', 'r11']);
+
+    for (final (collapseKey, expandKey) in [
+      (KeyCode.left, KeyCode.right),
+      (KeyCode.enter, KeyCode.enter),
+    ]) {
+      final collapsed =
+          bottom.update(KeyPressMsg(TeaKey(code: collapseKey))).$1 as TreeModel;
+      expect(_rows(collapsed), ['r4', 'r5', 'r6', 'r7', 'r8']);
+      final expanded = collapsed.update(KeyPressMsg(TeaKey(code: expandKey))).$1
+          as TreeModel;
+      expect(_rows(expanded), ['r4', 'r5', 'r6', 'r7', 'r8']);
+      expect(expanded.scrollOffset, 4);
+    }
+  });
 }

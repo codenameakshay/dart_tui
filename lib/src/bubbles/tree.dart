@@ -264,7 +264,7 @@ final class TreeModel extends Model {
     if (flat.node.isLeaf) return this;
     final newRoot = _updateNodeAtPath(
         root, flat.path, (n) => n.copyWith(isExpanded: !n.isExpanded));
-    return copyWith(root: newRoot, cursor: cur);
+    return copyWith(root: newRoot, cursor: cur, scrollOffset: _top);
   }
 
   TreeModel _expandAtCursor() {
@@ -274,7 +274,7 @@ final class TreeModel extends Model {
     if (flat.node.isLeaf || flat.node.isExpanded) return this;
     final newRoot =
         _updateNodeAtPath(root, flat.path, (n) => n.copyWith(isExpanded: true));
-    return copyWith(root: newRoot, cursor: cur);
+    return copyWith(root: newRoot, cursor: cur, scrollOffset: _top);
   }
 
   TreeModel _collapseAtCursor() {
@@ -284,7 +284,7 @@ final class TreeModel extends Model {
     if (flat.node.isLeaf || !flat.node.isExpanded) return this;
     final newRoot = _updateNodeAtPath(
         root, flat.path, (n) => n.copyWith(isExpanded: false));
-    return copyWith(root: newRoot, cursor: cur);
+    return copyWith(root: newRoot, cursor: cur, scrollOffset: _top);
   }
 
   /// Recursively walk [path] through [node]'s child hierarchy, applying
