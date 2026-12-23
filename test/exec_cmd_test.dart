@@ -38,14 +38,25 @@ void main() {
     final dir = Directory.systemTemp.createTempSync('exec_cmd_test');
     addTearDown(() => dir.deleteSync(recursive: true));
     final notExecutable = File('${dir.path}/data.txt')..writeAsStringSync('x');
+    final badBinary = File('${dir.path}/bad-binary')
+      ..writeAsStringSync('\x7fELFnot-a-real-binary');
+    if (!Platform.isWindows) {
+      final chmod = Process.runSync('chmod', ['+x', badBinary.path]);
+      expect(chmod.exitCode, 0);
+    }
     for (final (executable, code) in [
       ('${dir.path}/no-such-program', 127),
       // Windows does not know execute permission.
       if (!Platform.isWindows) (notExecutable.path, 126),
+      if (!Platform.isWindows) (badBinary.path, 126),
+      if (!Platform.isWindows) (dir.path, 126),
     ]) {
       final t = TuiTester(_Exec(executable));
       addTearDown(t.dispose);
-      await t.waitFor((screen) => screen == 'exit $code');
+      await t.waitFor(
+        (screen) => screen.startsWith('exit ') && screen != 'exit null',
+      );
+      expect(t.screen, 'exit $code', reason: executable);
       // The program goes on, and takes keys.
       await t.press('q');
       expect((await t.done()).screen, 'exit $code');

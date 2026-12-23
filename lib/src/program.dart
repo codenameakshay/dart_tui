@@ -1320,10 +1320,15 @@ final class Program {
                 exitCode = result.exitCode;
               }
             } on ProcessException catch (error) {
-              // It did not start: the codes of a shell. 13 is EACCES, and 5
-              // is ERROR_ACCESS_DENIED.
-              final denied = Platform.isWindows ? 5 : 13;
-              exitCode = error.errorCode == denied ? 126 : 127;
+              // Shell exit codes: 126 when found but cannot run, else 127.
+              // Windows: ACCESS_DENIED, BAD_FORMAT, SHARING_VIOLATION,
+              // BAD_EXE_FORMAT, ELEVATION_REQUIRED.
+              // POSIX: EPERM, ENOEXEC, EACCES, EISDIR, ETXTBSY.
+              const windowsCannotRun = {5, 11, 32, 193, 740};
+              const posixCannotRun = {1, 8, 13, 21, 26};
+              final cannotRun =
+                  Platform.isWindows ? windowsCannotRun : posixCannotRun;
+              exitCode = cannotRun.contains(error.errorCode) ? 126 : 127;
             }
             if (msg.onExit != null && current()) {
               final followUp = msg.onExit!(exitCode);

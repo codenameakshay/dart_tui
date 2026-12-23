@@ -176,8 +176,8 @@ Cmd raw(Object value) => () => RawMsg(value);
 /// your own instead.
 ///
 /// When the process cannot be started, [onExit] gets the code that a shell
-/// gives: 127, for example because [executable] does not exist, or 126 when
-/// running it is not allowed. `Program.run` throws whatever [onExit] throws.
+/// gives: 127, for example because [executable] does not exist, or 126 when it
+/// cannot be run. `Program.run` throws whatever [onExit] throws.
 Cmd execProcess(
   String executable,
   List<String> arguments, {
