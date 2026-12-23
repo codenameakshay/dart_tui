@@ -167,6 +167,13 @@ Future<void> main(List<String> arguments) async {
   }
 
   final scenario = arguments.single;
+  if (scenario.contains('-narrow')) {
+    await Program(options: [
+      if (scenario.startsWith('alt-')) withAltScreen(),
+      if (scenario.endsWith('-cell')) withCellRenderer(),
+    ]).run(_NarrowModel(80, 24));
+    return;
+  }
   if (scenario.startsWith('alt-tall')) {
     final cell = scenario.endsWith('-cell');
     await Program(options: [if (cell) withCellRenderer()])
@@ -672,6 +679,10 @@ Future<void> main(List<String> arguments) async {
 
 final _scenarios = {
   'alt-tall',
+  'alt-narrow',
+  'alt-narrow-cell',
+  'inline-narrow',
+  'inline-narrow-cell',
   'alt-tall-cell',
   for (final kind in ['confirm', 'select', 'multi', 'input'])
     for (final suffix in ['', '-ctrl-c']) 'sync-tui-$kind$suffix',
@@ -1071,4 +1082,28 @@ final class _ExecMissing extends Model {
       };
   @override
   View view() => newView('EXEC_CODE=$code');
+}
+
+/// Fills the window, and assumes 80 x 24 until it knows its size.
+final class _NarrowModel extends Model {
+  _NarrowModel(this.width, this.height);
+  final int width, height;
+
+  @override
+  (Model, Cmd?) update(Msg msg) => switch (msg) {
+        WindowSizeMsg(:final width, :final height) => (
+            _NarrowModel(width, height),
+            null
+          ),
+        KeyPressMsg(key: 'q') => (this, quit),
+        _ => (this, null),
+      };
+
+  @override
+  View view() => newView([
+        'NARROW_TITLE',
+        '-' * width,
+        for (var i = 0; i < height - 4; i++) 'row $i'.padRight(width, '.'),
+        'NARROW_END $width x $height',
+      ].join('\n'));
 }

@@ -1263,12 +1263,14 @@ class LoggerTmuxTest(unittest.TestCase):
 class InlineRenderingTmuxTest(unittest.TestCase):
     """Inline frames keep the shell history above them (#18)."""
 
-    def _run(self, scenario: str, rows: int = 24, after: str = "") -> _Tmux:
+    def _run(
+        self, scenario: str, rows: int = 24, after: str = "", columns: int = 80
+    ) -> _Tmux:
         command = (
             "printf 'MARK_1\\nMARK_2\\nMARK_3\\n'; "
             f"dart {shlex.quote(str(PROBES['']))} {scenario}; {after}echo AFTER_MARK"
         )
-        pane = _Tmux(command, rows=rows)
+        pane = _Tmux(command, rows=rows, columns=columns)
         self.addCleanup(pane.close)
         return pane
 
@@ -1382,6 +1384,31 @@ class InlineRenderingTmuxTest(unittest.TestCase):
                 )
                 for n in (1, 2, 3):
                     self._index(lines, f"MARK_{n}")
+
+    def test_first_frame_wider_than_the_window_leaves_nothing(self) -> None:
+        # The first frame is drawn for 80 x 24, before the size is known.
+        want = ["NARROW_TITLE", "-" * 30]
+        want += [f"row {i}".ljust(30, ".") for i in range(6)]
+        want += ["NARROW_END 30 x 10"]
+        for scenario in ("alt-narrow", "alt-narrow-cell",
+                         "inline-narrow", "inline-narrow-cell"):
+            with self.subTest(scenario=scenario):
+                pane = self._run(scenario, rows=10, columns=30)
+                pane.wait_for("NARROW_END 30 x 10")
+                time.sleep(0.3)
+                lines = pane.history()
+                while lines and not lines[-1]:
+                    lines.pop()
+                self.assertEqual(lines[-len(want):], want)
+                if scenario.startswith("inline"):
+                    # What was on the screen above the app is still there.
+                    for n in (1, 2, 3):
+                        self._index(lines, f"MARK_{n}")
+                else:
+                    # The view has 9 of the 10 rows.
+                    self.assertEqual(pane.history()[-10:], [*want, ""])
+                pane.keys("q")
+                pane.wait_for("AFTER_MARK")
 
     def test_first_frame_taller_than_alt_screen_keeps_the_last_row(self) -> None:
         for scenario in ("alt-tall", "alt-tall-cell"):

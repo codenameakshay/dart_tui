@@ -1356,7 +1356,13 @@ final class Program {
         final size = (msg.width, msg.height);
         // Resizing can reflow content and move the physical cursor even when
         // the model's view is unchanged. Polling the same size must be a no-op.
-        if (lastWindowSize != null && size != lastWindowSize) {
+        // So can the first size: the frame before it was drawn without one, and
+        // on the alternate screen its long lines went on in the next rows.
+        if (lastWindowSize == null
+            ? (_renderer?.altScreenActive ?? false) &&
+                (lastRenderedView?.content.split('\n') ?? const [])
+                    .any((line) => getWidth(line) > size.$1)
+            : size != lastWindowSize) {
           _renderer?.clearScreen();
         }
         lastWindowSize = size;
