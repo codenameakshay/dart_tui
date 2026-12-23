@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dart_tui/cli.dart';
 import 'package:dart_tui/dart_tui.dart';
 import 'package:dart_tui/src/color_detect.dart' show isPlainOutput;
+import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
 
 const _timeout = Timeout(Duration(seconds: 10));
@@ -464,6 +466,17 @@ void main() {
       await program.run(_Counter(0));
       expect(await _noEscapes(out), 'printed 1\nprinted 2\ncount: 2\n');
     }, timeout: _timeout);
+  });
+
+  test('blanks around ACCESSIBLE do not turn plain mode on', () {
+    bool plain(String value) => Logger(
+          stdout: CaptureSink(),
+          environment: {'ACCESSIBLE': value},
+        ).isPlain;
+    for (final off in ['', ' ', ' 0 ', 'False ']) {
+      expect(plain(off), isFalse, reason: '"$off"');
+    }
+    expect(plain(' 1 '), isTrue);
   });
 }
 

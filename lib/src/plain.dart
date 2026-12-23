@@ -30,10 +30,7 @@ final class PlainSession {
   }
 
   static bool _flag(String? value) =>
-      value != null &&
-      value.isNotEmpty &&
-      value != '0' &&
-      value.toLowerCase() != 'false';
+      !const {'', '0', 'false'}.contains((value ?? '').trim().toLowerCase());
 
   final Program _program;
   final IOSink _out;
