@@ -17,7 +17,7 @@ cd my_app
 dart_tui dev
 ```
 
-A checklist now runs in your terminal. Leave it open, change the title `Checklist` in `lib/my_app.dart` and save. The running app changes, and the items you ticked stay ticked.
+A checklist now runs in your terminal. Leave it open. Change the title `Checklist` in `lib/my_app.dart` and save. The running app changes, and the items you ticked stay ticked.
 
 ![dart_tui create makes a project, and dart_tui dev shows a change without a restart](https://dart-tui.vercel.app/gifs/start.gif)
 
@@ -31,7 +31,7 @@ Next: [what `create` can make](https://dart-tui.vercel.app/guides/get-started), 
 
 ![pubgrade: read a changelog, apply a breaking upgrade, see the tests fail, and roll back](https://dart-tui.vercel.app/gifs/pubgrade.gif)
 
-It is not on pub.dev, and its name may still change. To try it:
+It is not on pub.dev, and its name can still change. To try it:
 
 ```bash
 dart pub global activate --source git https://github.com/codenameakshay/dart_tui --git-path apps/pubgrade
@@ -145,9 +145,9 @@ dart run example/dashboard.dart
 
 ## Upgrading
 
-The [changelog](https://github.com/codenameakshay/dart_tui/blob/main/CHANGELOG.md) lists every change. Two versions need changes to your code:
+The [changelog](https://github.com/codenameakshay/dart_tui/blob/main/CHANGELOG.md) lists every change. Two major versions need changes to your code:
 
-- **From 2.x to 3.0:** Ctrl+C and Ctrl+Z reach `update` as keys, so your app decides what they do. Each Unicode character is one key event. Timers and forms check their arguments when you create them. `View.setContent` is gone: assign `view.content`. See the [notes for 3.0.0](https://github.com/codenameakshay/dart_tui/blob/main/CHANGELOG.md#300---2026-10-17).
+- **From 2.x to 3.0:** Ctrl+C and Ctrl+Z reach `update` as keys, so your app decides what they do. Each Unicode code point is one key event. Timers and forms check their arguments when you create them. `View.setContent` is gone: assign `view.content`. Default stdin belongs to the main isolate, and `SIGTERM` quits cleanly. `meta` is no longer a dependency. See the [notes for 3.0.0](https://github.com/codenameakshay/dart_tui/blob/main/CHANGELOG.md#300---2026-10-17).
 - **From 1.x to 2.0:** `TeaModel`, `LegacyKeyMsg`, `TuiStyle` and `ProgramOptions` are gone. Use `Model`, `KeyPressMsg` or `KeyMsg`, `Style`, and `Program(options: [...])`. See the [notes for 2.0.0](https://github.com/codenameakshay/dart_tui/blob/main/CHANGELOG.md#200---2026-08-08).
 
 ## Development

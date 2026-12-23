@@ -469,17 +469,15 @@ BarChartModel(
   wrap: true,
 );
 
-// After the user presses Enter, read the checked items:
-final chosen = multi.items
-    .where((item) => item.selected)
-    .map((item) => item.value)
-    .toList();`,
+// After the user presses Enter, read the checked values:
+final chosen = multi.selectedValues; // e.g. ['dart', 'rust']`,
       },
     ],
     api: {
       title: "MultiSelectModel",
       rows: [
         { name: "items", type: "List<MultiSelectItem>", description: "Options; each has a label, value and selected flag." },
+        { name: "selectedValues", type: "List<String>", description: "Values of the selected items. It uses the label of an item when its value is empty." },
         { name: "title", type: "String", description: "Heading above the list." },
         { name: "height", type: "int", description: "Visible rows before scrolling. Defaults to 10." },
         { name: "showStatusBar", type: "bool", description: "Show the 'N/Total selected' status bar." },
@@ -671,9 +669,9 @@ print((next as StopwatchModel).elapsed); // Duration since start`,
     name: "Help",
     category: "components",
     order: 16,
-    tagline: "Compact / full keybinding reference from a KeyMap.",
+    tagline: "Keybinding reference built from a KeyMap.",
     description:
-      "A keybinding reference panel built from a `KeyMap`. Renders a compact single-line summary or a full multi-column view, so users can always see what keys do what.",
+      "A keybinding reference panel built from a `KeyMap`. It renders a titled list of key bindings and descriptions, with an optional border.",
     gif: "help.gif",
     snippets: [
       {
@@ -725,7 +723,7 @@ final help = HelpModel.fromKeyMap(AppKeys());`,
     api: {
       title: "FilePickerModel",
       rows: [
-        { name: "currentDir", type: "Directory", description: "Directory currently being browsed." },
+        { name: "currentDir", type: "String", description: "Path of the directory currently shown." },
         { name: "allowedExtensions", type: "List<String>", description: "Only show files with these extensions (empty = all)." },
         { name: "showHidden", type: "bool", description: "Include dotfiles." },
         { name: "height", type: "int", description: "Visible rows before scrolling. Defaults to 15." },
@@ -762,7 +760,7 @@ const target = 1.0;
     api: {
       title: "Spring",
       rows: [
-        { name: "fps", type: "int", description: "Frame rate the spring is driven at." },
+        { name: "fps", type: "num", description: "Frame rate the spring is driven at." },
         { name: "frequency", type: "double", description: "Angular frequency — higher is snappier." },
         { name: "damping", type: "double", description: "< 1 overshoots, 1 is critical, > 1 is over-damped." },
         { name: "update(pos, vel, target)", type: "(double, double)", description: "Advance one frame; returns the new (position, velocity)." },

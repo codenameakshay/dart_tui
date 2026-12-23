@@ -4,7 +4,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { CommandMenu } from "@/components/command-menu";
-import { pageMetadata } from "@/lib/metadata";
+import { defaultSiteMetadata } from "@/lib/metadata";
 import { siteConfig } from "@/lib/utils";
 import "./globals.css";
 
@@ -24,8 +24,7 @@ const title = `${siteConfig.name}: ${siteConfig.tagline}`;
 
 export const metadata: Metadata = {
   // For pages that have no metadata of their own, such as the 404 page.
-  ...pageMetadata("/", title, siteConfig.description),
-  alternates: undefined,
+  ...defaultSiteMetadata(title, siteConfig.description),
   metadataBase: new URL(siteConfig.url),
   title: { default: title, template: `%s | ${siteConfig.name}` },
   authors: [{ name: "codenameakshay" }],
@@ -57,7 +56,7 @@ export default function RootLayout({
           <div className="relative flex min-h-screen flex-col">
             <a
               href="#content"
-              className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-[60] focus:rounded-md focus:bg-card focus:px-3 focus:py-2"
+              className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-[60] focus:rounded-md focus:border focus:border-border focus:bg-card focus:px-3 focus:py-2"
             >
               Skip to the content
             </a>

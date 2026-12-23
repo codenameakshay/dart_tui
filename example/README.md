@@ -115,7 +115,7 @@ dart run example/textinputs.dart
 
 ### textarea
 
-A multi-line scrollable text editor backed by `TextareaModel`. Supports newlines, wrapping, and standard cursor movement. Press Ctrl+C to quit.
+A multi-line scrollable text editor backed by `TextAreaModel`. Supports newlines, wrapping, and standard cursor movement. Press Ctrl+C to quit.
 
 ![textarea](https://dart-tui.vercel.app/gifs/textarea.gif)
 
@@ -497,7 +497,7 @@ dart run example/highlight.dart pubspec.yaml
 
 ### image
 
-A picture in a program. This recording shows half blocks, for terminals without a picture protocol; Ghostty (tested) and kitty show the real picture. `--print` prints it from a script, and also sends real pictures to iTerm2 and WezTerm.
+A picture in a program. This recording shows half blocks, for terminals without a picture protocol. Ghostty (tested) and kitty show the real picture. `--print` prints it from a script, and also sends real pictures to iTerm2 and WezTerm.
 
 ![image](https://dart-tui.vercel.app/gifs/image.gif)
 
@@ -636,7 +636,7 @@ dart run example/prevent_quit.dart
 
 ### sequence
 
-Issues a batch of commands in strict sequence using `Cmd.sequence`, showing each step complete before the next begins. Runs to completion automatically.
+Issues a batch of commands in strict sequence using `sequence`, showing each step complete before the next begins. Runs to completion automatically.
 
 ![sequence](https://dart-tui.vercel.app/gifs/sequence.gif)
 
@@ -696,7 +696,7 @@ dart run example/file_log.dart
 
 ### file\_picker
 
-An interactive file-system browser. Navigate directories with arrows, Enter to descend, Escape to go up. Press `q` to quit.
+An interactive file-system browser. Move with the up and down arrows, press Enter or right to open a folder, and press Backspace or left to go up. Press Esc to clear a choice or quit, or Ctrl+C to quit.
 
 ![file_picker](https://dart-tui.vercel.app/gifs/file_picker.gif)
 
@@ -720,7 +720,7 @@ dart run example/help.dart
 
 ### color\_profile
 
-Detects the terminal color profile (TrueColor, 256-color, ANSI, or no color) and renders a colour swatch for each supported level.
+Detects the terminal colour profile (TrueColor, 256-colour, ANSI, or no colour) and renders a colour swatch for each supported level.
 
 ![color_profile](https://dart-tui.vercel.app/gifs/color_profile.gif)
 
@@ -889,7 +889,7 @@ dart run example/all_features.dart
 
 ### showcase
 
-A comprehensive interactive demo that lets you navigate between themed sections demonstrating the full dart\_tui component library.
+An interactive demo that lets you navigate between themed sections demonstrating the full dart\_tui component library.
 
 ![showcase](https://dart-tui.vercel.app/gifs/showcase.gif)
 
@@ -983,7 +983,7 @@ The recordings need [VHS](https://github.com/charmbracelet/vhs) and [ffmpeg](htt
 ```bash
 make tape NAME=my_feature          # writes example/tapes/my_feature.tape
 make gif EXAMPLE=my_feature        # records it
-make gifs                          # records all of them
+make gifs                          # builds all kernels, then records every GIF
 ```
 
 A GIF goes to `example/tapes/output/`. Copy a new one to `website/public/gifs/`, where this page and the website read it from. Look at it first: a recording can show your user name or a folder of yours.

@@ -2,7 +2,7 @@ import type { Highlighter } from "shiki";
 import { createHighlighter } from "shiki";
 
 const THEMES = ["github-light-high-contrast", "catppuccin-mocha"] as const;
-const LANGS = ["dart", "bash", "yaml", "typescript", "tsx", "text"] as const;
+const LANGS = ["dart", "bash", "yaml", "typescript", "tsx", "diff", "text"] as const;
 
 let highlighterPromise: Promise<Highlighter> | null = null;
 
@@ -26,6 +26,7 @@ const langAlias: Record<string, (typeof LANGS)[number]> = {
   ts: "typescript",
   typescript: "typescript",
   tsx: "tsx",
+  diff: "diff",
   text: "text",
   txt: "text",
 };

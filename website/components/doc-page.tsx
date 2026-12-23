@@ -13,6 +13,7 @@ import { PreviewTabs, type PreviewTab } from "@/components/preview-tabs";
 import { ContentBlocks } from "@/components/content-blocks";
 import { CopyButton } from "@/components/copy-button";
 import { InlineMarkdown } from "@/components/markdown";
+import { shouldUsePreviewTabs } from "@/lib/navigation";
 
 export async function DocPage({ entry }: { entry: DocEntry }) {
   const meta = CATEGORY_META[entry.category];
@@ -20,26 +21,28 @@ export async function DocPage({ entry }: { entry: DocEntry }) {
   const hasGif = Boolean(entry.gif);
   const snippets = entry.snippets ?? [];
 
-  // Build the Preview/Code tab set when there's a GIF to show.
+  const previewFrame = hasGif ? (
+    <TerminalFrame title={`${entry.name.toLowerCase()} · dart_tui`}>
+      <Image
+        src={`/gifs/${entry.gif}`}
+        alt={`Recording of a terminal: ${entry.tagline}`}
+        width={900}
+        height={520}
+        unoptimized
+        priority
+        className="h-auto w-full rounded-md"
+      />
+    </TerminalFrame>
+  ) : null;
+
+  // Build the Preview/Code tab set only when both a GIF and code snippets exist.
   let previewTabs: PreviewTab[] | null = null;
-  if (hasGif) {
+  if (previewFrame && shouldUsePreviewTabs(hasGif, snippets.length)) {
     const tabs: PreviewTab[] = [
       {
         id: "preview",
         label: "Preview",
-        content: (
-          <TerminalFrame title={`${entry.name.toLowerCase()} · dart_tui`}>
-            <Image
-              src={`/gifs/${entry.gif}`}
-              alt={`Recording of a terminal: ${entry.tagline}`}
-              width={900}
-              height={520}
-              unoptimized
-              priority
-              className="h-auto w-full rounded-md"
-            />
-          </TerminalFrame>
-        ),
+        content: previewFrame,
       },
     ];
     for (const [i, s] of snippets.entries()) {
@@ -93,7 +96,11 @@ export async function DocPage({ entry }: { entry: DocEntry }) {
           <div className="flex shrink-0 items-center gap-2 rounded-md border border-border bg-background px-3 py-2 font-mono text-sm">
             <span className="text-muted-foreground">$</span>
             <span>dart pub add dart_tui</span>
-            <CopyButton value="dart pub add dart_tui" className="ml-1" />
+            <CopyButton
+              value="dart pub add dart_tui"
+              label="Copy install command"
+              className="ml-1"
+            />
           </div>
         </div>
       )}
@@ -101,6 +108,8 @@ export async function DocPage({ entry }: { entry: DocEntry }) {
       {/* Preview + code */}
       {previewTabs ? (
         <PreviewTabs tabs={previewTabs} />
+      ) : previewFrame ? (
+        previewFrame
       ) : (
         snippets.length > 0 && (
           <div className="flex flex-col gap-4">
@@ -124,7 +133,10 @@ export async function DocPage({ entry }: { entry: DocEntry }) {
           <h2 className="mb-4 text-xl font-semibold tracking-tight">
             {entry.api.title ?? "API"}
           </h2>
-          <div tabIndex={0} role="region" aria-label="API table" className="overflow-x-auto rounded-lg border border-border">
+          <div
+            tabIndex={0}
+            className="overflow-x-auto rounded-lg border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="border-b border-border bg-muted/40 text-left">
@@ -203,7 +215,7 @@ export async function DocPage({ entry }: { entry: DocEntry }) {
                   className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-mauve/40 hover:text-foreground"
                 >
                   {rel.name}
-                  <ArrowUpRight className="h-3.5 w-3.5" />
+                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               );
             })}
@@ -212,14 +224,17 @@ export async function DocPage({ entry }: { entry: DocEntry }) {
       )}
 
       {/* Prev / next */}
-      <nav className="mt-16 flex items-stretch justify-between gap-4 border-t border-border pt-8">
+      <nav
+        aria-label="Pagination"
+        className="mt-16 flex items-stretch justify-between gap-4 border-t border-border pt-8"
+      >
         {prev ? (
           <Link
             href={`/${prev.category}/${prev.slug}`}
             className="group flex flex-1 flex-col items-start gap-1 rounded-lg border border-border bg-card p-4 transition-colors hover:border-mauve/40"
           >
             <span className="flex items-center gap-1 text-xs text-muted-foreground">
-              <ArrowLeft className="h-3.5 w-3.5" /> Previous
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Previous
             </span>
             <span className="font-medium text-foreground">{prev.name}</span>
           </Link>
@@ -232,7 +247,7 @@ export async function DocPage({ entry }: { entry: DocEntry }) {
             className="group flex flex-1 flex-col items-end gap-1 rounded-lg border border-border bg-card p-4 text-right transition-colors hover:border-mauve/40"
           >
             <span className="flex items-center gap-1 text-xs text-muted-foreground">
-              Next <ArrowRight className="h-3.5 w-3.5" />
+              Next <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
             <span className="font-medium text-foreground">{next.name}</span>
           </Link>

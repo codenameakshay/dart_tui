@@ -1,11 +1,11 @@
-import { components } from "./components";
-import { blocks } from "./blocks";
-import { guides } from "./guides";
-import { howTo } from "./how-to";
-import { examples } from "./examples";
-import type { Category, DocEntry } from "./registry";
+import { components } from "./components.ts";
+import { blocks } from "./blocks.ts";
+import { guides } from "./guides.ts";
+import { howTo } from "./how-to.ts";
+import { examples } from "./examples.ts";
+import type { Category, DocEntry } from "./registry.ts";
 
-export * from "./registry";
+export * from "./registry.ts";
 
 export const allEntries: DocEntry[] = [
   ...components,

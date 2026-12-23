@@ -8,11 +8,10 @@ import { siteConfig } from "@/lib/utils";
 const description =
   "Public projects that use dart_tui, and how to add, change or remove one.";
 
-export const metadata = pageMetadata(
-  "/made-with",
-  "Made with dart_tui",
-  description,
-);
+export const metadata = {
+  ...pageMetadata("/made-with", "Made with dart_tui", description),
+  title: { absolute: "Made with dart_tui" },
+};
 
 const link =
   "font-medium text-mauve underline decoration-mauve/30 underline-offset-2 transition-colors hover:decoration-mauve";
@@ -26,7 +25,7 @@ export default function MadeWithPage() {
           Made with dart_tui
         </h1>
         <p className="mt-3 text-lg leading-relaxed text-muted-foreground">
-          Public projects that use dart_tui. They come from a search
+          These public projects use dart_tui. They come from a search
           on pub.dev for packages that depend on it, and from people who ask to
           be listed. An entry says what a project does. It is not a
           recommendation.

@@ -258,7 +258,7 @@ export const guides: DocEntry[] = [
       },
       {
         type: "prose",
-        md: "**Windows.** dart_tui runs in Windows Terminal and in the classic console on Windows 11. CI drives it in a real Windows console: keys, emoji, resizing, prompts, child processes, `dart_tui create`, `dart_tui dev` and `dart_tui devtools`. Windows 10 is not tested. In Git Bash, set `MSYS=enable_pcon`; without it, programs do not get a real console.",
+        md: "**Windows.** dart_tui runs in Windows Terminal and in the classic console on Windows 11. CI drives it in a real Windows console: keys, emoji, resizing, prompts, child processes, `dart_tui create`, `dart_tui dev` and `dart_tui devtools`. Windows 10 is not tested. In Git Bash, set `MSYS=enable_pcon`. Without it, programs do not get a real console.",
       },
       {
         type: "prose",
@@ -267,7 +267,7 @@ export const guides: DocEntry[] = [
       { type: "heading", text: "From an older version" },
       {
         type: "prose",
-        md: "- **From 2.x to 3.0:** Ctrl+C and Ctrl+Z reach `update` as keys, so your app decides what they do. Each Unicode code point is one key event. Timers and forms check their arguments when you create them. `View.setContent` is gone: assign `view.content`.\n- **From 1.x to 2.0:** `TeaModel`, `LegacyKeyMsg`, `TuiStyle` and `ProgramOptions` are gone. Use `Model`, `KeyPressMsg` or `KeyMsg`, `Style`, and `Program(options: [...])`.\n\nThe [changelog](/changelog) has the full notes for each version.",
+        md: "- **From 2.x to 3.0:** Ctrl+C and Ctrl+Z reach `update` as keys, so your app decides what they do. Each Unicode code point is one key event. Timers and forms check their arguments when you create them. `View.setContent` is gone: assign `view.content`. Default stdin belongs to the main isolate, so pass `withInput` in other isolates. `SIGTERM` quits cleanly. `meta` is no longer a dependency.\n- **From 1.x to 2.0:** `TeaModel`, `LegacyKeyMsg`, `TuiStyle` and `ProgramOptions` are gone. Use `Model`, `KeyPressMsg` or `KeyMsg`, `Style`, and `Program(options: [...])`.\n\nThe [changelog](/changelog) has the full notes for each version.",
       },
       { type: "heading", text: "A first program" },
       {
@@ -394,7 +394,7 @@ Future<bool?> ask() => Program().runForResult<bool>(YesOrNo());`,
       {
         type: "callout",
         variant: "note",
-        md: "Because `update` is pure, you can unit-test your UI by feeding it messages and asserting on the returned model — without a terminal. [Testing your app](/guides/testing) shows a tester that also runs the commands.",
+        md: "Because `update` is pure, you can unit-test your UI by feeding it messages and asserting on the returned model, with no terminal. [Testing your app](/guides/testing) shows a tester that also runs the commands.",
       },
     ],
     related: ["installation", "commands", "architecture"],
@@ -413,7 +413,7 @@ Future<bool?> ask() => Program().runForResult<bool>(YesOrNo());`,
         type: "code",
         lang: "dart",
         code: `quit; // end the program
-interrupt; // end it as Ctrl+C does in other programs
+interrupt; // also ends the program and sends InterruptMsg instead of QuitMsg
 tick(const Duration(seconds: 1), (time) => TickMsg(time)); // once
 every(const Duration(seconds: 1), (time) => TickMsg(time)); // once, on the next full second
 batch([image.init(), requestBackgroundColor]); // both at the same time
@@ -430,14 +430,18 @@ exitAltScreen; // go back to the shell's screen
 hideCursor;
 showCursor;
 setWindowTitle('Notes'); // the title of the window or tab
-clearScrollArea; // clear the screen; inline, only the view
+clearScrollArea; // clear the screen, or only the view when inline
 scrollUp(3); // only on the alternate screen
 scrollDown(3);`,
       },
       {
+        type: "prose",
+        md: "Zero-argument helpers (`quit`, `interrupt`, `requestBackgroundColor`, `enterAltScreen`, `exitAltScreen`, `hideCursor`, `showCursor`, `clearScrollArea`) return a `Msg`. You can pass them as tear-offs, such as `quit`, or wrap them as `() => quit()`. `batch` and `sequence` accept `List<Cmd?>`, skip `null`, and return `Cmd?`. `scrollUp` and `scrollDown` default to 1 line. `execProcess` accepts optional `environment`, `inheritStdio` and `onExit` arguments. `requestBackgroundColor` sends nothing in plain mode, and gets no reply if the terminal does not support OSC 11.",
+      },
+      {
         type: "callout",
         variant: "note",
-        md: "Commands are fire-and-forget: dart_tui runs them off the event loop and enqueues their returned `Msg` when they complete. Return `batch([...])` to run several at once, or `sequence([...])` to chain them.",
+        md: "dart_tui starts each command without blocking `update` and queues its returned `Msg` when it completes. Commands still run on the same Dart isolate, so slow synchronous work blocks the UI. Return `batch([...])` to run several at once, or `sequence([...])` to chain them.",
       },
     ],
     related: ["mvu-architecture", "program-options"],
@@ -449,7 +453,7 @@ scrollDown(3);`,
     order: 4,
     tagline: "Configure the runtime — alt screen, mouse, FPS, focus and more.",
     description:
-      "Configure a `Program` with one composable `options` list for renderer behavior, input tracking and message filtering.",
+      "Configure a `Program` with one composable `options` list for renderer behaviour, input tracking and message filtering. Each helper returns a `ProgramOption`.",
     blocks: [
       { type: "heading", text: "Configuring a Program" },
       {
@@ -460,7 +464,7 @@ scrollDown(3);`,
     withFps(60),              // default 60, max 120
     withCellRenderer(),       // cell-level diff (less flicker on older terminals)
     withAltScreen(),          // enter alternate screen buffer
-    withHideCursor(),         // hide terminal cursor
+    withHideCursor(false),    // cursor is hidden by default. Pass false to keep it visible
     withTickInterval(const Duration(milliseconds: 100)), // global tick rate
     withMouseCellMotion(),    // enable button-event mouse tracking
     withMouseAllMotion(),     // enable all-motion mouse tracking
@@ -481,11 +485,12 @@ scrollDown(3);`,
           ["withFps(n)", "Cap screen output frame rate (default 60, max 120)."],
           ["withCellRenderer()", "Use the cell-level diff renderer for older terminals."],
           ["withAltScreen()", "Render on the alternate screen buffer."],
-          ["withHideCursor()", "Hide the terminal cursor."],
+          ["withHideCursor([hide])", "Hide the terminal cursor (default true). Pass `false` to keep it visible."],
           ["withTickInterval(duration)", "Deliver TickMsg values on a fixed interval."],
           ["withMouseCellMotion() / withMouseAllMotion()", "Enable mouse tracking."],
           ["withReportFocus()", "Deliver FocusMsg / BlurMsg on focus changes."],
-          ["withWindowSize(w, h)", "Inject a fixed window size (handy in tests)."],
+          ["withWindowSize(w, h)", "Inject a fixed window size, for tests."],
+          ["withoutRenderer()", "Disable terminal output, for tests."],
           ["withLogFile(file)", "Append renderer output to a file."],
           ["withFilter(fn)", "Intercept, transform or suppress messages globally."],
         ],
@@ -503,7 +508,7 @@ scrollDown(3);`,
       {
         type: "callout",
         variant: "note",
-        md: "To give the program its own input, pass a stream to `withInput`. With `withInput(stdin)`, the program sets the terminal back to normal before it stops reading.",
+        md: "To give the program its own input, pass a stream to `withInput`, or `withInput(null)` for no input. On exit, the program stops reading before it sets the terminal back to normal.",
       },
     ],
     related: ["commands", "architecture"],
@@ -516,7 +521,7 @@ scrollDown(3);`,
     featured: true,
     tagline: "Lipgloss-inspired, composable, immutable text styling.",
     description:
-      "All styling is composable and immutable, inspired by Lipgloss. Compose a `Style` with colors, attributes, borders, padding, width and alignment, then `.render(text)`.",
+      "All styling is composable and immutable, inspired by Lipgloss. Compose a `Style` with colours, attributes, borders, padding, width and alignment, then `.render(text)`.",
     gif: "border_style.gif",
     blocks: [
       { type: "heading", text: "A styled block" },
@@ -544,7 +549,7 @@ final box = const Style(
       { type: "heading", text: "Border styles" },
       {
         type: "prose",
-        md: "These are the borders. A border can also have a title, a colour, and only some of its sides:",
+        md: "These are the borders. A border can also have a title, a foreground or background colour (`borderForeground` and `borderBackground`), and only some of its sides:",
       },
       {
         type: "code",
@@ -639,7 +644,7 @@ View view() => theme.paint(
       { type: "heading", text: "What a theme gives you" },
       {
         type: "prose",
-        md: "- `theme.listStyles`, `tableStyles`, `inputStyles`, `chartStyles`, `formStyles`, `modalStyles` and so on: the styles of each styled component.\n- `theme.pane(focused: true)`: a bordered box. The focused one also has another border shape, so it shows without colour. Call it in `view`.\n- `theme.paint(view)`: the theme's background and text colour for the whole terminal while the app runs. Use it with `withAltScreen()` only; it does nothing for `Theme.auto`.\n- `Theme.builtIn`: all eight, for a switcher.",
+        md: "- `theme.listStyles`, `tableStyles`, `inputStyles`, `chartStyles`, `formStyles`, `modalStyles` and so on: the styles of each styled component.\n- `theme.pane(focused: true)`: a bordered box. The focused one also has another border shape, so it shows without colour. Call it in `view`.\n- `theme.paint(view)`: the theme's background and text colour for the whole terminal while the app runs. Use it with `withAltScreen()` only. It does nothing for `Theme.auto`.\n- `Theme.builtIn`: all eight, for a switcher.",
       },
       { type: "heading", text: "Switch while the app runs" },
       {
@@ -654,7 +659,7 @@ View view() => theme.paint(
       { type: "heading", text: "Limits" },
       {
         type: "prose",
-        md: "- `Theme.auto` learns the background after the first frame. In a terminal that does not answer, `COLORFGBG` decides, and without it the background counts as dark.\n- A program asks once. To notice a later change, send `requestBackgroundColor()` again, for example when the window gets the focus, but not while another theme is painted.\n- Themes do not set the colours of markdown yet. It follows light and dark on its own.\n- Nord, Dracula and Catppuccin Mocha keep their known colours, except for muted text in Nord. Some of them have a low contrast, such as muted text in Dracula.\n- The file picker has no styles. It uses the terminal's text colour.",
+        md: "- `Theme.auto` learns the background after the first frame. In a terminal that does not answer, `COLORFGBG` decides, and without it the background counts as dark.\n- A program asks once. To notice a later change, return `requestBackgroundColor` from `update`, for example on `FocusMsg`, but not while another theme is painted.\n- Themes do not set the colours of markdown yet. It follows light and dark on its own.\n- Nord, Dracula and Catppuccin Mocha keep their known colours, except for muted text in Nord. Some of them have a low contrast, such as muted text in Dracula.\n- The file picker has no styles. It uses the terminal's text colour.",
       },
     ],
     related: ["styling", "colors-and-gradients", "colour-and-terminals"],
@@ -750,7 +755,7 @@ final banner = gradientBackground('  Welcome!  ', [
       { type: "heading", text: "Light and dark backgrounds" },
       {
         type: "prose",
-        md: "`AdaptiveColor` picks its `light` or `dark` value. It uses the style's own background when the style has one. If not, it uses `Style.hasDarkBackground`. That value starts from `COLORFGBG` (for example `15;0` is dark) and is otherwise dark. The `Program` asks the terminal for its background colour at startup (OSC 11). When the reply arrives as `BackgroundColorMsg`, the `Program` updates `Style.hasDarkBackground` before your `update` sees the message, so the next frame uses the correct variant.",
+        md: "`AdaptiveColor` picks its `light` or `dark` value. It uses the style's own background when the style has one. If not, it uses `Style.hasDarkBackground`. That value starts from `COLORFGBG` (for example `15;0` is dark) and is otherwise dark. The `Program` asks the terminal for its background colour at startup (OSC 11, `\\x1b]11;?\\x07`). When the reply arrives as `BackgroundColorMsg`, the `Program` updates `Style.hasDarkBackground` before your `update` sees the message, so the next frame uses the correct variant.",
       },
       {
         type: "code",
@@ -1444,7 +1449,7 @@ Future<void> main(List<String> args) {
       { type: "heading", text: "Port an args app" },
       {
         type: "prose",
-        md: "Keep `args` in your `pubspec.yaml`. You still use `ArgParser` and `ArgResults` from it. dart_tui needs `args: ^2.5.0`, the lowest version with `ArgResults.flag` and `ArgResults.option`.",
+        md: "Keep `args` in your `pubspec.yaml`. You still use `ArgParser` and `ArgResults` from it. Import `package:args` only when you name its types, such as `ArgResults`. dart_tui needs `args: ^2.5.0`, the lowest version with `ArgResults.flag` and `ArgResults.option`.",
       },
       {
         type: "code",
@@ -2151,7 +2156,7 @@ truncateLeft('hello world', 5); // → 'world'   (drop left)`,
       {
         type: "code",
         lang: "dart",
-        code: `const Style(tabWidth: 4);                             // expand \\t to 4 spaces
+        code: `const Style(tabWidth: 4);                             // expand \\t to 4 spaces (default 4)
 const Style(marginBackground: RgbColor(30, 30, 46)); // tint the margin area`,
       },
     ],
@@ -2273,7 +2278,15 @@ renderer.render(model.view())`,
 
 # The same, compiled first, so that it starts faster
 make kernel EXAMPLE=simple
-dart run tool/bin/simple.dill`,
+dart run tool/bin/simple.dill
+
+# Compile all examples, or remove tool/bin/
+make kernels
+make clean`,
+      },
+      {
+        type: "prose",
+        md: "If you use FVM, run `DART='fvm dart' make <target>`. Run `make coverage` to measure `lib/` line coverage and fail below `FLOOR` (default 90%).",
       },
       { type: "heading", text: "The catalogue" },
       {
@@ -2312,7 +2325,7 @@ dart run tool/bin/simple.dill`,
           ["gradient.dart", "Per-character gradient text"],
           ["canvas.dart", "Canvas compositing with z-index"],
           ["tabs.dart", "TabsModel tabbed interface"],
-          ["border_style.dart", "All Border variants + titles + colors"],
+          ["border_style.dart", "All Border variants + titles + colours"],
           ["word_wrap.dart", "Style.wordWrap at multiple widths"],
           ["sgr_attrs.dart", "SGR text attributes + Style.inherit()"],
           ["mouse.dart", "Mouse click / scroll events"],
@@ -2326,18 +2339,18 @@ dart run tool/bin/simple.dill`,
           ["cli_logger.dart / cli_tasks.dart", "`Logger` prompts and progress / a live task list"],
           ["cli_app/notes.dart", "A notes CLI with `CliRunner`, completions and tests"],
           ["gmail/main.dart", "A two-pane mail reader with `CellLayout` (needs the `gws` CLI)"],
-          ["showcase.dart / all_features.dart", "Full-featured galleries"],
+          ["showcase.dart / all_features.dart", "Component galleries"],
         ],
       },
       {
         type: "prose",
-        md: "Plus more: `window_size`, `fullscreen`, `cursor_style`, `pipe`, `send_msg`, `realtime`, `prevent_quit`, `sequence`, `focus_blur`, `vanish`, `print_key`, `views`, `set_window_title`, `altscreen_toggle`, `prompts_chain`, `shopping_list`, `package_manager`, `composable_views`, `color_profile`, `result`, `isbn_form`, `list_simple`, `list_default`, `pager`.",
+        md: "Plus more: `window_size`, `fullscreen`, `cursor_style`, `pipe`, `send_msg`, `realtime`, `prevent_quit`, `sequence`, `focus_blur`, `vanish`, `print_key`, `views`, `set_window_title`, `altscreen_toggle`, `prompts_chain`, `shopping_list`, `package_manager`, `composable_views`, `color_profile`, `result`, `isbn_form`, `list_simple`, `list_default`, `pager`. `example/bench_quick_exit.dart` prints one line and exits, for startup benchmarks.",
       },
       { type: "heading", text: "A complete app: pubgrade" },
       { type: "gif", src: "pubgrade.gif" },
       {
         type: "prose",
-        md: "[pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade) upgrades the dependencies of a Dart or Flutter project. Press `c` to read what changed between your version and the new one, with breaking changes marked. Then apply, test, and roll back with one key when something breaks. It uses `renderMarkdown` in a `ViewportModel` for changelogs, `ModalModel` and `DialogModel` for help and questions, `CellLayout` for the picker, `CliRunner` and `Logger` for its commands, and `TuiTester` for its tests. It is not on pub.dev, and its name may still change:",
+        md: "[pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade) upgrades the dependencies of a Dart or Flutter project. Press `c` to read what changed between your version and the new one, with breaking changes marked. Then apply, test, and roll back with one key when something breaks. It uses `renderMarkdown` in a `ViewportModel` for changelogs, `ModalModel` and `DialogModel` for help and questions, and `CellLayout` for the picker. It uses `CliRunner` and `Logger` for its commands, and `TuiTester` for its tests. It is not on pub.dev, and its name can still change:",
       },
       {
         type: "code",
@@ -2361,14 +2374,20 @@ dart run tool/bin/simple.dill`,
       { type: "heading", text: "Why not print every frame" },
       {
         type: "prose",
-        md: "Reprint-the-screen loops pay for every cell on every tick. dart_tui writes only the lines that changed (or only the cells, with the cell renderer), measures grapheme width without reallocating on every call, and keeps cached row models in components like TextArea and Viewport so update/view work stays cheap.",
+        md: "Reprint-the-screen loops pay for every cell on every tick. dart_tui writes only the lines that changed, or only the changed cells with the cell renderer. It measures grapheme width without reallocating on every call. Components such as TextArea and Viewport also cache their row models, so each update and view does less work.",
       },
       { type: "heading", text: "Run the benches" },
       {
         type: "code",
         lang: "bash",
-        code: `make bench-hotpath
-make bench-startup-pty`,
+        code: `make bench-hotpath                  # or: dart run tool/hotpath_bench.dart
+make bench-startup-pty              # first visible frame via tool/bench_command.py
+make bench EXAMPLE=simple           # 3 runs via tool/startup_bench.dart
+bash tool/build.sh --kernel example/simple.dart`,
+      },
+      {
+        type: "prose",
+        md: "`make bench-hotpath` is a shortcut for `dart run tool/hotpath_bench.dart`. `make bench-startup-pty` runs `tool/bench_command.py`. `make bench EXAMPLE=simple` runs 3 iterations with `tool/startup_bench.dart` and prints the median. Build `.dill` kernel snapshots with `bash tool/build.sh --kernel example/simple.dart` or `make kernels`.",
       },
       {
         type: "table",

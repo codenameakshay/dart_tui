@@ -23,9 +23,9 @@ cd my_app
 dart_tui dev`;
 
 const steps = [
-  "Install dart_tui and press Enter at each question of dart_tui create. You need Dart 3.5 or later.",
+  "You need Dart 3.5 or later. Install dart_tui and press Enter at each question of dart_tui create.",
   "A checklist runs in your terminal. Tick an item or two.",
-  "Change the title in lib/my_app.dart and save. The app changes, and the ticks stay.",
+  "Change the title Checklist in lib/my_app.dart and save. The app changes, and the ticks stay.",
 ];
 
 const tasks = [
@@ -110,7 +110,7 @@ export default function HomePage() {
                   className="inline-flex h-11 items-center gap-2 rounded-lg bg-mauve px-5 font-medium text-white dark:text-[#11111b]"
                 >
                   Get started
-                  <ArrowRight className="h-4 w-4" />
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
                 <a
                   href={siteConfig.github}
@@ -118,7 +118,7 @@ export default function HomePage() {
                   rel="noreferrer"
                   className="inline-flex h-11 items-center gap-2 rounded-lg border border-border bg-card px-5 font-medium transition-colors hover:border-mauve/40"
                 >
-                  <Github className="h-4 w-4" />
+                  <Github className="h-4 w-4" aria-hidden="true" />
                   GitHub
                 </a>
               </div>
@@ -160,9 +160,11 @@ export default function HomePage() {
             </p>
             <p className="mt-4 leading-relaxed text-muted-foreground">
               pubgrade is built with dart_tui and is part of its repository. It
-              is not on pub.dev, and its name may still change.{" "}
+              is not on pub.dev, and its name can still change.{" "}
               <a
                 href={`${siteConfig.github}/tree/main/apps/pubgrade`}
+                target="_blank"
+                rel="noreferrer"
                 className={link}
               >
                 Try it or read the source
@@ -189,7 +191,7 @@ export default function HomePage() {
                   className="flex h-full items-center justify-between gap-3 rounded-lg border border-border bg-card p-4 font-medium transition-colors hover:border-mauve/40"
                 >
                   {label}
-                  <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 </Link>
               </li>
             ))}
@@ -242,16 +244,16 @@ export default function HomePage() {
           <div className="mt-6 grid gap-8 leading-relaxed text-muted-foreground lg:grid-cols-2">
             <ul className="list-disc space-y-2 pl-5">
               <li>
-                You think in Flutter widgets, or need the app in a browser:
+                If you think in Flutter widgets, or need the app in a browser,
                 nocterm fits better.
               </li>
               <li>
-                You need only a few prompts and a spinner: mason_logger is
+                If you need only a few prompts and a spinner, mason_logger is
                 smaller and far more used.
               </li>
               <li>
-                You want prompts, commands and full-screen apps from one
-                package, or you like Bubble Tea: dart_tui is made for that.
+                If you want prompts, commands and full-screen apps from one
+                package, or you like Bubble Tea, dart_tui is made for that.
               </li>
             </ul>
             <ul className="list-disc space-y-2 pl-5">

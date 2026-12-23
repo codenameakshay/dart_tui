@@ -9,6 +9,7 @@ import {
   guideGroups,
 } from "@/content";
 import type { DocEntry } from "@/content";
+import { isExactPath } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 const sections: { title: string; base: string; items: DocEntry[] }[] = [
@@ -18,11 +19,17 @@ const sections: { title: string; base: string; items: DocEntry[] }[] = [
   { title: "Examples", base: "examples", items: examplesList },
 ];
 
-export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
+export function SidebarNav({
+  onNavigate,
+  label = "Documentation",
+}: {
+  onNavigate?: () => void;
+  label?: string;
+}) {
   const pathname = usePathname();
 
   return (
-    <nav className="flex flex-col gap-7 pb-10 text-sm">
+    <nav aria-label={label} className="flex flex-col gap-7 pb-10 text-sm">
       {sections.map((section) => (
         <div key={section.title}>
           <p className="mb-2 px-2 font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -31,7 +38,7 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           <ul className="flex flex-col gap-0.5 border-l border-border">
             {section.items.map((item) => {
               const href = `/${section.base}/${item.slug}`;
-              const active = pathname === href;
+              const active = isExactPath(pathname, href);
               return (
                 <li key={item.slug}>
                   <Link

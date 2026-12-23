@@ -120,7 +120,7 @@ final regions = values?.get<List<String>>('regions');`,
     featured: true,
     tagline: "One-shot promptSelect / promptConfirm / promptInput.",
     description:
-      "Self-contained one-shot async flows built on `Program`. They need no model to write. Each returns a `Future` and accepts an `options` list, so you can script or test it headlessly. Async prompts return `null` when the user cancels with `Esc` or `Ctrl+C`.",
+      "Each async helper runs a one-shot `Program` and returns `null` on `Esc` or `Ctrl+C`. You write no model. Each returns a `Future` and accepts an `options` list, so you can script or test it headlessly.",
     gif: "prompts_chain.gif",
     snippets: [
       {
@@ -138,6 +138,7 @@ print('Hello, \$name!');`,
       title: "Helpers",
       rows: [
         { name: "promptSelect(items, {title})", type: "Future<String?>", description: "Single-choice picker." },
+        { name: "promptMultiSelect(items, ...)", type: "Future<List<String>?>", description: "Interactive checkbox list. Returns the selected items, or null on cancel." },
         { name: "promptConfirm(message)", type: "Future<bool?>", description: "Yes/no confirmation." },
         { name: "promptInput(label)", type: "Future<String?>", description: "Single-line text prompt." },
         { name: "promptSelectSync(choices, {title, initial})", type: "String?", description: "Sync twin of `promptSelect`. Blocks until answered." },
@@ -223,7 +224,7 @@ void main() {
     order: 3,
     tagline: "gum-style filter / spin / pager one-liners.",
     description:
-      "Interactive one-liners inspired by Charm's [gum](https://github.com/charmbracelet/gum): fuzzy-`filter` a list, `spin` a spinner while awaiting a `Future`, or `pager` through long text. Ideal for glue scripts and quick tooling.",
+      "Interactive one-liners inspired by Charm's [gum](https://github.com/charmbracelet/gum): fuzzy-`filter` a list, `spin` a spinner while awaiting a `Future`, or `pager` through long text. Use them for shell-script workflows and interactive CLI pipelines.",
     gif: "gum.gif",
     snippets: [
       {
@@ -242,7 +243,7 @@ await pager(longText);`,
     api: {
       title: "Helpers",
       rows: [
-        { name: "filter(items)", type: "Future<String?>", description: "Interactive fuzzy filter; returns the chosen item." },
+        { name: "filter(items)", type: "Future<String?>", description: "Interactive fuzzy filter. Returns the chosen item, or null on Esc, Ctrl+C or an empty list." },
         { name: "spin(future, {label})", type: "Future<T>", description: "Spinner while the future resolves; returns its value." },
         { name: "pager(text)", type: "Future<void>", description: "Scrollable full-screen viewer." },
         { name: "format(markdown)", type: "void", description: "Prints markdown, as plain text in a pipe." },
@@ -519,7 +520,7 @@ print(highlightCode(
       rows: [
         { name: "renderMarkdown(markdown, {width, styles, hyperlinks, plain})", type: "String", description: "No line is wider than width (default 80)." },
         { name: "format(markdown, {width, styles, hyperlinks, plain, output})", type: "void", description: "Prints markdown, by default at most 120 cells wide (80 in a pipe)." },
-        { name: "highlightCode(code, {language, styles})", type: "String", description: "Dart, JSON, YAML, shell and diffs. Other languages get no colours." },
+        { name: "highlightCode(code, {required language, styles})", type: "String", description: "Dart, JSON, YAML, shell and diffs. Other languages get no colours." },
         { name: "detectHyperlinks()", type: "bool", description: "Whether the terminal is known to support clickable links." },
       ],
     },
@@ -627,9 +628,9 @@ printImage(File('cover.png').readAsBytesSync(), alt: 'Album cover');`,
     name: "Showcase gallery",
     category: "blocks",
     order: 6,
-    tagline: "The full-featured component gallery.",
+    tagline: "A gallery of the component library.",
     description:
-      "One program with styles, borders, gradients, components and animation. Run it to see many parts of the library at once.",
+      "This program shows styles, borders, gradients, components and animation together. Run it to see many parts of the library at once.",
     gif: "showcase.gif",
     snippets: [
       {

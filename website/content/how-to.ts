@@ -61,9 +61,9 @@ Future<String?> checkCode(String code) async {
         type: "table",
         headers: ["Check", "When it runs", "In the program"],
         rows: [
-          ["`min` and `max`", "When you leave the field", "A day before today is refused."],
-          ["`validateAsync`", "400 ms after the last key, while the user goes on", "`checkCode` stands in for a question to your server. The form waits for the answer before it submits."],
-          ["`Form(validate: ...)`", "When the form is submitted", "It sees all values, and returns a map from the key of a field to its error."],
+          ["`min` and `max`", "When you move forward from the field or submit", "A day before today is refused."],
+          ["`validateAsync`", "400 ms after you stop changing the value, or at once when you leave the field", "`checkCode` stands in for a question to your server. The form waits for the answer before it submits."],
+          ["`Form(validate: ...)`", "When you leave a page or submit the form", "It sees all values, and returns a map from the key of a field to its error."],
         ],
       },
       { type: "prose", md: "The value is a `CalendarDate`, not a `DateTime`, so a time zone cannot move the day. `Field.time` asks for a time in the same way and gives a `ClockTime`." },
@@ -72,8 +72,9 @@ Future<String?> checkCode(String code) async {
       { type: "code", lang: "text", code: `Ask for days off
 First day (YYYY-MM-DD): 2027-01-14
 Last day (YYYY-MM-DD): 2027-01-15
-Team code: blue` },
-      { type: "prose", md: "When the input ends, `form.run()` returns `null`, as it does for Esc. In a narrow terminal, the two dates go below each other: a row needs 24 columns for each field, or the number you give as `minColumnWidth`." },
+Team code: blue
+Checking Team code…` },
+      { type: "prose", md: "When the input ends, `form.run()` returns `null`, as it does for Esc. In a narrow terminal, the two dates go below each other. A row needs 24 columns for each field, or the value of `minColumnWidth`, plus 2 columns between them (50 columns for two fields)." },
     ],
     related: ["forms", "prompts", "pipes-ci-and-windows"],
   },
@@ -147,7 +148,7 @@ final class Reader extends Model {
     category: "guides",
     tagline: "A yes or no dialog over your app, and a message when it is done.",
     description:
-      "One wrong key should not delete anything. Open a dialog over the app, and act only when the answer is yes.",
+      "One wrong key must not delete anything. Open a dialog over the app, and act only when the answer is yes.",
     gif: "overlays.gif",
     blocks: [
       {
@@ -286,7 +287,7 @@ final class Counter extends Model {
       modal.over(newView('Count: $count\\n\\nctrl+k commands, q quit'));
 }`,
       },
-      { type: "prose", md: "Press Ctrl+K, type `add` and press Enter. The chosen command comes back in a `ModalClosedMsg`, and its `value` is the `Action` you gave it. `keywords` are other words that find the command: `reset` finds \"Start again\"." },
+      { type: "prose", md: "Press Ctrl+K, type `add` and press Enter. The chosen `PaletteCommand` comes back as `ModalClosedMsg.value`, and its `value` field is the `Action` you gave it. `keywords` are other words that find the command: `reset` finds \"Start again\"." },
       { type: "prose", md: "The recording shows `example/command_palette.dart`, which has groups, descriptions and the shortcut of each command." },
       { type: "heading", text: "If your app has text fields" },
       { type: "prose", md: "In a text area, Ctrl+K deletes to the end of the line. To keep that, open the palette only while no field has the focus, or use another key." },
@@ -359,7 +360,7 @@ final class TwoPanes extends Model {
       },
       { type: "prose", md: "Each `CellLayout` gets a function that receives the width and the height of its pane and returns the text. The recording shows `example/app_chrome.dart`, which adds a list to click, a scrollbar and buttons." },
       { type: "heading", text: "How it works" },
-      { type: "prose", md: "- `SplitPaneModel` holds the position of the divider. `split.layout` puts the two panes next to each other. `SplitPaneModel(stacked: true)` puts them one above the other.\n- Shift+left and Shift+right move the divider.\n- To drag it with the mouse, the model must know where it is on the screen. That is why `update` passes it `layout.rects(...)`.\n- `withMouseCellMotion()` turns the mouse on. While it is on, most terminals select text only with an extra key, often Shift." },
+      { type: "prose", md: "- `SplitPaneModel` holds the position of the divider. `split.layout` puts the two panes next to each other. `SplitPaneModel(stacked: true)` puts them one above the other.\n- Shift+left and Shift+right move the divider (Shift+up and Shift+down when `stacked` is true).\n- Both keys and mouse drag need to know where the split is on the screen. That is why `update` passes it `layout.rects(...)`.\n- `withMouseCellMotion()` turns the mouse on. While it is on, most terminals select text only with an extra key, often Shift." },
       { type: "heading", text: "In a pipe and in a small terminal" },
       { type: "prose", md: "`minFirst` and `minSecond` keep both panes usable. When there is no room for both, the second pane gets smaller first. The status bar drops or cuts its parts when space is short. In a pipe, the program draws its last screen once, at 80 by 24." },
     ],
@@ -422,7 +423,7 @@ final class Cover extends Model {
       { type: "heading", text: "In a script" },
       { type: "code", lang: "dart", code: `printImage(File('cover.png').readAsBytesSync(), alt: 'The cover');` },
       { type: "heading", text: "In a pipe and in a small terminal" },
-      { type: "prose", md: "In a pipe, and in a terminal with fewer than 256 colours, people see the `alt` text, so always write one. In a narrow window, `picture.resize` makes the picture smaller. A picture that is higher than the window is cut off at the bottom." },
+      { type: "prose", md: "In a pipe, and in a terminal with fewer than 256 colours, people see the `alt` text. Always write one. In a narrow window, `picture.resize` makes the picture smaller. In the alternate screen, a picture that is taller than the window is cut off at the bottom." },
     ],
     related: ["images", "colour-and-terminals"],
   },
@@ -442,11 +443,11 @@ final class Cover extends Model {
         rows: [
           ["Prompts, forms and `Logger`", "They ask plain questions, one per line, with no colours and no cursor codes."],
           ["A prompt when the input ends", "It returns `null`, as for Esc. A `Logger` prompt takes its default."],
-          ["A `Program` of your own", "It draws nothing while it runs. When it ends, it prints its last screen as plain text."],
+          ["A `Program` of your own", "When stdout is not a terminal, it draws nothing while it runs, and it prints lines from `println` at once. When it ends, it prints its last screen as plain text."],
           ["Styled text that you print yourself", "It has colour codes, unless you ask for the terminal first. See [Colour and terminals](/guides/colour-and-terminals)."],
         ],
       },
-      { type: "callout", variant: "warn", md: "A `Program` that quits only on a key does not stop when the input ends. In CI, where nobody presses a key, it waits until the job times out. Check for a terminal first." },
+      { type: "callout", variant: "warn", md: "Check for a terminal first. A `Program` that quits only on a key does not stop when the input ends. In CI, where nobody presses a key, it waits until the job times out." },
       { type: "code", lang: "dart", code: `Future<void> main() async {
   if (!stdin.hasTerminal || !stdout.hasTerminal) {
     stderr.writeln('This app needs a terminal.');
@@ -486,7 +487,7 @@ final class Cover extends Model {
       },
       { type: "prose", md: "Tab completion works in bash, zsh and fish. There is none for PowerShell." },
       { type: "heading", text: "Small terminals" },
-      { type: "prose", md: "A window can have any size, also 20 columns. dart_tui cuts lines that are wider than the window. Your model gets a `WindowSizeMsg` at the start and after each change, so it can show less. To try it, make the window small while `dart_tui dev` runs your app, or give a size in a test: `TuiTester(model, width: 30, height: 8)`." },
+      { type: "prose", md: "A window can have any size, even 20 columns. In inline mode (without `withAltScreen()`), dart_tui cuts lines that are wider than the window. In the alternate screen, your view must fit the width itself. Your model gets a `WindowSizeMsg` at the start and after each change, so it can show less. Make the window small while `dart_tui dev` runs your app to try it. You can also set a size in a test with `TuiTester(model, width: 30, height: 8)`." },
     ],
     related: ["plain-mode", "testing", "colour-and-terminals"],
   },

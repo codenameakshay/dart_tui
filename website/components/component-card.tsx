@@ -12,7 +12,7 @@ export function ComponentCard({ entry }: { entry: DocEntry }) {
         {entry.gif ? (
           <Image
             src={`/gifs/${entry.gif}`}
-            alt={`${entry.name} preview`}
+            alt=""
             fill
             unoptimized
             sizes="(max-width: 768px) 100vw, 33vw"
