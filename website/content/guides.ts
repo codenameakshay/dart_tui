@@ -390,7 +390,7 @@ Cmd every(Duration d, Msg Function(DateTime) fn)      // repeating, wall-clock a
 Cmd? batch(List<Cmd?> cmds)                           // concurrent
 Cmd? sequence(List<Cmd?> cmds)                        // sequential
 Cmd execProcess(String exe, List<String> args, {...}) // external process
-Cmd requestBackgroundColor()                          // fire OSC 11 query manually`,
+Msg requestBackgroundColor()                          // fire OSC 11 query manually`,
       },
       { type: "heading", text: "Terminal control" },
       {
@@ -401,9 +401,9 @@ Msg exitAltScreen()        // return to primary screen
 Msg hideCursor()           // hide terminal cursor
 Msg showCursor()           // show terminal cursor
 Cmd setWindowTitle(title)  // set window/tab title via OSC
-Msg clearScrollArea()      // clear screen and scrollback
-Cmd scrollUp([int n = 1])  // scroll viewport up n lines
-Cmd scrollDown([int n = 1])// scroll viewport down n lines`,
+Msg clearScrollArea()      // clear the screen (inline: only the view)
+Cmd scrollUp([int n = 1])  // scroll up n lines (alt screen only)
+Cmd scrollDown([int n = 1])// scroll down n lines (alt screen only)`,
       },
       {
         type: "callout",
@@ -1256,7 +1256,7 @@ bool promptBool(String message, {bool defaultsTo = false}) =>
     promptConfirmSync(message, defaultValue: defaultsTo) ?? defaultsTo;
 
 String promptString(String message, {String? defaultsTo}) =>
-    promptInputSync(message, defaultValue: defaultsTo) ?? defaultsTo ?? '';`,
+    promptInputSync(message, defaultValue: defaultsTo ?? '') ?? defaultsTo ?? '';`,
       },
       {
         type: "table",
@@ -1802,7 +1802,7 @@ Iterable<String> completeValue(String option, String partial) => [
       { type: "heading", text: "Limits" },
       {
         type: "prose",
-        md: "- Styled help is only for `CliCommand`. A plain args `Command` added to a `CliRunner` still prints args' own help.\n- `--plain` and `--color` apply to the runner's `Logger` and its prompts. They do not change `promptSelect` and the other one-shot helpers when you call them directly.\n- Text added with `ArgParser.addSeparator` is not shown, because args does not expose it.\n- Completions do not support PowerShell yet. It comes with Windows support.\n- bash shows no descriptions.\n- A value glued to a short option (`-phigh`) is not completed.\n- The hook does not see the earlier words.",
+        md: "- Styled help is only for `CliCommand`. A plain args `Command` added to a `CliRunner` still prints args' own help.\n- `--plain` and `--color` apply to the runner's `Logger` and its prompts. They do not change `promptSelect` and the other one-shot helpers when you call them directly.\n- Text added with `ArgParser.addSeparator` is not shown, because args does not expose it.\n- Completions do not support PowerShell yet.\n- bash shows no descriptions.\n- A value glued to a short option (`-phigh`) is not completed.\n- The hook does not see the earlier words.",
       },
     ],
     related: ["migrating-from-mason-logger", "plain-mode", "testing"],

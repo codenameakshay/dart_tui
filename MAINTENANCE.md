@@ -80,8 +80,9 @@ There is no fixed schedule. These are the dates on pub.dev:
 | 3.3.0 | 26 November | 7 |
 | 3.6.0 | 23 December | 27 |
 
-That is 13 releases in nine months. The gaps ran from 1 to 78 days. Versions 3.4.0
-and 3.5.0 are in the git history, but were not published on their own.
+That is 13 releases in nine months. The gaps ran from the same day to 78 days.
+Versions 3.4.0 and 3.5.0 are in the git history, but were not published on their
+own.
 
 ## Which versions get fixes
 

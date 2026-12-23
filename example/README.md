@@ -108,7 +108,7 @@ dart run example/textinputs.dart
 
 ### textarea
 
-A multi-line scrollable text editor backed by `TextareaModel`. Supports newlines, wrapping, and standard cursor movement. Press Ctrl+C to quit.
+A multi-line scrollable text editor backed by `TextAreaModel`. Supports newlines, wrapping, and standard cursor movement. Press Ctrl+C to quit.
 
 ![textarea](https://dart-tui.vercel.app/gifs/textarea.gif)
 
@@ -629,7 +629,7 @@ dart run example/prevent_quit.dart
 
 ### sequence
 
-Issues a batch of commands in strict sequence using `Cmd.sequence`, showing each step complete before the next begins. Runs to completion automatically.
+Issues a batch of commands in strict sequence using `sequence()`, showing each step complete before the next begins. Runs to completion automatically.
 
 ![sequence](https://dart-tui.vercel.app/gifs/sequence.gif)
 

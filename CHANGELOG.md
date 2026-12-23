@@ -58,8 +58,8 @@ here.
   on their own.
 - **`CommandPaletteModel`** is a searchable list of commands for a modal, with
   ranked fuzzy search, groups, suggested commands on top, key hints and disabled
-  commands. `PaletteCommand.forBinding` takes the key hint from the app's
-  `KeyMap`. See `example/command_palette.dart`.
+  commands. `PaletteCommand.forBinding` takes a `KeyBinding` from the app's
+  `KeyMap` for its key hint. See `example/command_palette.dart`.
 - **`SplitPaneModel`** puts two panes in a `CellLayout` with a divider that moves
   with the keys or the mouse. Splits can be nested. See
   `example/app_chrome.dart`, which also uses the next three.
@@ -101,9 +101,10 @@ here.
   links, and images as their alt text. Put it in a `ViewportModel` to scroll it,
   or print it with `format()`, which writes plain text to a pipe. Tables shrink
   and wrap, and become lists in narrow terminals. Links are clickable where the
-  terminal is known to support it, and show their address elsewhere. Escape codes
-  in the text are removed, so text from outside cannot drive the terminal. See
-  `MarkdownStyles` and `example/markdown.dart`.
+  terminal is known to support it, and show their address elsewhere.
+  `detectHyperlinks()` checks that, and `FORCE_HYPERLINK` overrides it. Escape
+  codes in the text are removed, so text from outside cannot drive the terminal.
+  See `MarkdownStyles` and `example/markdown.dart`.
 - **Syntax highlighting.** `highlightCode()` colours Dart, JSON, YAML, shell and
   diffs, and so does fenced code in `renderMarkdown()`. Set the colours with
   `SyntaxStyles`. See `example/highlight.dart`.
@@ -128,7 +129,7 @@ here.
 - **`ViewportModel`:** `wordWrap` breaks long lines at ASCII spaces when
   `softWrap` is on, and cuts only words that are longer than the row. It is off
   by default. `resize` changes the size and keeps the content, the options, the
-  highlights and the text at the top. New are also `totalColumns`,
+  highlights and the text at the top. Also new: `totalColumns`,
   `visibleColumns` and `scrollToColumn`.
 
 **Forms**
@@ -176,7 +177,8 @@ here.
   red (91) and was red (31). The match is by RGB distance, so some strong
   colours become grey. To choose the exact colour, set `CompleteColor(ansi: ...)`.
   The dark themes do that: their accent and status colours keep their hue, where
-  most were white and some were black.
+  most were white and some were black. Muted text in the default styles and
+  Catppuccin is now grey instead of white.
 - **A new colour replaces the old one at 16 colours too.** When you replace the
   colour of a style that also has a `CompleteColor` with only `ansi`, that `ansi`
   value is dropped. Before, terminals with 16 colours kept showing it. To keep it,
@@ -188,9 +190,10 @@ here.
   and 256 colours from build 10586. It had 16, because it does not set `TERM`.
 - **Muted text is easier to read.** The default styles and the Catppuccin, Nord
   and Dracula themes no longer draw coloured text faint as well, which many
-  terminals show at half brightness. Descriptions, placeholders, inactive tabs
-  and counts look brighter, and Nord's muted colour is now `#7B88A1`.
-  Without colour, placeholders and the descriptions of lists and forms are still
+  terminals show at half brightness. Descriptions, placeholders, inactive tabs,
+  counts and form help lines look brighter, and Nord's muted colour is now
+  `#7B88A1`. Without colour, placeholders, suggestions, blurred cursors,
+  answered prompt summaries and the descriptions of lists and forms are still
   faint. For faint text again, add `.dim()` to a style, for example
   `HelpStyles(description: HelpStyles.defaults.description.dim())` with the other
   fields from `HelpStyles.defaults`. For Nord, make a `Theme` with the other
@@ -202,7 +205,7 @@ here.
 - **The line below the tabs, the lines between table columns, and the end of a
   help panel's top border are grey,** the colour of `TabsStyles.divider`,
   `TableStyles.separator` and `HelpStyles.separator`. They had the terminal's
-  text colour. Set those styles for the old colour.
+  text colour. Set those styles to change the whole divider or border.
 
 **Styles**
 
@@ -299,9 +302,9 @@ here.
 
 **Components**
 
-- Forms: confirm, file and multi-select fields show their error, text fields show
-  the cursor, errors stay after a resize, and a file field no longer stays on
-  "Loading..." after opening a directory.
+- Forms: confirm, file and multi-select fields show errors set with `withError`,
+  and text fields show the cursor. Errors stay after a resize, and a file field
+  no longer stays on "Loading..." after opening a directory.
 - With `FormStyles.light`, typed text had the colours for a dark background
   (1.45:1 on white). It uses the light palette now. Your own `FormStyles` can set
   the new `input` and `textArea`.
@@ -311,13 +314,13 @@ here.
 - `TextAreaModel`: on wrapped lines with wide characters, Up always moves up one
   row and Down no longer skips one.
 - Tabs use `TabsStyles.content`, which had no effect.
-- The label of a tree node with children keeps its style after the `▾` or `▸`, and
-  a table cell that is cut in front of a wide character no longer moves the
+- The label of a tree node with children keeps its style after the `▾` or `▸`.
+  A table cell that is cut in front of a wide character no longer moves the
   columns after it.
 - `Canvas` keeps hyperlinks, wide characters, combining marks and underline
-  styles intact where layers overlap, and each row is exactly as wide as the
-  canvas. A style that is open at a line break goes on in the next row. Tabs are
-  kept, with stops every 8 columns.
+  styles intact where layers overlap or after a colour code, and each row is
+  exactly as wide as the canvas. A style that is open at a line break goes on in
+  the next row. Tabs are kept, with stops every 8 columns.
 - A first frame taller than the terminal no longer makes the next frame erase
   the last row.
 
@@ -330,7 +333,7 @@ here.
   reset, or is cut or wrapped inside a style. With a background, this was a gap in
   the box.
 - A border title with a style of its own no longer ends the colour of the border
-  after it, and a wide title that is cut, such as `日本語`, no longer moves the
+  after it. A wide title that is cut, such as `日本語`, no longer moves the
   corner one cell to the left.
 - Word wrap no longer drops a character when the text after a break is still too
   wide, and no longer adds an empty row for styled spaces at the end of a line.
@@ -339,8 +342,8 @@ here.
 - Negative sizes, padding and margins count as 0. A negative `height` or
   `maxHeight` threw a `RangeError`. A border around a style with `height: 0` keeps
   its width.
-- It no longer writes huge output for long text that sets colours and never fully
-  resets them.
+- `Style.render` and `truncateLeft` no longer write huge output for long text
+  that sets colours and never fully resets them.
 
 **Measuring text**
 

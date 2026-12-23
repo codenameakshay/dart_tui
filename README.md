@@ -167,7 +167,7 @@ Cmd every(Duration d, Msg Function(DateTime) fn)      // repeating, wall-clock a
 Cmd? batch(List<Cmd?> cmds)                           // concurrent
 Cmd? sequence(List<Cmd?> cmds)                        // sequential
 Cmd execProcess(String exe, List<String> args, {...}) // external process
-Cmd requestBackgroundColor()                          // fire OSC 11 query manually
+Msg requestBackgroundColor()                          // fire OSC 11 query manually
 
 // Terminal control
 Msg enterAltScreen()       // switch to alt screen buffer
@@ -204,8 +204,8 @@ Program(
 ```
 
 For an interactive program that explicitly owns terminal input, pass
-`withInput(stdin)`. `Program` restores cooked terminal mode before cancelling
-that subscription during shutdown.
+`withInput(stdin)`. `Program` cancels that subscription before restoring cooked
+terminal mode during shutdown.
 
 ### Inline mode
 
