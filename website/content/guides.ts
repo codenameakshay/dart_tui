@@ -139,7 +139,7 @@ dart_tui create`,
       { type: "heading", text: "Errors" },
       {
         type: "prose",
-        md: "On a compile error, a one-line banner at the bottom of the app shows the first error and the path of the log file. The log file has the full compiler output. Fix the error and save: the banner goes away and the app reloads.",
+        md: "On a compile error, a one-line banner at the bottom of the app shows the first error and the path of the log file, for example `Compile error: bin/app.dart:12:30: Expected ';' after this. (.dart_tool/dart_tui/dev.log)`. The log file has the full compiler output. Fix the error and save: the banner goes away and the app reloads.",
       },
       { type: "heading", text: "Quitting" },
       {
