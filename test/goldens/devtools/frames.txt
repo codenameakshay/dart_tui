@@ -9,4 +9,4 @@ dart_tui devtools  ● connected  LoginModel
 
 
 
-tab next · ↑↓ select · enter details · / filter · p pause · c clear · q quit
+tab next · ↑↓ select · enter details · q quit · / filter · p pause · c clear

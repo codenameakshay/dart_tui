@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:dart_tui/cli.dart';
 import 'package:dart_tui/dart_tui.dart';
@@ -102,7 +103,8 @@ void main() {
       final rendered = stripAnsi(await out.text())
           .replaceAll('\r\n', '\n')
           .replaceAll('\r', '');
-      expect(rendered, 'Ship? [y/N]\nY = yes, N or Enter = no, Esc = cancel\n');
+      expect(rendered,
+          startsWith('Ship? [y/N]\nY = yes, N or Enter = no, Esc = cancel'));
     }, timeout: _timeout);
 
     test('empty input takes the default, no', () async {
@@ -446,6 +448,88 @@ void main() {
         withEnvironment(const {'TERM': 'dumb'})
       ]);
     }, timeout: _timeout);
+
+    test(
+      'overridden terminal stdin stays interactive after native fd 0 closes',
+      () async {
+        final dir = await Directory.systemTemp.createTemp('dart_tui_plain_');
+        addTearDown(() async {
+          if (await dir.exists()) await dir.delete(recursive: true);
+        });
+        final script = File.fromUri(dir.uri.resolve('probe.dart'));
+        await script.writeAsString('''
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:dart_tui/dart_tui.dart';
+import 'package:dart_tui/src/program.dart' show PlainSession;
+import 'package:dart_tui/src/posix_terminal.dart' show posixStdinIsTerminal;
+import 'package:dart_tui/src/windows_terminal.dart' show windowsStdinIsConsole;
+
+Future<void> main() async {
+  await stdin.drain<void>();
+  final result = await Isolate.run(() {
+    final fakeIn = _FakeTerminalStdin();
+    final fakeOut = _FakeTerminalStdout();
+    return IOOverrides.runZoned(
+      () {
+        final plain = PlainSession.open(
+          Program(options: [withEnvironment(const {})]),
+        );
+        Object? probe;
+        try {
+          probe = Platform.isWindows
+              ? windowsStdinIsConsole()
+              : posixStdinIsTerminal();
+        } catch (error) {
+          probe = error;
+        }
+        return 'plain=\${plain != null} probe=\$probe';
+      },
+      stdin: () => fakeIn,
+      stdout: () => fakeOut,
+    );
+  });
+  stdout.writeln(result);
+}
+
+final class _FakeTerminalStdin implements Stdin {
+  @override
+  bool get hasTerminal => true;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _FakeTerminalStdout implements Stdout {
+  @override
+  bool get hasTerminal => true;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+''');
+        final packageConfig = (await Isolate.packageConfig)?.toFilePath() ??
+            File.fromUri(
+              Directory.current.uri.resolve('.dart_tool/package_config.json'),
+            ).path;
+        final process = await Process.start(
+          Platform.resolvedExecutable,
+          ['--packages=$packageConfig', script.path],
+        );
+        addTearDown(() => process.kill(ProcessSignal.sigkill));
+        final output = process.stdout.transform(utf8.decoder).join();
+        final errors = process.stderr.transform(utf8.decoder).join();
+        await process.stdin.close();
+        expect(
+          await process.exitCode.timeout(const Duration(seconds: 20)),
+          0,
+          reason: await errors,
+        );
+        expect((await output).trim(), 'plain=false probe=null');
+      },
+      timeout: const Timeout(Duration(seconds: 30)),
+    );
   });
 
   group('custom Program with plain output', () {

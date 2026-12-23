@@ -63,7 +63,7 @@ Future<String?> filter(
 /// a spinner. When the app handles SIGINT itself, or the run ends early for
 /// another reason such as `withContext`, the spinner goes and [spin] still
 /// waits for [task]. On Windows, Ctrl+C always stops the process, also when the
-/// app handles SIGINT.
+/// app handles SIGINT, except in plain mode.
 ///
 /// ```dart
 /// final data = await spin(fetchData(), label: 'Loading…');

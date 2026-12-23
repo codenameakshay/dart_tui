@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:characters/characters.dart';
 import '../cmd.dart';
 import '../grapheme_width.dart';
@@ -107,9 +109,9 @@ final class TableModel extends Model {
 
   /// The 0-based index of the first data row to show, as it was given.
   ///
-  /// The table starts at another row when the row at [cursor] would not show,
-  /// for example after [height] became smaller. To scroll without a selected
-  /// row, set [cursor] to -1.
+  /// The table starts at another row when the row at [cursor] would not show, or
+  /// when lines would stay empty below the last row, for example after [height]
+  /// changed. To scroll without a selected row, set [cursor] to -1.
   final int scrollOffset;
 
   /// The maximum number of data rows shown, not counting the header and
@@ -129,6 +131,9 @@ final class TableModel extends Model {
   /// Returns a copy with the given fields changed. A parameter that is left
   /// out, or null, keeps the current value. No field is nullable, so none needs
   /// a clear parameter.
+  ///
+  /// With other [rows] and no [cursor], a cursor that is on a row stays on one:
+  /// on the last when there are fewer rows now. Without any rows it is 0.
   TableModel copyWith({
     List<TableColumn>? columns,
     List<List<String>>? rows,
@@ -141,12 +146,18 @@ final class TableModel extends Model {
       TableModel(
         columns: columns ?? this.columns,
         rows: rows ?? this.rows,
-        cursor: cursor ?? this.cursor,
+        cursor: cursor ?? (rows == null ? this.cursor : _cursorIn(rows)),
         scrollOffset: scrollOffset ?? this.scrollOffset,
         height: height ?? this.height,
         styles: styles ?? this.styles,
         viewOffsetY: viewOffsetY ?? this.viewOffsetY,
       );
+
+  /// The cursor for other [rows]. One that selects no row stays as it is.
+  int _cursorIn(List<List<String>> rows) =>
+      cursor < 0 || cursor >= this.rows.length
+          ? cursor
+          : math.min(cursor, math.max(0, rows.length - 1));
 
   /// The first row to show, with the row at the cursor in the window.
   int get _top => firstVisibleRow(

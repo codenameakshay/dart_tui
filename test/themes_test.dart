@@ -1,8 +1,6 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:dart_tui/dart_tui.dart';
-import 'package:dart_tui/src/prompts.dart' show promptSummaryKey;
 import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
 
@@ -240,10 +238,7 @@ void main() {
     // The answer of a finished prompt is faint only without colours.
     for (final profile in ColorProfile.values) {
       final t = TuiTester.run(
-        () => runZoned(
-          () => promptConfirm('ok?'),
-          zoneValues: {promptSummaryKey: true},
-        ),
+        () => promptConfirm('ok?'),
         profile: profile,
       );
       addTearDown(t.dispose);

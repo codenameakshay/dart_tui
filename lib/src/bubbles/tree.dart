@@ -167,8 +167,9 @@ final class TreeModel extends Model {
   final int cursor;
 
   /// The 0-based index of the first row to show, as it was given. The tree
-  /// starts at another row when the row at [cursor] would not show, for example
-  /// after [height] became smaller.
+  /// starts at another row when the row at [cursor] would not show, or when
+  /// lines would stay empty below the last row, for example after [height]
+  /// changed.
   final int scrollOffset;
 
   /// The number of rows shown. The tree draws no border or title, so it draws
@@ -263,7 +264,7 @@ final class TreeModel extends Model {
     if (flat.node.isLeaf) return this;
     final newRoot = _updateNodeAtPath(
         root, flat.path, (n) => n.copyWith(isExpanded: !n.isExpanded));
-    return copyWith(root: newRoot, cursor: cur);
+    return copyWith(root: newRoot, cursor: cur, scrollOffset: _top);
   }
 
   TreeModel _expandAtCursor() {
@@ -273,7 +274,7 @@ final class TreeModel extends Model {
     if (flat.node.isLeaf || flat.node.isExpanded) return this;
     final newRoot =
         _updateNodeAtPath(root, flat.path, (n) => n.copyWith(isExpanded: true));
-    return copyWith(root: newRoot, cursor: cur);
+    return copyWith(root: newRoot, cursor: cur, scrollOffset: _top);
   }
 
   TreeModel _collapseAtCursor() {
@@ -283,7 +284,7 @@ final class TreeModel extends Model {
     if (flat.node.isLeaf || !flat.node.isExpanded) return this;
     final newRoot = _updateNodeAtPath(
         root, flat.path, (n) => n.copyWith(isExpanded: false));
-    return copyWith(root: newRoot, cursor: cur);
+    return copyWith(root: newRoot, cursor: cur, scrollOffset: _top);
   }
 
   /// Recursively walk [path] through [node]'s child hierarchy, applying
