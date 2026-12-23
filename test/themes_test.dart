@@ -1887,6 +1887,27 @@ void main() {
           contains('\x1b[38;5;22m'),
           reason: theme.name);
     }
+    expect(
+      Theme.catppuccinLatte.success.foregroundRgb,
+      Theme.auto.success.adaptiveForeground?.light,
+    );
+    expect(
+      Theme.catppuccinLatte.success.foregroundRgb,
+      const RgbColor(36, 104, 36),
+    );
+    final overridden = Theme.catppuccinLatte.success
+        .foregroundColorRgb(255, 0, 0)
+        .withProfile(ColorProfile.ansi256)
+        .render('x');
+    expect(overridden, isNot(contains('\x1b[38;5;22m')));
+    expect(overridden, contains('\x1b[38;5;196m'));
+
+    final overriddenToast = Theme.catppuccinLatte.toastStyles.success
+        .withBorderForeground(const RgbColor(255, 0, 0))
+        .withProfile(ColorProfile.ansi256)
+        .render('x');
+    expect(overriddenToast, isNot(contains('\x1b[38;5;22m')));
+    expect(overriddenToast, contains('\x1b[38;5;196m'));
   });
 }
 
