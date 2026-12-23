@@ -436,7 +436,7 @@ scrollDown(3);`,
       },
       {
         type: "prose",
-        md: "Zero-argument helpers (`quit`, `interrupt`, `requestBackgroundColor`, `enterAltScreen`, `exitAltScreen`, `hideCursor`, `showCursor`, `clearScrollArea`) return a `Msg`. You can pass them as tear-offs, such as `quit`, or wrap them as `() => quit()`. `batch` and `sequence` accept `List<Cmd?>`, skip `null`, and return `Cmd?`. `scrollUp` and `scrollDown` default to 1 line. `execProcess` accepts optional `environment`, `inheritStdio` and `onExit` arguments. `requestBackgroundColor` sends nothing in plain mode, and gets no reply if the terminal does not support OSC 11.",
+        md: "A name without parentheses, such as `quit`, is the command itself. `batch` and `sequence` skip `null` in their lists. `scrollUp()` and `scrollDown()` move one line. `execProcess` also takes `environment`, `inheritStdio` and `onExit`. A terminal that does not know its background colour sends no answer.",
       },
       {
         type: "callout",
@@ -508,7 +508,7 @@ scrollDown(3);`,
       {
         type: "callout",
         variant: "note",
-        md: "To give the program its own input, pass a stream to `withInput`, or `withInput(null)` for no input. On exit, the program stops reading before it sets the terminal back to normal.",
+        md: "To give the program its own input, pass a stream to `withInput`, or `withInput(null)` for no input.",
       },
     ],
     related: ["commands", "architecture"],
@@ -2384,10 +2384,6 @@ make clean`,
 make bench-startup-pty              # first visible frame via tool/bench_command.py
 make bench EXAMPLE=simple           # 3 runs via tool/startup_bench.dart
 bash tool/build.sh --kernel example/simple.dart`,
-      },
-      {
-        type: "prose",
-        md: "`make bench-hotpath` is a shortcut for `dart run tool/hotpath_bench.dart`. `make bench-startup-pty` runs `tool/bench_command.py`. `make bench EXAMPLE=simple` runs 3 iterations with `tool/startup_bench.dart` and prints the median. Build `.dill` kernel snapshots with `bash tool/build.sh --kernel example/simple.dart` or `make kernels`.",
       },
       {
         type: "table",

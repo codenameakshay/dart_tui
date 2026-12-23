@@ -9,7 +9,6 @@ import {
   guideGroups,
 } from "@/content";
 import type { DocEntry } from "@/content";
-import { isExactPath } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 const sections: { title: string; base: string; items: DocEntry[] }[] = [
@@ -38,7 +37,7 @@ export function SidebarNav({
           <ul className="flex flex-col gap-0.5 border-l border-border">
             {section.items.map((item) => {
               const href = `/${section.base}/${item.slug}`;
-              const active = isExactPath(pathname, href);
+              const active = pathname === href;
               return (
                 <li key={item.slug}>
                   <Link

@@ -8,7 +8,7 @@ import { Logo } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { openCommandMenu } from "@/components/command-menu";
 import { MobileNav } from "@/components/mobile-nav";
-import { isActivePath, isExactPath } from "@/lib/navigation";
+import { isActivePath } from "@/lib/navigation";
 import { siteConfig, cn } from "@/lib/utils";
 
 const nav = [
@@ -79,7 +79,7 @@ export function SiteHeader() {
         <nav aria-label="Main" className="ml-4 hidden items-center gap-1 lg:flex">
           {nav.map((item) => {
             const active = isActivePath(pathname, item.href);
-            const exact = isExactPath(pathname, item.href);
+            const exact = pathname === item.href;
             return (
               <Link
                 key={item.label}

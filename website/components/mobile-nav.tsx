@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SidebarNav } from "@/components/sidebar";
-import { isActivePath, isExactPath } from "@/lib/navigation";
+import { isActivePath } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 const links = [
@@ -25,7 +25,7 @@ export function MobileNav({ onNavigate }: { onNavigate?: () => void }) {
           <ul className="mb-6 flex flex-col gap-3 px-2 text-sm font-medium">
             {links.map((link) => {
               const active = isActivePath(pathname, link.href);
-              const exact = isExactPath(pathname, link.href);
+              const exact = pathname === link.href;
               return (
                 <li key={link.href}>
                   <Link

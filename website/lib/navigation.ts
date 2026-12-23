@@ -5,10 +5,6 @@ export function isActivePath(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function isExactPath(pathname: string, href: string): boolean {
-  return pathname === href;
-}
-
 export function resolveActiveTab<T extends { id: string }>(
   tabs: readonly T[],
   active: string | undefined,
