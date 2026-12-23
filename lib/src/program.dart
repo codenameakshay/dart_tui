@@ -1100,10 +1100,7 @@ final class Program {
     // forced) gets no control sequences: only the final frame, as text, on
     // exit. A custom input or output keeps the terminal behaviour.
     final plainOutput = (_plain ??
-        (_input == null &&
-            !_disableInput &&
-            identical(_output, stdout) &&
-            !stdoutIsTerminal()));
+        (usesSharedStdin && identical(_output, stdout) && !stdoutIsTerminal()));
     void control(String sequence) {
       if (!plainOutput) _output.write(sequence);
     }
