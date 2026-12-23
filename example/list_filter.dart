@@ -73,7 +73,6 @@ final class _AppModel extends Model {
     }
     b.writeln(const Style(
       foregroundRgb: RgbColor(88, 91, 112),
-      isDim: true,
     ).render('  ↑/↓ navigate  •  / filter  •  Enter select  •  q quit'));
     return newView(b.toString());
   }

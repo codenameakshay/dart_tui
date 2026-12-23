@@ -22,7 +22,7 @@ const RgbColor cPink = RgbColor(245, 194, 231);
 const RgbColor cSapphire = RgbColor(116, 199, 236);
 
 const Style sText = Style(foregroundRgb: cText);
-const Style sDim = Style(foregroundRgb: cOverlay0, isDim: true);
+const Style sDim = Style(foregroundRgb: cOverlay0);
 const Style sMuted = Style(foregroundRgb: cSubtext0);
 const Style sAccent = Style(foregroundRgb: cMauve, isBold: true);
 const Style sHeader = Style(foregroundRgb: cLavender, isBold: true);

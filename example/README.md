@@ -108,7 +108,7 @@ dart run example/textinputs.dart
 
 ### textarea
 
-A multi-line scrollable text editor backed by `TextareaModel`. Supports newlines, wrapping, and standard cursor movement. Press Ctrl+C to quit.
+A multi-line scrollable text editor backed by `TextAreaModel`. Supports newlines, wrapping, and standard cursor movement. Press Ctrl+C to quit.
 
 ![textarea](https://dart-tui.vercel.app/gifs/textarea.gif)
 
@@ -392,7 +392,7 @@ dart run example/app_chrome.dart
 
 ### gmail
 
-A two-pane mail reader laid out with `Layout`. It needs the `gws` CLI, installed and signed in. The mail in the picture is made up.
+A two-pane mail reader laid out with `CellLayout`. It needs the `gws` CLI, installed and signed in. The mail in the picture is made up.
 
 ![gmail](https://dart-tui.vercel.app/gifs/gmail.gif)
 
@@ -458,6 +458,45 @@ A scrollable viewport over a long body of text. Use Up/Down arrows (or j/k) to s
 
 ```bash
 dart run example/pager.dart
+```
+
+---
+
+### markdown
+
+A markdown page in a scrollable viewport, laid out again when the window changes. Pass a file to read your own. In a pipe it prints plain text.
+
+![markdown](https://dart-tui.vercel.app/gifs/markdown.gif)
+
+```bash
+dart run example/markdown.dart
+dart run example/markdown.dart CHANGELOG.md
+```
+
+---
+
+### highlight
+
+Syntax highlighting for five languages. Use the left and right arrows to switch. Pass a file to print it in colour.
+
+![highlight](https://dart-tui.vercel.app/gifs/highlight.gif)
+
+```bash
+dart run example/highlight.dart
+dart run example/highlight.dart pubspec.yaml
+```
+
+---
+
+### image
+
+A picture in a program. This recording shows half blocks, for terminals without a picture protocol; Ghostty (tested) and kitty show the real picture. `--print` prints it from a script, and also sends real pictures to iTerm2 and WezTerm.
+
+![image](https://dart-tui.vercel.app/gifs/image.gif)
+
+```bash
+dart run example/image.dart
+dart run example/image.dart --print
 ```
 
 ---
@@ -590,7 +629,7 @@ dart run example/prevent_quit.dart
 
 ### sequence
 
-Issues a batch of commands in strict sequence using `Cmd.sequence`, showing each step complete before the next begins. Runs to completion automatically.
+Issues a batch of commands in strict sequence using `sequence()`, showing each step complete before the next begins. Runs to completion automatically.
 
 ![sequence](https://dart-tui.vercel.app/gifs/sequence.gif)
 
@@ -817,6 +856,18 @@ dart run example/cli_app/notes.dart --help
 
 ---
 
+### booking
+
+A table booking in a form: a date, a time, two columns, a gift code that is checked while you go on, and a rule between two fields.
+
+![booking](https://dart-tui.vercel.app/gifs/booking.gif)
+
+```bash
+dart run example/booking.dart
+```
+
+---
+
 ### all\_features
 
 A guided tour of every dart\_tui widget and API in a single file. Pages through spinners, progress bars, text inputs, lists, tables, and more.
@@ -842,6 +893,18 @@ dart run example/showcase.dart
 ---
 
 ## Styling
+
+### themes
+
+One theme for a whole app, with a switcher for all the built-in ones. `auto` follows the terminal background.
+
+![themes](https://dart-tui.vercel.app/gifs/themes.gif)
+
+```bash
+dart run example/themes.dart
+```
+
+---
 
 ### border\_style
 

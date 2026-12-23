@@ -1,6 +1,6 @@
 Output example/tapes/output/gmail.gif
 
-# The gmail example's two panes, laid out with Layout. The mail is made up: it
+# The gmail example's two panes, laid out with CellLayout. The mail is made up: it
 # comes from the stand-in `gws` in example/gmail/demo.
 
 Set FontSize 14

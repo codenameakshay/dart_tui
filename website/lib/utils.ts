@@ -9,9 +9,9 @@ export const siteConfig = {
   name: "dart_tui",
   tagline: "Elm-style terminal UI framework for Dart",
   description:
-    "Build rich, interactive CLI applications in pure Dart with a clean Model–Update–View architecture, 27 ready-made components, and Lipgloss-quality styling.",
+    "Build command-line tools and full-screen terminal apps in pure Dart, with a Model–Update–View architecture, 28 ready-made components, and styling in the manner of Lipgloss.",
   url: "https://dart-tui.vercel.app",
   github: "https://github.com/codenameakshay/dart_tui",
   pub: "https://pub.dev/packages/dart_tui",
-  version: "3.5.0",
+  version: "3.6.0",
 };

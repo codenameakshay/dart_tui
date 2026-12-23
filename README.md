@@ -6,7 +6,7 @@
 
 Elm-style terminal UI framework for Dart, inspired by [Bubble Tea](https://github.com/charmbracelet/bubbletea).
 
-Build rich, interactive CLI applications with a clean **Model–Update–View** architecture, a full component library, and Lipgloss-quality styling — all in pure Dart.
+Build command-line tools and full-screen terminal apps in pure Dart: a **Model–Update–View** architecture, 28 components, prompts and forms, and styling in the manner of [Lipgloss](https://github.com/charmbracelet/lipgloss).
 
 **📖 [Documentation & component gallery](https://dart-tui.vercel.app)** — browse every component, block and guide with live previews.
 
@@ -37,18 +37,21 @@ For versions, platforms and releases, see [MAINTENANCE.md](MAINTENANCE.md).
 
 - **Model–Update–View** — same architecture as Elm and Bubble Tea; pure, testable state
 - **Async commands** (`Cmd`) for timers, HTTP, subprocesses, and any async work
-- **27 ready-made components** — spinners, progress bars, text inputs, tables, trees, multi-select, list with fuzzy filter, tabbed views, charts, in-line cursor, and more — plus huh-style forms
+- **28 ready-made components** — spinners, progress bars, text inputs, tables, trees, multi-select, list with fuzzy filter, tabbed views, charts, in-line cursor, and more — plus huh-style forms
 - **Overlays** — modals that hold any model, dialogs with buttons, stacked toasts, and a command palette, drawn over your app
 - **App chrome** — split panes, a scrollbar, a status bar and clickable zones
-- **Rows and columns** — `Layout` splits the screen into fixed, percent and fill sizes, and tells you which part was clicked
+- **Themes** — one theme styles the components; light, dark, high-contrast, or following the terminal
+- **Markdown and code** — `renderMarkdown()` for READMEs and changelogs, `highlightCode()` for Dart, JSON, YAML, shell and diffs
+- **Images** — PNGs as real pictures in Ghostty (tested) and kitty, as half blocks in other 256-colour terminals, and as alt text elsewhere
+- **Rows and columns** — `CellLayout` splits the screen into fixed, percent and fill sizes, and tells you which part was clicked
 - **Hot reload and an inspector** — `dart_tui dev` keeps the app's state when you save; `dart_tui devtools` shows its messages, commands and frames
-- **One-shot helpers** — `promptSelect` / `promptConfirm` / `promptInput`, plus gum-style `filter`, `spin`, and `pager`
+- **One-shot helpers** — `promptSelect` / `promptConfirm` / `promptInput`, plus gum-style `filter`, `spin`, `pager` and `format`
 - **Spring animation** — harmonica-style damped-spring easing for smooth progress, scroll, and cursor motion
 - **Readline editing keys** — emacs bindings in text input & area (`ctrl+a/e/b/f/w`, `alt`-word motion, `ctrl+w`)
 - **File logging** — `FileLog` writes diagnostics to a file without corrupting the rendered UI
 - **Lipgloss-inspired styling** — true-color RGB, borders with titles, padding, word-wrap, gradients, SGR attributes
 - **Style utilities** — `getWidth()`, `getHeight()`, `truncate()`, `truncateLeft()`, per-side border flags, `tabWidth`, `marginBackground`
-- **Style inheritance** — `Style.inherit(parent)` fills unset fields; `CompleteColor` for per-profile color downgrade
+- **Style inheritance** — `Style.inherit(parent)` fills what the child leaves unset; a colour the child sets, in any form, wins; `CompleteColor` for per-profile color downgrade
 - **Canvas compositing** — paint styled blocks at arbitrary (x, y) positions with z-index layering
 - **Diffing renderers** — line-level diff by default; opt-in cell-level diff (`withCellRenderer()`) writes only changed cells
 - **Synchronized updates** (`CSI ?2026`) for terminals that support them
@@ -63,7 +66,7 @@ For versions, platforms and releases, see [MAINTENANCE.md](MAINTENANCE.md).
 ```yaml
 # pubspec.yaml
 dependencies:
-  dart_tui: ^3.5.0
+  dart_tui: ^3.6.0
 ```
 
 ```bash
@@ -102,27 +105,19 @@ final class CounterModel extends Model {
   final int count;
 
   @override
-  Cmd? init() => tick(const Duration(seconds: 1), (_) => _TickMsg());
+  (Model, Cmd?) update(Msg msg) => switch (msg) {
+        KeyPressMsg(key: 'up') => (CounterModel(count: count + 1), null),
+        KeyPressMsg(key: 'down') => (CounterModel(count: count - 1), null),
+        KeyPressMsg(key: 'q' || 'ctrl+c') => (this, () => quit()),
+        _ => (this, null),
+      };
 
   @override
-  (Model, Cmd?) update(Msg msg) {
-    if (msg is _TickMsg) {
-      if (count >= 5) return (this, () => quit());
-      return (CounterModel(count: count + 1),
-          tick(const Duration(seconds: 1), (_) => _TickMsg()));
-    }
-    if (msg is KeyMsg && (msg.key == 'q' || msg.key == 'ctrl+c')) {
-      return (this, () => quit());
-    }
-    return (this, null);
-  }
-
-  @override
-  View view() => newView('Count: $count\n\nPress q to quit.');
+  View view() => newView('Count: $count\n\n↑/↓ change it, q quits.');
 }
-
-final class _TickMsg extends Msg {}
 ```
+
+`update` gets every key as a message and returns the next model. The second value is a command, such as `() => quit()`, a timer or a request: see [Commands](#commands).
 
 ---
 
@@ -172,7 +167,7 @@ Cmd every(Duration d, Msg Function(DateTime) fn)      // repeating, wall-clock a
 Cmd? batch(List<Cmd?> cmds)                           // concurrent
 Cmd? sequence(List<Cmd?> cmds)                        // sequential
 Cmd execProcess(String exe, List<String> args, {...}) // external process
-Cmd requestBackgroundColor()                          // fire OSC 11 query manually
+Msg requestBackgroundColor()                          // fire OSC 11 query manually
 
 // Terminal control
 Msg enterAltScreen()       // switch to alt screen buffer
@@ -209,8 +204,8 @@ Program(
 ```
 
 For an interactive program that explicitly owns terminal input, pass
-`withInput(stdin)`. `Program` restores cooked terminal mode before cancelling
-that subscription during shutdown.
+`withInput(stdin)`. `Program` cancels that subscription before restoring cooked
+terminal mode during shutdown.
 
 ### Inline mode
 
@@ -376,6 +371,24 @@ case BackgroundColorMsg(:final rgb):
   return (MyModel(darkTheme: dark), null);
 ```
 
+### Themes
+
+Pick a theme once and style your components from it. `Theme.auto` follows a light or dark terminal.
+
+```dart
+const theme = Theme.auto; // or Theme.githubLight, Theme.nord, ...
+final list = ListModel(items: items, styles: theme.listStyles);
+final form = Form(groups, styles: theme.formStyles);
+
+@override
+View view() => theme.paint(
+    newView(theme.pane(focused: true).render(list.view().content)));
+```
+
+To switch themes while the app runs, give each component its new styles: `list.withStyles(next.listStyles)`. It keeps the cursor and the rest of the component's state. `paint` is for full-screen apps. See the [guide](https://dart-tui.vercel.app/guides/themes) for all themes and limits.
+
+![themes](https://dart-tui.vercel.app/gifs/themes.gif)
+
 ---
 
 ## Canvas compositing
@@ -400,11 +413,11 @@ return newView(canvas.render());
 Rows and columns that split the screen. A size is `fixed`, `percent` or `fill` (weighted), with an optional `min` and `max`, and rows and columns take a `gap`.
 
 ```dart
-Layout get screen => Layout.column([
-      Layout(header, size: const LayoutSize.fixed(1)),
-      Layout.row(gap: 1, [
-        Layout(list, id: 'list', size: const LayoutSize.percent(30, min: 20)),
-        Layout(detail, id: 'detail'), // fill, the default
+CellLayout get screen => CellLayout.column([
+      CellLayout(header, size: const LayoutSize.fixed(1)),
+      CellLayout.row(gap: 1, [
+        CellLayout(list, id: 'list', size: const LayoutSize.percent(30, min: 20)),
+        CellLayout(detail, id: 'detail'), // fill, the default
       ]),
     ]);
 
@@ -595,22 +608,22 @@ case ModalClosedMsg(id: 'palette', value: PaletteCommand<Action>(value: final ac
 
 ### Split panes, scrollbar, status bar
 
-Four parts for the frame of a full-screen app. They build on [`Layout`](#layout).
+Four parts for the frame of a full-screen app. They build on [`CellLayout`](#layout).
 
 ```dart
-Layout get layout => Layout.column([
+CellLayout get layout => CellLayout.column([
       split.layout(
-        Layout(files),
-        Layout.row([
-          Layout(id: 'text', (w, h) => text.view().content),
-          Layout(
+        CellLayout(files),
+        CellLayout.row([
+          CellLayout(id: 'text', (w, h) => text.view().content),
+          CellLayout(
             id: 'bar',
             size: const LayoutSize.fixed(1),
             (w, h) => scrollbar.follow(text).render(h),
           ),
         ]),
       ),
-      Layout(
+      CellLayout(
         size: const LayoutSize.fixed(1),
         (w, h) => StatusBarModel(
           left: markZone('menu', '[ Menu ]'),
@@ -699,6 +712,45 @@ ViewportModel(content: longText, height: 20, softWrap: true)
 `resize(width, height)` keeps the content and the text at the top. `wordWrap: true` breaks long lines at spaces instead of at any character.
 
 ![pager](https://dart-tui.vercel.app/gifs/pager.gif)
+
+### Markdown and code
+
+`renderMarkdown()` turns markdown into styled text for a given width: tables, task lists, clickable links, highlighted code. `format()` prints it, as plain text in a pipe. `highlightCode()` colours a file or a snippet.
+
+```dart
+final page = ViewportModel(
+  content: renderMarkdown(source, width: 72),
+  width: 72,
+  height: 20,
+);
+
+format(File('CHANGELOG.md').readAsStringSync());
+print(highlightCode(File('pubspec.yaml').readAsStringSync(), language: 'yaml'));
+```
+
+Render it again when the width changes. See the [guide](https://dart-tui.vercel.app/blocks/markdown).
+
+![markdown](https://dart-tui.vercel.app/gifs/markdown.gif)
+
+### Images
+
+`ImageModel` shows a PNG in a program, and `printImage()` prints one from a script. Ghostty and kitty show the real picture (`printImage()` also sends it to iTerm2 and WezTerm), other terminals with 256 colours show half blocks, and the rest the alt text. Real pictures were tested in Ghostty only.
+
+```dart
+// In a program: run its init, pass it every message, put its view in yours.
+final cover = ImageModel(
+  bytes: File('cover.png').readAsBytesSync(),
+  width: 30,
+  alt: 'Album cover',
+);
+
+// In a script. A pipe gets `[image: Album cover]`.
+printImage(File('cover.png').readAsBytesSync(), alt: 'Album cover');
+```
+
+See the [guide](https://dart-tui.vercel.app/blocks/images) for what each terminal gets. This is the version with half blocks:
+
+![image](https://dart-tui.vercel.app/gifs/image.gif)
 
 ### Timer & Stopwatch
 
@@ -867,7 +919,7 @@ See the [guide](https://dart-tui.vercel.app/guides/cli-commands) for the global 
 In plain mode, every one-shot helper and `Form.run` ask plain line questions (`1. a`, `Enter a number: `) and write no escape codes. It is on when you pass `withPlainMode()`, when `DART_TUI_ACCESSIBLE` or `ACCESSIBLE` is set to a true value, or when the helper uses the real stdin and stdout and either is not a terminal (or `TERM=dumb`). `withPlainMode(false)` turns it off. A helper with `withInput` or `withOutput` keeps the terminal UI unless you force plain mode.
 
 ```bash
-printf '2\ny\nAkshay\n' | dart run example/prompts_chain.dart
+printf '2\ny\nAda\n' | dart run example/prompts_chain.dart
 ```
 
 End of input cancels: the helper returns `null`, like `Esc`. A custom `Program` in plain mode draws nothing while it runs and writes its final frame once, as plain text. In tests, use `withPlainMode()` with `withInput` and `withOutput`.
@@ -877,19 +929,25 @@ End of input cancels: the helper returns `null`, like `Esc`. A custom `Program` 
 `package:dart_tui/testing.dart` runs your model in a real `Program`, headless, at a fixed size (80x24 by default) with a pinned colour profile. It does not import a test framework, so it works with `package:test` or any runner.
 
 ```dart
+// test/counter_test.dart, for the counter from the quick start in lib/counter.dart
 import 'package:dart_tui/testing.dart';
+import 'package:my_app/counter.dart';
 import 'package:test/test.dart';
 
-test('counter goes up', () async {
-  final t = TuiTester(CounterModel());
-  addTearDown(t.dispose);
-  await t.press('up');                      // same KeyPressMsg as a keyboard
-  await t.waitFor((screen) => screen.contains('Count: 1'));
-  expectScreen(t.screen, 'test/goldens/counter.txt');
-  final result = await t.quit();            // final model and screen
-  expect((result.model! as CounterModel).count, 1);
-});
+void main() {
+  test('counter goes up', () async {
+    final t = TuiTester(CounterModel());
+    addTearDown(t.dispose);
+    await t.press('up'); // the same KeyPressMsg as from a keyboard
+    await t.waitFor((screen) => screen.contains('Count: 1'));
+    expectScreen(t.screen, 'test/goldens/counter.txt');
+    final result = await t.quit(); // the final model and screen
+    expect((result.model! as CounterModel).count, 1);
+  });
+}
 ```
+
+The first run fails, because there is no golden file yet: `DART_TUI_UPDATE_GOLDENS=1 dart test` writes it.
 
 `TuiTester.run(() => promptSelect([...]))` drives helpers and `Form.run` the same way. Construct programs inside the body, rather than passing a program created earlier. `(await t.done()).value` holds their return value. A golden mismatch throws with the first differing line; run `DART_TUI_UPDATE_GOLDENS=1 dart test` to accept new screens. There is no fake clock: test timers with a short `withTickInterval` and `waitFor`. `CaptureSink` is an in-memory `IOSink` for `withOutput`.
 
@@ -945,18 +1003,52 @@ Field types: `Field.input`, `.password`, `.text` (multiline), `.file`, `.select`
 
 ![form](https://dart-tui.vercel.app/gifs/form.gif)
 
+`Field.date` and `Field.time` ask for a day and a time. `Group.rows` puts fields side by side. `validateAsync` asks a server while the user goes on, and `Form(validate:)` checks fields against each other.
+
+```dart
+final trip = Form(
+  [
+    Group.rows([
+      [
+        Field.date(key: 'departure', title: 'Departure'),
+        Field.date(key: 'return', title: 'Return', optional: true),
+      ],
+      [
+        Field.input(
+          key: 'code',
+          title: 'Gift code',
+          validateAsync: AsyncCheck((code) async =>
+              await exists(code) ? null : 'There is no code $code.'),
+        ),
+      ],
+    ]),
+  ],
+  validate: (v) {
+    final departure = v.get<CalendarDate>('departure')!;
+    final back = v.get<CalendarDate>('return');
+    return {
+      'return': back != null && back.compareTo(departure) < 0
+          ? 'Must be on or after the departure.'
+          : null,
+    };
+  },
+);
+```
+
+![booking](https://dart-tui.vercel.app/gifs/booking.gif)
+
 ---
 
 ## Examples
 
-**[pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade)** is the largest example: a complete app that upgrades the dependencies of a Dart or Flutter project, shows the pubspec diff, runs your tests, and rolls back when something breaks. It is not on pub.dev. Run it from a checkout of this repository:
+**[pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade)** is the largest example: a complete app for upgrading the dependencies of a Dart or Flutter project. Read what an upgrade changes before you take it, apply it, run your tests, and put every file back with one key when something breaks. It is not on pub.dev, and its name may still change:
 
 ```bash
-dart pub global activate --source path apps/pubgrade
+dart pub global activate --source git https://github.com/codenameakshay/dart_tui --git-path apps/pubgrade
 pubgrade    # in the folder with your pubspec.yaml
 ```
 
-There are also 70 single-file examples and two small apps:
+There are also 75 single-file examples and two small apps. (`example/` has one more file, `bench_quick_exit.dart`, which only prints one line and exits for startup benchmarks.)
 
 | Example | What it shows |
 |---------|---------------|
@@ -975,6 +1067,11 @@ There are also 70 single-file examples and two small apps:
 | `tree.dart` | Expandable language/framework tree |
 | `cursor_model.dart` | **CursorModel** — blinking block/underline/bar cursor |
 | `layout.dart` | **Layout** — rows and columns that reflow, with click to focus |
+| `themes.dart` | **Themes** — one theme for a whole app, with a switcher |
+| `markdown.dart` | **Markdown** — a page in a scrollable viewport |
+| `highlight.dart` | **Highlighting** — code in five languages |
+| `image.dart` | **Images** — a picture in a program, or printed with `--print` |
+| `booking.dart` | **Forms** — dates, times, columns, and a check that takes time |
 | `overlays.dart` | **Overlays** — a dialog, a form in a modal, and toasts |
 | `command_palette.dart` | **Command palette** — a made-up git client with every action in it |
 | `app_chrome.dart` | **App chrome** — split panes, scrollbar, status bar, clickable zones |
@@ -1010,7 +1107,7 @@ There are also 70 single-file examples and two small apps:
 | `cli_logger.dart` | `Logger` prompts and progress |
 | `cli_tasks.dart` | `Logger.tasks`, a live task list |
 | `cli_app/notes.dart` | A notes CLI with `CliRunner`, completions and tests |
-| `gmail/main.dart` | A two-pane mail reader with `Layout`. It needs the `gws` CLI |
+| `gmail/main.dart` | A two-pane mail reader with `CellLayout`. It needs the `gws` CLI |
 | `form.dart` | **Forms** — huh-style fields, validation, wizard, dynamic pages |
 | `result.dart` | OutcomeModel returning a value |
 | `isbn_form.dart` | Validated TextInputModel |
@@ -1124,7 +1221,7 @@ make gifs          # builds all kernels, then records every GIF
 make gif EXAMPLE=showcase   # record one
 ```
 
-Requires [VHS](https://github.com/charmbracelet/vhs) and [ffmpeg](https://ffmpeg.org) on your PATH (or at `~/go-packages/bin/vhs` and `~/ffmpeg-local`).
+Requires [VHS](https://github.com/charmbracelet/vhs) and [ffmpeg](https://ffmpeg.org) on your PATH.
 
 ---
 

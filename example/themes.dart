@@ -117,20 +117,23 @@ final class ThemesDemo extends Model {
   }
 
   /// A titled pane that gives its content the cells inside the border.
-  Layout _pane(String title, LayoutSize size, View Function(int w, int h) body,
+  CellLayout _pane(
+          String title, LayoutSize size, View Function(int w, int h) body,
           {int? pane}) =>
-      Layout(
+      CellLayout(
         size: size,
         (w, h) => theme
             .pane(focused: pane == focus)
-            .withBorderTitle(' $title ')
+            // The border colour of some themes is too weak for text.
+            .withBorderTitle(
+                pane == focus ? ' $title ' : theme.muted.render(' $title '))
             .withWidth(max(0, w - 2))
             .withHeight(max(0, h - 2))
             .render(body(max(0, w - 2), max(0, h - 2)).content),
       );
 
-  Layout get _screen => Layout.column([
-        Layout.row(gap: 1, [
+  CellLayout get _screen => CellLayout.column([
+        CellLayout.row(gap: 1, [
           _pane(
             'Theme',
             const LayoutSize.fixed(24),
@@ -141,7 +144,7 @@ final class ThemesDemo extends Model {
               styles: theme.selectListStyles,
             ).view(),
           ),
-          Layout.column(size: const LayoutSize.fill(min: 20), [
+          CellLayout.column(size: const LayoutSize.fill(min: 20), [
             _pane(
                 'Services',
                 const LayoutSize.fill(min: 8),
@@ -156,7 +159,7 @@ final class ThemesDemo extends Model {
           ]),
           _pane('Requests', const LayoutSize.fill(min: 20), _chart),
         ]),
-        Layout(
+        CellLayout(
           size: const LayoutSize.fixed(1),
           (w, h) => theme.muted
               .render(' ↑/↓ theme or row · tab focus · q quit (ctrl+c always)'),

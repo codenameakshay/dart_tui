@@ -1,12 +1,16 @@
 // The parts of a full-screen app together: styled text in a viewport with a
-// scrollbar, and modals and toasts over split panes with clickable zones.
+// scrollbar, modals and toasts over split panes with clickable zones, and a
+// themed form in a modal over a markdown page with a picture.
 // Each part has its own tests. These find faults that only show when one
 // part's output goes through another.
 import 'dart:math';
 
 import 'package:dart_tui/dart_tui.dart';
 import 'package:dart_tui/src/ansi_state.dart';
+import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
+
+import 'png_bytes.dart';
 
 /// A character and what a terminal has switched on for it.
 typedef _Cell = (String text, String style);
@@ -102,11 +106,128 @@ List<_Cell> _visible(Iterable<_Cell> cells) => [
         if (cell.$1.trim().isNotEmpty) cell
     ];
 
+/// A page of markdown under a picture, and a form in a modal over it. Every
+/// colour comes from [theme]; `ctrl+t` takes the next one.
+final class _TripApp extends Model {
+  _TripApp({
+    required this.picture,
+    this.theme = Theme.githubLight,
+    this.width = 0,
+    this.height = 0,
+    ModalModel? modal,
+    this.answer,
+  }) : modal = modal ?? ModalModel(dim: false, styles: theme.modalStyles);
+
+  final ImageModel picture;
+  final Theme theme;
+  final int width, height;
+  final ModalModel modal;
+  final FormValues? answer;
+
+  static const _page = '''
+# यात्रा
+
+| शहर | कीमत |
+|-----|-----:|
+| हिन्दी | १२ |
+| กำ | 7 |
+| Oslo | 40 |
+
+A **bold** word, `code` and [a link](https://example.com).
+''';
+
+  Form get form => Form(
+        [
+          Group.rows([
+            [
+              Field.date(key: 'from', title: 'प्रस्थान'),
+              Field.date(key: 'to', title: 'Return', optional: true),
+            ],
+          ])
+        ],
+        styles: theme.formStyles,
+        validate: (v) {
+          final from = v.get<CalendarDate>('from')!;
+          final to = v.get<CalendarDate>('to');
+          return {
+            'to': to != null && to.compareTo(from) < 0 ? 'Too early.' : null,
+          };
+        },
+      );
+
+  _TripApp _with({
+    Theme? theme,
+    int? width,
+    int? height,
+    ModalModel? modal,
+    FormValues? answer,
+  }) =>
+      _TripApp(
+        picture: picture,
+        theme: theme ?? this.theme,
+        width: width ?? this.width,
+        height: height ?? this.height,
+        modal: modal ?? this.modal,
+        answer: answer ?? this.answer,
+      );
+
+  /// The page without the modal.
+  String get page => CellLayout.column([
+        CellLayout(
+            size: const LayoutSize.fixed(4),
+            (w, h) => theme
+                .pane(focused: true)
+                .withWidth(max(0, w - 2))
+                .withHeight(max(0, h - 2))
+                .render(picture.view().content)),
+        CellLayout((w, h) => ViewportModel(
+              content: renderMarkdown(_page, width: w, hyperlinks: true),
+              width: max(1, w),
+              height: max(1, h),
+            ).view().content),
+      ]).render(width, height);
+
+  @override
+  (Model, Cmd?) update(Msg msg) {
+    if (msg case KeyPressMsg(key: 'ctrl+t')) {
+      final themes = Theme.builtIn;
+      final next = themes[(themes.indexOf(theme) + 1) % themes.length];
+      return (
+        _with(theme: next, modal: modal.withStyles(next.modalStyles)),
+        null
+      );
+    }
+    final (next, cmd) = modal.update(msg);
+    if (modal.captures(msg)) return (_with(modal: next), cmd);
+    switch (msg) {
+      case WindowSizeMsg():
+        return (
+          _with(modal: next, width: msg.width, height: msg.height),
+          cmd,
+        );
+      case KeyPressMsg(key: 'n'):
+        final (opened, openCmd) = next.open(form, id: 'trip', title: 'यात्रा');
+        return (_with(modal: opened), batch([cmd, openCmd]));
+      case ModalClosedMsg(id: 'trip', value: final FormValues values):
+        return (_with(modal: next, answer: values), cmd);
+    }
+    return (_with(modal: next), cmd);
+  }
+
+  @override
+  View view() => theme.paint(modal.over(newView(page)));
+}
+
 void main() {
   setUp(() {
     final profile = Style.defaultProfile;
+    final dark = Style.hasDarkBackground;
     Style.defaultProfile = ColorProfile.trueColor;
-    addTearDown(() => Style.defaultProfile = profile);
+    Style.hasDarkBackground = true;
+    addTearDown(() {
+      Style.defaultProfile = profile;
+      Style.hasDarkBackground = dark;
+    });
   });
 
   test('styled text wraps like plain text and keeps its styles', () {
@@ -126,7 +247,7 @@ void main() {
         expect(rows.map(getWidth), everyElement(lessThanOrEqualTo(width)),
             reason: reason);
         expect(rows.where(_leaks), isEmpty, reason: reason);
-        // Each row alone, because that is how Layout and Canvas place it.
+        // Each row alone, because that is how CellLayout and Canvas place it.
         expect(_visible(rows.expand((row) => _draw(row).single)), wanted,
             reason: reason);
 
@@ -170,9 +291,9 @@ void main() {
       Style.defaultProfile = profile;
       final text =
           ViewportModel(content: _randomText(3).styled, wordWrap: true);
-      final screen = Layout.column([
+      final screen = CellLayout.column([
         SplitPaneModel(ratio: 0.4).layout(
-          Layout((w, h) => [
+          CellLayout((w, h) => [
                 for (var i = 0; i < h; i++)
                   markZone(
                       'row:$i',
@@ -180,8 +301,8 @@ void main() {
                           .withWidth(w)
                           .render('item $i 日本')),
               ].join('\n')),
-          Layout.row([
-            Layout((w, h) => Style(
+          CellLayout.row([
+            CellLayout((w, h) => Style(
                   border: Border.rounded,
                   borderForeground: const RgbColor(90, 90, 200),
                   isBold: true,
@@ -189,13 +310,13 @@ void main() {
                   height: max(0, h - 2),
                 ).render(
                     text.resize(max(1, w - 2), max(1, h - 2)).view().content)),
-            Layout(
+            CellLayout(
               size: const LayoutSize.fixed(1),
               (w, h) => ScrollbarModel().follow(text.resize(20, h)).render(h),
             ),
           ]),
         ),
-        Layout(
+        CellLayout(
           size: const LayoutSize.fixed(1),
           (w, h) =>
               StatusBarModel(left: markZone('menu', '[Menu]'), right: '12:4')
@@ -274,4 +395,128 @@ void main() {
       expect(compared, greaterThan(20));
     });
   }
+
+  for (final protocol in [ImageProtocol.halfBlocks, ImageProtocol.kitty]) {
+    test('a themed form in a modal over markdown and a picture ($protocol)',
+        () {
+      final picture = ImageModel(
+        bytes: solidPng(8, 4, [200, 80, 10]),
+        width: 4,
+        alt: 'Orange',
+        protocol: protocol,
+      );
+      final isKitty = protocol == ImageProtocol.kitty;
+      expect(picture.init(), isKitty ? isNotNull : isNull);
+      expect(picture.dispose(), isKitty ? isNotNull : isNull);
+      Model app = _TripApp(picture: picture);
+      _TripApp trip() => app as _TripApp;
+      void send(Msg msg) => app = app.update(msg).$1;
+
+      send(WindowSizeMsg(80, 24));
+      send(keyPressFor('n'));
+      for (final digit in '20270314'.split('')) {
+        send(keyPressFor(digit));
+      }
+      final themes = <String>{};
+      final looks = <String, String>{};
+      var compared = 0;
+      for (var i = 0; i < Theme.builtIn.length; i++) {
+        themes.add(trip().theme.name);
+        for (final (width, height) in [(80, 24), (31, 12), (9, 5), (1, 1)]) {
+          send(WindowSizeMsg(width, height));
+          final reason = '${trip().theme.name}, $width x $height';
+          final view = app.view();
+          final rows = view.content.split('\n');
+          expect(rows, hasLength(height), reason: reason);
+          expect(rows.map(getWidth), everyElement(width), reason: reason);
+          expect(rows.where(_leaks), isEmpty, reason: reason);
+
+          // Rows without the modal are the page, with its colours.
+          final rect = trip().modal.rect!;
+          final drawn = _draw(view.content), page = _draw(trip().page);
+          for (var y = 0; y < height; y++) {
+            if (y >= rect.y && y < rect.bottom) continue;
+            expect(drawn[y], page[y], reason: '$reason, row $y');
+            compared++;
+          }
+          if (width == 80) {
+            looks[trip().theme.name] = view.content;
+            // Theme.paint colours every theme but auto, which stays bare.
+            final painted = trip().theme != Theme.auto;
+            expect(view.backgroundColor, painted ? isNotNull : isNull,
+                reason: reason);
+            expect(view.foregroundColor, painted ? isNotNull : isNull,
+                reason: reason);
+            // The picture is drawn, not its alt text or nothing.
+            expect(stripAnsi(trip().page), isNot(contains('Orange')),
+                reason: reason);
+            expect(trip().page, contains(isKitty ? '\u{10eeee}' : '▀'),
+                reason: reason);
+            final text = stripAnsi(view.content);
+            expect(text, contains('2027-03-14'), reason: reason);
+            // The table is behind the modal or next to it, and its lines are
+            // one below the other, whatever the script.
+            final table = stripAnsi(trip().page)
+                .split('\n')
+                .where((row) => row.contains('│'))
+                .where((row) => row.contains(RegExp('हिन्दी|กำ|Oslo')))
+                .map((row) => getWidth(row.substring(0, row.indexOf('│'))));
+            expect(table, hasLength(3), reason: reason);
+            // Terminals draw the Hindi word in five cells, then a space.
+            expect(table.toSet(), {6}, reason: reason);
+            // The open modal has the border of the new theme.
+            final box = trip().theme.modalStyles.box.render('x');
+            expect(drawn[rect.y], contains(_draw(box).first[1]),
+                reason: reason);
+          }
+        }
+        send(keyPressFor('ctrl+t'));
+      }
+      expect(themes, hasLength(Theme.builtIn.length));
+      // On a dark terminal, auto has the colours of catppuccin.
+      expect(looks['auto'], looks['catppuccin']);
+      expect(looks.values.toSet(), hasLength(Theme.builtIn.length - 1));
+      expect(compared, greaterThan(50));
+    });
+  }
+
+  test('the same app in a program: a rule, a theme switch, the answer',
+      () async {
+    final t = TuiTester(
+      _TripApp(
+        picture: ImageModel(
+          bytes: solidPng(8, 4, [200, 80, 10]),
+          width: 4,
+          protocol: ImageProtocol.halfBlocks,
+        ),
+      ),
+    );
+    addTearDown(t.dispose);
+    await t.waitFor((screen) => screen.contains('Oslo'));
+    await t.press('n');
+    await t.type('20270314');
+    await t.press('tab');
+    await t.type('20270301');
+    await t.press('enter');
+    await t.waitFor((screen) => screen.contains('Too early.'));
+    expect(t.screen, contains('Return'));
+    await t.press('ctrl+t');
+    await t.resize(1, 1);
+    await t.resize(80, 24);
+    expect(t.screen, contains('Too early.'));
+    for (var day = 1; day < 21; day++) {
+      await t.press('up');
+    }
+    await t.press('enter');
+    final app = await _closed(t);
+    expect(app.answer!.get<CalendarDate>('from'), CalendarDate(2027, 3, 14));
+    expect(app.answer!.get<CalendarDate>('to'), CalendarDate(2027, 3, 21));
+    expect(app.theme, isNot(Theme.githubLight));
+  });
+}
+
+/// Waits until the modal of [t] is closed, quits, and returns the app.
+Future<_TripApp> _closed(TuiTester t) async {
+  await t.waitFor((screen) => !screen.contains('Return'));
+  return (await t.quit()).model! as _TripApp;
 }

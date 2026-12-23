@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:dart_tui/dart_tui.dart';
+import 'package:dart_tui/src/prompts.dart' show promptSummaryKey;
 import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
 
@@ -58,12 +60,13 @@ void main() {
               for (final cell in cells) {
                 expect(cell.dim, isFalse,
                     reason:
-                        '$component, ${profile.name}: "${cell.char}" is dim');
+                        '$component, ${profile.name}: "${cell.char}" is faint');
                 expect(
-                  _contrast(cell.foreground, cell.background),
+                  _seen(cell),
                   greaterThanOrEqualTo(_isLine(cell.char) ? line : text),
                   reason: '$component, ${profile.name}: "${cell.char}" is '
-                      '${_hex(cell.foreground)} on ${_hex(cell.background)}',
+                      '${_hex(cell.foreground)} on ${_hex(cell.background)}'
+                      '${cell.dim ? ', faint' : ''}',
                 );
               }
             });
@@ -73,43 +76,374 @@ void main() {
     }
   });
 
-  test(
-      'modal, dialog, toasts, palette, status bar, scrollbar and split pane '
-      'keep the contrast in the older dark themes', () {
-    // Roles of these themes that are below the limits on their own background.
-    // People know the colours, so they stay.
+  test('the older dark themes keep their contrast in every component', () {
+    // Colours of these themes that are below the limits on their own
+    // background, and how far. People know the colours, so they stay.
+    // Border-only entries apply only to lines, never to text.
     final known = {
-      Theme.catppuccin: [Theme.catppuccin.border],
-      Theme.nord: [Theme.nord.muted, Theme.nord.border, Theme.nord.error],
-      Theme.dracula: [Theme.dracula.muted],
+      Theme.catppuccin: (
+        text: <RgbColor, double>{},
+        line: {
+          const RgbColor(88, 91, 112): 2.45, // border
+        },
+      ),
+      Theme.nord: (
+        text: {
+          const RgbColor(123, 136, 161): 3.49, // muted
+          const RgbColor(191, 97, 106): 3.05, // error
+        },
+        line: {
+          const RgbColor(76, 86, 106): 1.69, // border
+        },
+      ),
+      Theme.dracula: (
+        text: {
+          const RgbColor(98, 114, 164): 3.02, // muted
+        },
+        line: {
+          const RgbColor(98, 114, 164): 3.02, // border
+        },
+      ),
     };
-    for (final MapEntry(key: theme, value: weak) in known.entries) {
-      final colors = {for (final style in weak) style.foregroundRgb};
+    known.forEach((theme, weak) {
       final background = theme.base.backgroundRgb!;
       // The description is information, so it is not in a weak role.
       final description = _overlays(theme)['palette']!
           .split('\n')
           .firstWhere((line) => stripAnsi(line).contains('about'));
       for (final cell in _cells(description, theme, background, true)) {
-        expect(_contrast(cell.foreground, cell.background),
-            greaterThanOrEqualTo(4.5),
-            reason: theme.name);
         expect(cell.dim, isFalse, reason: theme.name);
+        expect(_seen(cell), greaterThanOrEqualTo(4.5), reason: theme.name);
       }
-      _overlays(theme).forEach((component, view) {
+      _views(theme).forEach((component, view) {
         final cells = _cells(view, theme, background, true).toList();
         expect(cells, isNotEmpty, reason: component);
         for (final cell in cells) {
-          if (colors.contains(cell.foreground)) continue;
+          final isLine = _isLine(cell.char);
+          final floor = isLine
+              ? (weak.line[cell.foreground] ?? 3.0)
+              : (weak.text[cell.foreground] ?? 4.5);
+          expect(cell.dim, isFalse,
+              reason: '${theme.name}, $component: "${cell.char}" is faint');
           expect(
-            _contrast(cell.foreground, cell.background),
-            greaterThanOrEqualTo(_isLine(cell.char) ? 3.0 : 4.5),
+            _seen(cell),
+            greaterThanOrEqualTo(floor),
             reason: '${theme.name}, $component: "${cell.char}" is '
-                '${_hex(cell.foreground)} on ${_hex(cell.background)}',
+                '${_hex(cell.foreground)} on ${_hex(cell.background)}'
+                '${cell.dim ? ', faint' : ''}',
           );
         }
       });
+    });
+  });
+
+  test('text that must look different is faint only without colours', () async {
+    // Everything that would look like other text with NO_COLOR.
+    Map<String, String> views(
+            InputStyles input,
+            TextAreaStyles area,
+            CursorStyles cursor,
+            CommandPaletteStyles palette,
+            FullListStyles list,
+            FormStyles form) =>
+        {
+          'list description': ListModel(items: const [
+            ListItem(title: 'a'),
+            ListItem(title: 'b', description: 'x'),
+          ], styles: list)
+              .view()
+              .content
+              .split('\n')
+              .firstWhere((line) => stripAnsi(line).trim() == 'x'),
+          'form placeholder': Form([
+            Group([Field.input(key: 'k', title: 'K', placeholder: 'x')]),
+          ], styles: form)
+              .view()
+              .content
+              .split('\n')
+              .firstWhere((line) => stripAnsi(line).trim() == 'x'),
+          'placeholder':
+              TextInputModel(placeholder: 'x', focused: false, styles: input)
+                  .view()
+                  .content,
+          'text area placeholder':
+              TextAreaModel(placeholder: 'x', focused: false, styles: area)
+                  .view()
+                  .content,
+          'suggestion': TextInputModel(
+                  value: 'd',
+                  cursorPos: 1,
+                  suggestions: const ['dx'],
+                  styles: input)
+              .view()
+              .content,
+          'blurred cursor':
+              CursorModel(focused: false, styles: cursor).view().content,
+          'palette placeholder': CommandPaletteModel<int>(
+            commands: const [PaletteCommand('on')],
+            placeholder: 'x',
+            styles: palette,
+          ).view().content.split('\n').first,
+          'disabled command': CommandPaletteModel<int>(commands: const [
+            PaletteCommand('on'),
+            PaletteCommand('x', enabled: false),
+          ], styles: palette)
+              .view()
+              .content
+              .split('\n')
+              .firstWhere((line) => stripAnsi(line).contains(' x')),
+        };
+    final sets = <String, Map<String, String>>{};
+    for (final profile in ColorProfile.values) {
+      Style.defaultProfile = profile;
+      Style.hasDarkBackground = true;
+      sets['defaults'] = views(
+          InputStyles.defaults,
+          TextAreaStyles.defaults,
+          CursorStyles.defaults,
+          CommandPaletteStyles.defaults,
+          FullListStyles.defaults,
+          FormStyles.defaults);
+      sets['light defaults'] = views(
+          InputStyles.light,
+          TextAreaStyles.light,
+          CursorStyles.defaults,
+          CommandPaletteStyles.light,
+          FullListStyles.light,
+          FormStyles.light);
+      for (final theme in Theme.builtIn) {
+        sets[theme.name] = views(
+            theme.inputStyles,
+            theme.textAreaStyles,
+            theme.cursorStyles,
+            theme.commandPaletteStyles,
+            theme.listStyles,
+            theme.formStyles);
+      }
+      Style.hasDarkBackground = false;
+      sets['auto light'] = views(
+          Theme.auto.inputStyles,
+          Theme.auto.textAreaStyles,
+          Theme.auto.cursorStyles,
+          Theme.auto.commandPaletteStyles,
+          Theme.auto.listStyles,
+          Theme.auto.formStyles);
+      sets.forEach((name, views) => views.forEach((part, view) {
+            final cell =
+                _cellsOf(view).lastWhere((c) => c.char == 'x' || c.char == '█');
+            expect(cell.dim, profile == ColorProfile.noColor,
+                reason: '$name, $part, ${profile.name}');
+          }));
     }
+    Style.hasDarkBackground = true;
+
+    // The answer of a finished prompt is faint only without colours.
+    for (final profile in ColorProfile.values) {
+      final t = TuiTester.run(
+        () => runZoned(
+          () => promptConfirm('ok?'),
+          zoneValues: {promptSummaryKey: true},
+        ),
+        profile: profile,
+      );
+      addTearDown(t.dispose);
+      await t.press('y');
+      await t.done();
+      final cell = _cellsOf(t.styledScreen).lastWhere((c) => c.char == 'Y');
+      expect(cell.dim, profile == ColorProfile.noColor,
+          reason: 'prompt answer, ${profile.name}');
+    }
+  });
+
+  test('faintWithoutColour handles custom styles and profile fallbacks', () {
+    String renderPlaceholder(Style style) => TextInputModel(
+            placeholder: 'x',
+            focused: false,
+            styles: InputStyles(placeholder: style))
+        .view()
+        .content;
+
+    // Styles without a text colour, or that decide faint themselves, stay as
+    // they are.
+    Style.defaultProfile = ColorProfile.noColor;
+    for (final style in [
+      const Style(),
+      const Style(backgroundRgb: RgbColor(1, 2, 3)),
+      const Style(foregroundRgb: RgbColor(1, 2, 3), isDim: false),
+      const Style(foregroundComplete: CompleteColor()),
+    ]) {
+      expect(_cellsOf(renderPlaceholder(style)).single.dim, isFalse,
+          reason: 'noColor: $style');
+    }
+
+    Style.defaultProfile = ColorProfile.trueColor;
+    expect(
+      _cellsOf(renderPlaceholder(
+              const Style(foregroundRgb: RgbColor(1, 2, 3), isDim: true)))
+          .single
+          .dim,
+      isTrue,
+    );
+    expect(
+      _cellsOf(renderPlaceholder(const Style(
+              foregroundRgb: RgbColor(1, 2, 3), profile: ColorProfile.noColor)))
+          .single
+          .dim,
+      isTrue,
+    );
+
+    // A CompleteColor that has no value for the active profile writes no text
+    // colour, so it becomes faint there.
+    const onlyTrueColor =
+        Style(foregroundComplete: CompleteColor(trueColor: RgbColor(1, 2, 3)));
+    const onlyAnsi = Style(foregroundComplete: CompleteColor(ansi: 8));
+    for (final profile in ColorProfile.values) {
+      Style.defaultProfile = profile;
+      expect(_cellsOf(renderPlaceholder(onlyTrueColor)).single.dim,
+          profile != ColorProfile.trueColor,
+          reason: 'onlyTrueColor, ${profile.name}');
+      expect(_cellsOf(renderPlaceholder(onlyAnsi)).single.dim,
+          profile != ColorProfile.ansi,
+          reason: 'onlyAnsi, ${profile.name}');
+    }
+  });
+
+  test('a match in a disabled command is faint too without colours', () {
+    List<_RawCell> disabledMatchRow(CommandPaletteStyles styles) {
+      final palette = CommandPaletteModel<int>(
+        commands: const [PaletteCommand('ab', enabled: false)],
+        styles: styles,
+      ).update(keyPressFor('a')).$1;
+      final line = palette
+          .view()
+          .content
+          .split('\n')
+          .firstWhere((l) => stripAnsi(l).contains('ab'));
+      return _cellsOf(line);
+    }
+
+    Style.defaultProfile = ColorProfile.noColor;
+    final noColorRow = disabledMatchRow(CommandPaletteStyles.defaults);
+    expect(noColorRow.firstWhere((c) => c.char == 'a').dim, isTrue);
+    expect(noColorRow.firstWhere((c) => c.char == 'a').underline, isTrue);
+    expect(noColorRow.firstWhere((c) => c.char == 'b').dim, isTrue);
+  });
+
+  test('16 colours keep placeholders, suggestions and disabled commands apart',
+      () {
+    Style.defaultProfile = ColorProfile.ansi;
+    // Muted and normal text can land in the same slot, and then need another
+    // attribute.
+    Object attrsOf(_RawCell c) => (
+          c.foreground,
+          c.bold,
+          c.dim,
+          c.italic,
+          c.reverse,
+          c.underline,
+        );
+    void check(String name, InputStyles input, TextAreaStyles area,
+        CommandPaletteStyles palette) {
+      final typedInput = TextInputModel(
+              value: 'd',
+              cursorPos: 1,
+              suggestions: const ['dx'],
+              styles: input)
+          .view()
+          .content;
+      final inputCells = _cellsOf(typedInput);
+      expect(
+        attrsOf(inputCells.lastWhere((c) => c.char == 'x')),
+        isNot(attrsOf(inputCells.firstWhere((c) => c.char == 'd'))),
+        reason: '$name input suggestion',
+      );
+      final inputPlaceholder =
+          TextInputModel(placeholder: 'x', focused: false, styles: input)
+              .view()
+              .content;
+      expect(
+        attrsOf(_cellsOf(inputPlaceholder).single),
+        isNot(attrsOf(inputCells.firstWhere((c) => c.char == 'd'))),
+        reason: '$name input placeholder',
+      );
+      final areaText = TextAreaModel(value: 'x', styles: area).view().content;
+      final areaPlaceholder =
+          TextAreaModel(placeholder: 'x', focused: false, styles: area)
+              .view()
+              .content;
+      expect(
+        attrsOf(_cellsOf(areaPlaceholder).single),
+        isNot(attrsOf(_cellsOf(areaText).single)),
+        reason: '$name text area placeholder',
+      );
+      final paletteEmpty = CommandPaletteModel<int>(
+        commands: const [
+          PaletteCommand('sel'),
+          PaletteCommand('on'),
+          PaletteCommand('off', enabled: false),
+        ],
+        placeholder: 'x',
+        styles: palette,
+      );
+      final emptyLines = paletteEmpty.view().content.split('\n');
+      final typedLines =
+          paletteEmpty.update(keyPressFor('x')).$1.view().content.split('\n');
+      expect(
+        attrsOf(_cellsOf(emptyLines.first).lastWhere((c) => c.char == 'x')),
+        isNot(attrsOf(
+            _cellsOf(typedLines.first).lastWhere((c) => c.char == 'x'))),
+        reason: '$name palette placeholder',
+      );
+      final onLine =
+          emptyLines.firstWhere((l) => stripAnsi(l).contains('  on'));
+      final offLine =
+          emptyLines.firstWhere((l) => stripAnsi(l).contains('  off'));
+      expect(
+        attrsOf(_cellsOf(offLine).firstWhere((c) => c.char == 'o')),
+        isNot(attrsOf(_cellsOf(onLine).firstWhere((c) => c.char == 'o'))),
+        reason: '$name palette disabled command',
+      );
+    }
+
+    Style.hasDarkBackground = true;
+    check('dark defaults', InputStyles.defaults, TextAreaStyles.defaults,
+        CommandPaletteStyles.defaults);
+    check('light defaults', InputStyles.light, TextAreaStyles.light,
+        CommandPaletteStyles.light);
+    for (final theme in Theme.builtIn) {
+      check(theme.name, theme.inputStyles, theme.textAreaStyles,
+          theme.commandPaletteStyles);
+    }
+    Style.hasDarkBackground = false;
+    check('auto light', Theme.auto.inputStyles, Theme.auto.textAreaStyles,
+        Theme.auto.commandPaletteStyles);
+  });
+
+  test('default styles are at least 3:1 on the background they are for', () {
+    // Decoration that is weaker.
+    const known = {
+      'dark scrollbar 2': 2.30, // the track of a scrollbar, on black
+    };
+    void check(String name, Style style, RgbColor background) {
+      final cell = _cells(style.withInline(true).render('x'), Theme.auto,
+              background, background == const RgbColor(0, 0, 0))
+          .single;
+      expect(cell.dim, isFalse, reason: '$name is faint');
+      expect(_seen(cell), greaterThanOrEqualTo(known[name] ?? 3.0),
+          reason: '$name is ${_hex(cell.foreground)} on '
+              '${_hex(cell.background)}${cell.dim ? ', faint' : ''}');
+    }
+
+    _defaults(dark: true).forEach((name, styles) {
+      for (final (i, style) in styles.indexed) {
+        check('dark $name $i', style, const RgbColor(0, 0, 0));
+      }
+    });
+    _defaults(dark: false).forEach((name, styles) {
+      for (final (i, style) in styles.indexed) {
+        check('light $name $i', style, const RgbColor(255, 255, 255));
+      }
+    });
   });
 
   test('256 colours never use the 16 that a terminal can repaint', () {
@@ -196,6 +530,217 @@ void main() {
         expect(row.firstWhere((c) => c.char == 'r').foreground, isNot(accent),
             reason: theme.name);
       }
+    }
+  });
+
+  test('16 colours keep muted text apart from normal text', () {
+    Style.defaultProfile = ColorProfile.ansi;
+    int slot(Style style) {
+      final code = int.parse(
+          RegExp(r'\x1b\[(3[0-7]|9[0-7])m').firstMatch(style.render('x'))![1]!);
+      return code >= 90 ? code - 82 : code - 30;
+    }
+
+    for (final dark in [true, false]) {
+      final list = FullListStyles.forDarkBackground(dark);
+      final form = FormStyles.forDarkBackground(dark);
+      final input = InputStyles.forDarkBackground(dark);
+      final area = TextAreaStyles.forDarkBackground(dark);
+      final palette = CommandPaletteStyles.forDarkBackground(dark);
+      for (final (name, muted, text) in [
+        ('list description', list.description, list.normalTitle),
+        ('list status', list.statusBar, list.normalTitle),
+        ('list without results', list.noResults, list.normalTitle),
+        ('form description', form.description, form.title),
+        ('form help', form.help, form.title),
+        ('input label', input.label, input.text),
+        ('input placeholder', input.placeholder, input.text),
+        ('input suggestion', input.suggestion, input.text),
+        ('text area placeholder', area.placeholder, area.text),
+        ('palette placeholder', palette.placeholder, palette.query),
+        ('palette disabled', palette.disabled, palette.title),
+        ('palette description', palette.description, palette.title),
+        ('palette without results', palette.noResults, palette.title),
+        if (dark) ...[
+          ('help', HelpStyles.dark.description, list.normalTitle),
+          ('tabs', TabsStyles.defaults.inactiveTab, list.normalTitle),
+          (
+            'multi select',
+            MultiSelectStyles.defaults.statusBar,
+            MultiSelectStyles.defaults.normalItem
+          ),
+          (
+            'progress',
+            ProgressStyles.defaults.label,
+            ProgressStyles.defaults.percent
+          ),
+          ('dialog', DialogStyles.defaults.button, list.normalTitle),
+        ],
+      ]) {
+        expect(slot(muted), isNot(slot(text)),
+            reason: '${dark ? 'dark' : 'light'} $name');
+      }
+
+      // What is drawn on the selected row and on the status bar has another
+      // slot than their background.
+      final bar = StatusBarStyles.forDarkBackground(dark);
+      int background(Style style) {
+        final code = int.parse(RegExp(r'\x1b\[(4[0-7]|10[0-7])m')
+            .firstMatch(style.render('x'))![1]!);
+        return code >= 100 ? code - 92 : code - 40;
+      }
+
+      for (final (name, style, row) in [
+        ('selected title', palette.selected, palette.selected),
+        ('key hint', palette.keyHint, palette.selected),
+        ('match', palette.match, palette.selected),
+        ('group', palette.group, palette.selected),
+        ('status bar', bar.bar, bar.bar),
+        ('hint', bar.hints.description, bar.bar),
+      ]) {
+        expect(_contrast(_palette(slot(style)), _palette(background(row))),
+            greaterThanOrEqualTo(2.9),
+            reason: '${dark ? 'dark' : 'light'} $name');
+      }
+      // The blue and the grey of real terminals are much closer than here.
+      if (dark) {
+        for (final (style, row) in [
+          (palette.keyHint, palette.selected),
+          (bar.hints.description, bar.bar),
+        ]) {
+          expect(background(row), 4);
+          expect(slot(style), isNot(8));
+        }
+      }
+    }
+
+    // auto has one slot for light and dark, and the muted text of
+    // high-contrast-light is black on purpose.
+    for (final theme in Theme.builtIn) {
+      if (theme == Theme.auto || theme == Theme.highContrastLight) continue;
+      expect(slot(theme.muted), isNot(slot(theme.base)), reason: theme.name);
+    }
+  });
+
+  test('a default style with another colour shows it at 16 colours', () {
+    Style.defaultProfile = ColorProfile.ansi;
+    const red = RgbColor(255, 0, 0);
+    const blue = RgbColor(0, 0, 255);
+    final description = HelpStyles.defaults.description;
+    expect(description.foregroundComplete, isNotNull);
+    expect(description.foregroundColorRgb(255, 0, 0).render('x'),
+        '\x1b[91mx\x1b[0m');
+    // An RGB colour wins over a 256-colour one, in every profile. So this is
+    // the old colour, but without its slot.
+    expect(description.foregroundColor256(196).render('x'),
+        Style(foregroundRgb: description.foregroundRgb).render('x'));
+
+    void check(String name, Style style) {
+      // Check two distinct 16-colour targets so styles already mapped to red
+      // (slot 9) cannot pass while keeping their old slot.
+      for (final color in const [red, blue]) {
+        final adaptive = AdaptiveColor(light: color, dark: color);
+        if (style.foregroundRgb != null) {
+          expect(
+              _cellsOf(style
+                      .copyWith(foregroundRgb: color)
+                      .withBorder(Border.none)
+                      .render('x'))
+                  .single
+                  .foreground,
+              color,
+              reason: '$name fg $color');
+        }
+        if (style.adaptiveForeground != null) {
+          expect(
+              _cellsOf(style
+                      .withAdaptiveForeground(adaptive)
+                      .withBorder(Border.none)
+                      .render('x'))
+                  .single
+                  .foreground,
+              color,
+              reason: '$name adaptive fg $color');
+        }
+        if (style.backgroundRgb != null) {
+          expect(
+              _cellsOf(style
+                      .copyWith(backgroundRgb: color)
+                      .withBorder(Border.none)
+                      .render('x'))
+                  .single
+                  .background,
+              color,
+              reason: '$name bg $color');
+        }
+        if (style.adaptiveBackground != null) {
+          expect(
+              _cellsOf(style
+                      .withAdaptiveBackground(adaptive)
+                      .withBorder(Border.none)
+                      .render('x'))
+                  .single
+                  .background,
+              color,
+              reason: '$name adaptive bg $color');
+        }
+      }
+    }
+
+    for (final dark in [true, false]) {
+      _defaults(dark: dark).forEach((name, styles) {
+        for (final style in styles) {
+          check(name, style);
+        }
+      });
+    }
+    for (final style in ChartStyles.defaults.series) {
+      check('chart series', style);
+    }
+    for (final theme in Theme.builtIn) {
+      for (final style in [
+        theme.base,
+        theme.muted,
+        theme.accent,
+        theme.highlight,
+        theme.success,
+        theme.warning,
+        theme.error,
+        theme.border,
+        theme.focusBorder,
+      ]) {
+        check(theme.name, style);
+      }
+    }
+  });
+
+  test('default styles name slots for 16 colours only', () {
+    for (final dark in [true, false]) {
+      _defaults(dark: dark).forEach((name, styles) {
+        for (final style in styles) {
+          final complete = style.foregroundComplete;
+          final behind = style.backgroundComplete;
+          expect((
+            complete?.trueColor,
+            complete?.ansi256,
+            behind?.trueColor,
+            behind?.ansi256
+          ), (
+            null,
+            null,
+            null,
+            null
+          ), reason: name);
+          if (complete != null) {
+            expect(style.foregroundRgb ?? style.adaptiveForeground, isNotNull,
+                reason: name);
+          }
+          if (behind != null) {
+            expect(style.backgroundRgb ?? style.adaptiveBackground, isNotNull,
+                reason: name);
+          }
+        }
+      });
     }
   });
 
@@ -1280,6 +1825,23 @@ void main() {
       expect(t.isRunning, isTrue);
     });
 
+    test('the titles of panes without focus are muted, not the border',
+        () async {
+      final t = TuiTester(ThemesDemo(),
+          width: 100, height: 20, profile: ColorProfile.trueColor);
+      addTearDown(t.dispose);
+      while ((t.model! as ThemesDemo).theme != Theme.nord) {
+        await t.press('down');
+      }
+      final top = _cellsOf(t.styledScreen.split('\n').first);
+      final title = top.indexWhere((c) => c.char == 'v');
+      expect(top[title].foreground, Theme.nord.muted.foregroundRgb);
+      final after = top.skip(title).firstWhere((c) => c.char == '─');
+      expect(after.foreground, Theme.nord.border.foregroundRgb);
+      final focused = top.firstWhere((c) => c.char == 'T');
+      expect(focused.foreground, Theme.nord.focusBorder.foregroundRgb);
+    });
+
     test('fits every size, down to nothing', () async {
       final t = TuiTester(ThemesDemo(), width: 100, height: 20);
       addTearDown(t.dispose);
@@ -1779,6 +2341,132 @@ bool _isLine(String char) {
 int _packed(RgbColor c) => c.r << 16 | c.g << 8 | c.b;
 
 String _hex(RgbColor c) => '#${_packed(c).toRadixString(16).padLeft(6, '0')}';
+
+/// The contrast of [cell] as terminals draw it. For faint text, Windows
+/// Terminal halves the brightness, and xterm.js mixes the text with the
+/// background: this takes the worse of the two.
+double _seen(_Cell cell) {
+  final (:foreground, :background, :dim, char: _) = cell;
+  if (!dim) return _contrast(foreground, background);
+  return math.min(
+    _contrast(blend(foreground, const RgbColor(0, 0, 0), 0.5), background),
+    _contrast(blend(foreground, background, 0.5), background),
+  );
+}
+
+/// The default styles of the components that have any, in the order of their
+/// fields. Only some have a version for light backgrounds.
+Map<String, List<Style>> _defaults({required bool dark}) {
+  final help = HelpStyles.forDarkBackground(dark);
+  final list = FullListStyles.forDarkBackground(dark);
+  final input = InputStyles.forDarkBackground(dark);
+  final area = TextAreaStyles.forDarkBackground(dark);
+  final palette = CommandPaletteStyles.forDarkBackground(dark);
+  final bar = StatusBarStyles.forDarkBackground(dark);
+  final form = FormStyles.forDarkBackground(dark);
+  const select = ListStyles.defaults, multi = MultiSelectStyles.defaults;
+  const tabs = TabsStyles.defaults, table = TableStyles.defaults;
+  const tree = TreeStyles.defaults, cursor = CursorStyles.defaults;
+  const progress = ProgressStyles.defaults, dialog = DialogStyles.defaults;
+  const scrollbar = ScrollbarStyles.defaults, split = SplitPaneStyles.defaults;
+  return {
+    'help': [help.title, help.key, help.description, help.separator],
+    'list': [
+      list.title,
+      list.selectedTitle,
+      list.normalTitle,
+      list.description,
+      list.cursor,
+      list.filterPrompt,
+      list.filterInput,
+      list.statusBar,
+      list.noResults,
+    ],
+    'input': [
+      input.label,
+      input.focusedLabel,
+      input.text,
+      input.placeholder,
+      input.suggestion,
+    ],
+    'text area': [area.text, area.placeholder],
+    'palette': [
+      palette.prompt,
+      palette.query,
+      palette.placeholder,
+      palette.rule,
+      palette.group,
+      palette.title,
+      palette.selected,
+      palette.disabled,
+      palette.match,
+      palette.keyHint,
+      palette.description,
+      palette.noResults,
+    ],
+    'status bar': [bar.bar],
+    'form': [
+      form.title,
+      form.activeTitle,
+      form.description,
+      form.error,
+      form.cursor,
+      form.option,
+      form.selectedOption,
+      form.checkedBox,
+      form.uncheckedBox,
+      form.help,
+      form.pageIndicator,
+    ],
+    if (dark) ...{
+      'select list': [
+        select.title,
+        select.selectedItem,
+        select.normalItem,
+        select.cursor,
+      ],
+      'multi select': [
+        multi.title,
+        multi.cursor,
+        multi.selectedItem,
+        multi.normalItem,
+        multi.checkedBox,
+        multi.uncheckedBox,
+        multi.statusBar,
+      ],
+      'tabs': [tabs.activeTab, tabs.inactiveTab, tabs.divider, tabs.content],
+      'table': [
+        table.header,
+        table.selectedRow,
+        table.normalRow,
+        table.separator,
+      ],
+      'tree': [
+        tree.connector,
+        tree.label,
+        tree.selectedLabel,
+        tree.expandedIcon,
+        tree.collapsedIcon,
+      ],
+      'cursor': [cursor.focused, cursor.blurred],
+      'progress': [
+        progress.filled,
+        progress.empty,
+        progress.label,
+        progress.percent,
+      ],
+      'dialog': [
+        dialog.title,
+        dialog.text,
+        dialog.button,
+        dialog.focusedButton,
+      ],
+      'scrollbar': [scrollbar.thumb, scrollbar.activeThumb, scrollbar.track],
+      'split pane': [split.divider, split.activeDivider],
+      'spinner': [SpinnerStyles.defaults.frame],
+    },
+  };
+}
 
 /// The WCAG 2 contrast ratio.
 double _contrast(RgbColor a, RgbColor b) {

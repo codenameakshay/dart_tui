@@ -487,31 +487,464 @@ void main() {
       );
     });
   });
+
+  group('a border title with styles of its own', () {
+    const border = RgbColor(0, 0, 255);
+    const blue = '\x1b[38;2;0;0;255m';
+    const red = Style(foregroundRgb: RgbColor(255, 0, 0));
+    late ColorProfile saved;
+    setUp(() {
+      saved = Style.defaultProfile;
+      Style.defaultProfile = ColorProfile.trueColor;
+    });
+    tearDown(() => Style.defaultProfile = saved);
+
+    final titles = {
+      'a reset at its end': red.render(' Log '),
+      'a reset in its middle': ' ${red.render('Lo')}g ',
+      'a hyperlink': red.withHyperlink('https://example.com').render(' Log '),
+    };
+    const boxes = {
+      'no text style': Style(border: Border.rounded, borderForeground: border),
+      'a text style': Style(
+          border: Border.rounded,
+          borderForeground: border,
+          foregroundRgb: RgbColor(0, 255, 0),
+          isBold: true),
+    };
+
+    titles.forEach((titleName, title) => boxes.forEach((boxName, box) {
+          test('$titleName, $boxName: the border keeps its colour', () {
+            for (final align in Align.values) {
+              final edge = box
+                  .withBorderTitle(title, alignment: align)
+                  .withWidth(14)
+                  .render('x')
+                  .split('\n')
+                  .first;
+              expect(stripAnsi(edge), hasLength(16));
+              // The text style of the box lies under its border too.
+              final corner = _looks(edge).first;
+              expect(corner.$1, '╭');
+              var seen = 0;
+              for (final (char, look) in _looks(edge)) {
+                if (!'╭─╮'.contains(char)) continue;
+                expect(look, corner.$2, reason: '${align.name}: $char');
+                seen++;
+              }
+              expect(seen, 11);
+              expect(edge, contains(blue));
+              final letter = _looks(edge).firstWhere((c) => c.$1 == 'L');
+              expect(letter.$2, isNot(corner.$2), reason: align.name);
+            }
+          });
+        }));
+
+    test('a title that is cut keeps the colour of the corner', () {
+      final edge = boxes['no text style']!
+          .withBorderTitle(red.render(' much too long '))
+          .withWidth(6)
+          .render('x')
+          .split('\n')
+          .first;
+      expect(stripAnsi(edge), '╭ much ╮');
+      expect(_looks(edge).first, ('╭', '38;2;0;0;255'));
+      expect(_looks(edge).last, ('╮', _looks(edge).first.$2));
+    });
+
+    test('compound resets and open styles after a reset keep the edge clean',
+        () {
+      const bgOnly = Style(
+        border: Border.rounded,
+        borderBackground: RgbColor(255, 255, 0),
+      );
+      const adaptive = Style(
+        border: Border.rounded,
+        adaptiveBorderForeground: AdaptiveColor(
+          light: RgbColor(10, 20, 30),
+          dark: border,
+        ),
+      );
+      const complete = Style(
+        border: Border.rounded,
+        borderForegroundComplete: CompleteColor(
+          trueColor: border,
+          ansi256: 21,
+          ansi: 4,
+        ),
+      );
+      final cases = <(String, Style, String)>[
+        ('bare ESC[m', boxes['no text style']!, '\x1b[31m Log \x1b[m'),
+        ('reset after code', boxes['no text style']!, '\x1b[31;0m Log '),
+        (
+          'trailing empty param',
+          boxes['no text style']!,
+          '\x1b[31m Log \x1b[31;m',
+        ),
+        (
+          'reset after 256 colour',
+          boxes['no text style']!,
+          '\x1b[38;5;196;0m Log ',
+        ),
+        (
+          'several resets',
+          boxes['no text style']!,
+          '${red.render('A')} ${red.render('B')}',
+        ),
+        ('wide title', boxes['no text style']!, red.render(' 日本 ')),
+        ('ESC[0;31m on bg-only border', bgOnly, '\x1b[0;31m Log '),
+        ('ESC[0;41m on fg border', boxes['no text style']!, '\x1b[0;41m Log '),
+        ('ESC[0;1m on fg border', boxes['no text style']!, '\x1b[0;1m Log '),
+        (
+          'reset then open underline',
+          boxes['no text style']!,
+          '\x1b[31mA\x1b[0m\x1b[4mB',
+        ),
+        (
+          'reset then default fg and underline colour',
+          boxes['no text style']!,
+          '\x1b[31m Log \x1b[0m\x1b[39;59m',
+        ),
+        (
+          'reset then default fg',
+          boxes['no text style']!,
+          '\x1b[31m Log \x1b[0m\x1b[39m',
+        ),
+        (
+          'reset then 39;59 then open bg with text style',
+          boxes['a text style']!,
+          '\x1b[0m\x1b[39;59m\x1b[41m Log ',
+        ),
+        (
+          'reset then 39 then open bg with text style',
+          boxes['a text style']!,
+          '\x1b[0m\x1b[39m\x1b[41m Log ',
+        ),
+        (
+          'ESC[0;41m with text style',
+          boxes['a text style']!,
+          '\x1b[0;41m Log '
+        ),
+        (
+          'BEL hyperlink with reset',
+          boxes['no text style']!,
+          '\x1b]8;;https://e.x\x07\x1b[31m Log \x1b[0m\x1b]8;;\x07',
+        ),
+        (
+          'reset then unfinished CSI',
+          boxes['no text style']!,
+          '\x1b[31m Log \x1b[0m\x1b[',
+        ),
+        (
+          'very long title with reset',
+          boxes['no text style']!,
+          '${'\x1b[31m' * 2000} Log \x1b[0m',
+        ),
+        (
+          'very long title with open style after reset',
+          boxes['a text style']!,
+          '\x1b[0m${'\x1b[41m' * 2000} Log ',
+        ),
+        ('adaptive border', adaptive, red.render(' Log ')),
+        ('complete border', complete, red.render(' Log ')),
+        (
+          'sides off',
+          boxes['no text style']!.withBorderSides(showLeft: false),
+          red.render(' Log '),
+        ),
+      ];
+      for (final (name, box, title) in cases) {
+        for (final align in Align.values) {
+          final lines = box
+              .withBorderTitle(title, alignment: align)
+              .withWidth(14)
+              .render('x')
+              .split('\n');
+          final expectedLook = _looks(lines.last).first.$2;
+          expect(expectedLook, isNotEmpty, reason: name);
+          for (final (char, look) in _looks(lines.first)) {
+            if (!'╭─╮'.contains(char)) continue;
+            expect(look, expectedLook, reason: '$name (${align.name}): $char');
+          }
+        }
+      }
+      // Adaptive border keeps its colour on light backgrounds too.
+      final savedDark = Style.hasDarkBackground;
+      addTearDown(() => Style.hasDarkBackground = savedDark);
+      Style.hasDarkBackground = false;
+      final lightLines = adaptive
+          .withBorderTitle(red.render(' Log '))
+          .withWidth(14)
+          .render('x')
+          .split('\n');
+      expect(_looks(lightLines.last).first.$2, '38;2;10;20;30');
+      for (final (char, look) in _looks(lightLines.first)) {
+        if (!'╭─╮'.contains(char)) continue;
+        expect(look, '38;2;10;20;30', reason: 'light adaptive: $char');
+      }
+      Style.hasDarkBackground = savedDark;
+
+      // Per-profile border colour (16-colour) and margins also keep the edge.
+      Style.defaultProfile = ColorProfile.ansi;
+      final ansiLines = complete
+          .withBorderTitle(red.render(' Log '))
+          .withMargin(const EdgeInsets.all(1))
+          .withMarginBackground(const RgbColor(10, 10, 10))
+          .withWidth(14)
+          .render('x')
+          .split('\n');
+      final ansiExpected = _looks(ansiLines[ansiLines.length - 2])[1].$2;
+      expect(ansiExpected, '34');
+      for (final (char, look) in _looks(ansiLines[1])) {
+        if (!'╭─╮'.contains(char)) continue;
+        expect(look, ansiExpected, reason: 'ansi margin: $char');
+      }
+    });
+
+    test('a wide title that is cut leaves no gap in the edge', () {
+      const noBorderColor = Style(border: Border.rounded);
+      const styledNoBorder = Style(
+        border: Border.rounded,
+        foregroundRgb: RgbColor(0, 255, 0),
+        isBold: true,
+      );
+      for (final box in [
+        noBorderColor,
+        styledNoBorder,
+        boxes['no text style']!,
+        boxes['a text style']!,
+      ]) {
+        final hasBorderColor = box.borderForeground != null;
+        for (final title in [
+          '日本語',
+          red.render('日本語'),
+          if (hasBorderColor) '\x1b[0;41m日本語',
+        ]) {
+          for (final width in [0, 1, 2, 3, 4, 5, 6, 7, 8]) {
+            for (final align in Align.values) {
+              final lines = box
+                  .withBorderTitle(title, alignment: align)
+                  .withWidth(width)
+                  .render('x')
+                  .split('\n');
+              expect(
+                [for (final line in lines) getWidth(line)],
+                [width + 2, width + 2, width + 2],
+                reason: 'w=$width ${align.name} title=$title',
+              );
+              final expectedLook = _looks(lines.last).first.$2;
+              for (final (char, look) in _looks(lines.first)) {
+                if (!'╭─╮'.contains(char)) continue;
+                expect(look, expectedLook,
+                    reason: 'w=$width ${align.name} $char');
+              }
+            }
+          }
+        }
+      }
+      for (final title in ['日本語', red.render('日本語')]) {
+        for (final (align, edge) in [
+          (Align.left, '╭日本─╮'),
+          (Align.center, '╭日本─╮'),
+          (Align.right, '╭─日本╮'),
+        ]) {
+          final box = boxes['no text style']!
+              .withBorderTitle(title, alignment: align)
+              .withWidth(5);
+          expect(stripAnsi(box.render('x')).split('\n'),
+              [edge, '│x    │', '╰─────╯']);
+        }
+      }
+    });
+
+    test('without a reset, the bytes stay as they were', () {
+      const link = '\x1b]8;;https://e.x\x1b\\ L \x1b]8;;\x1b\\';
+      const linkWithZero = '\x1b]8;;https://e.x/\x1b[0m\x1b\\ L \x1b]8;;\x1b\\';
+      const text = '\x1b[1m\x1b[38;2;0;255;0m';
+      String top(Style box, String title, Align align) => box
+          .withBorderTitle(title, alignment: align)
+          .withWidth(9)
+          .render('x')
+          .split('\n')
+          .first;
+      final [plain, styled] = boxes.values.toList();
+      final longNoReset = '${'\x1b[31m' * 2000} L ';
+      for (final (box, title, align, bytes) in [
+        (plain, ' L ', Align.left, '$blue╭ L ──────╮\x1b[0m'),
+        (plain, ' L ', Align.center, '$blue╭─── L ───╮\x1b[0m'),
+        (plain, ' L ', Align.right, '$blue╭────── L ╮\x1b[0m'),
+        (plain, link, Align.left, '$blue╭$link──────╮\x1b[0m'),
+        (plain, linkWithZero, Align.left, '$blue╭$linkWithZero──────╮\x1b[0m'),
+        (plain, '\x1b[1m L ', Align.left, '$blue╭\x1b[1m L ──────╮\x1b[0m'),
+        (
+          plain,
+          '\x1b[38;5;0m L ',
+          Align.left,
+          '$blue╭\x1b[38;5;0m L ──────╮\x1b[0m',
+        ),
+        (
+          plain,
+          '\x1b[38;2;0;0;0m L ',
+          Align.left,
+          '$blue╭\x1b[38;2;0;0;0m L ──────╮\x1b[0m',
+        ),
+        (
+          plain,
+          '\x1b[48;5;0m L ',
+          Align.left,
+          '$blue╭\x1b[48;5;0m L ──────╮\x1b[0m',
+        ),
+        (
+          plain,
+          '\x1b[48;2;0;0;0m L ',
+          Align.left,
+          '$blue╭\x1b[48;2;0;0;0m L ──────╮\x1b[0m',
+        ),
+        (
+          plain,
+          '\x1b[1;38;5;0m L ',
+          Align.left,
+          '$blue╭\x1b[1;38;5;0m L ──────╮\x1b[0m',
+        ),
+        (
+          plain,
+          '\x1b[4:0m L ',
+          Align.left,
+          '$blue╭\x1b[4:0m L ──────╮\x1b[0m',
+        ),
+        (
+          plain,
+          '\x1b[>0m L ',
+          Align.left,
+          '$blue╭\x1b[>0m L ──────╮\x1b[0m',
+        ),
+        (
+          plain,
+          '\x1b[0 m L ',
+          Align.left,
+          '$blue╭\x1b[0 m L ──────╮\x1b[0m',
+        ),
+        (
+          plain,
+          '\x1b[+0m L ',
+          Align.left,
+          '$blue╭\x1b[+0m L ──────╮\x1b[0m',
+        ),
+        (
+          plain,
+          '\x1b[39m L ',
+          Align.left,
+          '$blue╭\x1b[39m L ──────╮\x1b[0m',
+        ),
+        (
+          plain,
+          '\x1b[39;59m L ',
+          Align.left,
+          '$blue╭\x1b[39;59m L ──────╮\x1b[0m',
+        ),
+        (
+          plain,
+          '\x1b[0',
+          Align.left,
+          '$blue╭\x1b[0───────╮\x1b[0m',
+        ),
+        (
+          plain,
+          '\x1b]8;;u',
+          Align.left,
+          '$blue╭\x1b]8;;u────╮\x1b[0m',
+        ),
+        (
+          plain,
+          '\x1b[0\x1b[31m L ',
+          Align.left,
+          '$blue╭\x1b[0\x1b[31m L ────╮\x1b[0m',
+        ),
+        (
+          plain,
+          longNoReset,
+          Align.left,
+          '$blue╭$longNoReset──────╮\x1b[0m',
+        ),
+        (const Style(border: Border.rounded), ' L ', Align.left, '╭ L ──────╮'),
+        (
+          const Style(
+            border: Border.rounded,
+            borderForegroundComplete: CompleteColor(ansi: 4),
+          ),
+          red.render(' L '),
+          Align.left,
+          '╭${red.render(' L ')}──────╮',
+        ),
+        (
+          styled,
+          ' L ',
+          Align.left,
+          '$text$blue╭ L ──────╮\x1b[0m$text\x1b[0m\x1b[0m'
+        ),
+        (
+          styled,
+          '\x1b[>0m L ',
+          Align.left,
+          '$text$blue╭\x1b[>0m L ──────╮\x1b[0m$text\x1b[0m\x1b[0m'
+        ),
+      ]) {
+        expect(top(box, title, align), bytes, reason: '$title, ${align.name}');
+      }
+    });
+  });
 }
 
 /// Every character of [line] with its bold, colours and underline.
 List<(String, String)> _looks(String line) {
   var bold = '', fg = '', bg = '', under = '';
   final cells = <(String, String)>[];
-  final pattern = RegExp('\x1b\\[([0-9;:]*)m|\x1b\\][^\x1b]*\x1b\\\\|(.)');
+  final pattern =
+      RegExp('\x1b\\[([0-9;:]*)m|\x1b\\][^\x1b\x07]*(?:\x07|\x1b\\\\)|(.)');
   for (final match in pattern.allMatches(line)) {
     if (match[2] case final char?) {
       final look = [bold, fg, bg, under].where((part) => part != '');
       cells.add((char, look.join(' ')));
+      continue;
     }
-    switch (match[1]) {
-      case '0' || '':
-        bold = fg = bg = under = '';
-      case '1':
-        bold = 'bold';
-      case '4':
-        under = 'underline';
-      case '24':
-        under = '';
-      case final code? when code.startsWith('38'):
-        fg = code;
-      case final code? when code.startsWith('48'):
-        bg = code;
+    final raw = match[1];
+    if (raw == null) continue;
+    final parts = raw.isEmpty ? const ['0'] : raw.split(';');
+    for (var i = 0; i < parts.length;) {
+      final part = parts[i];
+      final code = part.isEmpty ? 0 : int.tryParse(part);
+      if (code == 38 || code == 48 || code == 58) {
+        final mode = i + 1 < parts.length ? int.tryParse(parts[i + 1]) : null;
+        final span = mode == 2 ? 5 : (mode == 5 ? 3 : 2);
+        if (i + span <= parts.length) {
+          final value = parts.sublist(i, i + span).join(';');
+          if (code == 38) fg = value;
+          if (code == 48) bg = value;
+        }
+        i += span;
+        continue;
+      }
+      i++;
+      switch (code) {
+        case 0:
+          bold = fg = bg = under = '';
+        case 1:
+          bold = 'bold';
+        case 4:
+          under = 'underline';
+        case 22:
+          bold = '';
+        case 24:
+          under = '';
+        case 39:
+          fg = '';
+        case 49:
+          bg = '';
+        case final c? when (c >= 30 && c <= 37) || (c >= 90 && c <= 97):
+          fg = '$c';
+        case final c? when (c >= 40 && c <= 47) || (c >= 100 && c <= 107):
+          bg = '$c';
+      }
     }
   }
   return cells;

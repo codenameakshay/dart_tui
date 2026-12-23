@@ -94,12 +94,16 @@ final class Style {
   final RgbColor? foregroundRgb;
   final RgbColor? backgroundRgb;
 
-  /// A [CompleteColor] lets you specify different color values for each
-  /// terminal color profile (trueColor, ansi256, ansi16). When set, takes
-  /// precedence over [foregroundRgb] and [foreground256].
+  /// A [CompleteColor] for each terminal colour profile (trueColor, ansi256,
+  /// ansi). Takes precedence over [adaptiveForeground], [foregroundRgb] and
+  /// [foreground256]. With only [CompleteColor.ansi], it belongs to the text
+  /// colour next to it: [copyWith] and the setters drop it on replacement.
   final CompleteColor? foregroundComplete;
 
-  /// A [CompleteColor] for the background.
+  /// A [CompleteColor] for the background. Takes precedence over
+  /// [adaptiveBackground], [backgroundRgb] and [background256]. With only
+  /// [CompleteColor.ansi], it goes when the background is replaced, like
+  /// [foregroundComplete].
   final CompleteColor? backgroundComplete;
 
   final AdaptiveColor? adaptiveForeground;
@@ -152,7 +156,9 @@ final class Style {
   final RgbColor? borderForeground;
 
   /// [borderForeground] per terminal colour profile. Takes precedence over
-  /// [adaptiveBorderForeground] and [borderForeground].
+  /// [adaptiveBorderForeground] and [borderForeground]. With only
+  /// [CompleteColor.ansi], it goes when the border colour is replaced, like
+  /// [foregroundComplete].
   final CompleteColor? borderForegroundComplete;
 
   /// [borderForeground] for a light or dark background, chosen as for
@@ -444,8 +450,22 @@ final class Style {
       background256: background256 ?? this.background256,
       foregroundRgb: foregroundRgb ?? this.foregroundRgb,
       backgroundRgb: backgroundRgb ?? this.backgroundRgb,
-      foregroundComplete: foregroundComplete ?? this.foregroundComplete,
-      backgroundComplete: backgroundComplete ?? this.backgroundComplete,
+      foregroundComplete: foregroundComplete ??
+          _slotAfter(
+            this.foregroundComplete,
+            old: this.foregroundRgb ??
+                this.foreground256 ??
+                this.adaptiveForeground,
+            next: foregroundRgb ?? foreground256 ?? adaptiveForeground,
+          ),
+      backgroundComplete: backgroundComplete ??
+          _slotAfter(
+            this.backgroundComplete,
+            old: this.backgroundRgb ??
+                this.background256 ??
+                this.adaptiveBackground,
+            next: backgroundRgb ?? background256 ?? adaptiveBackground,
+          ),
       adaptiveForeground: adaptiveForeground ?? this.adaptiveForeground,
       adaptiveBackground: adaptiveBackground ?? this.adaptiveBackground,
       isBold: isBold ?? this.isBold,
@@ -464,8 +484,12 @@ final class Style {
       margin: margin ?? this.margin,
       border: border ?? this.border,
       borderForeground: borderForeground ?? this.borderForeground,
-      borderForegroundComplete:
-          borderForegroundComplete ?? this.borderForegroundComplete,
+      borderForegroundComplete: borderForegroundComplete ??
+          _slotAfter(
+            this.borderForegroundComplete,
+            old: this.borderForeground ?? this.adaptiveBorderForeground,
+            next: borderForeground ?? adaptiveBorderForeground,
+          ),
       adaptiveBorderForeground:
           adaptiveBorderForeground ?? this.adaptiveBorderForeground,
       borderBackground: borderBackground ?? this.borderBackground,
@@ -486,6 +510,20 @@ final class Style {
       hyperlinkUrl: hyperlinkUrl ?? this.hyperlinkUrl,
       hyperlinkParams: hyperlinkParams ?? this.hyperlinkParams,
     );
+  }
+
+  /// [complete], or null when it is only the 16-colour slot of the colour [old],
+  /// which [next] replaces.
+  static CompleteColor? _slotAfter(
+    CompleteColor? complete, {
+    required Object? old,
+    required Object? next,
+  }) {
+    final isOnlySlot = complete != null &&
+        complete.ansi != null &&
+        complete.trueColor == null &&
+        complete.ansi256 == null;
+    return isOnlySlot && old != null && next != null ? null : complete;
   }
 
   /// Inherit unset properties from [parent].
@@ -888,13 +926,36 @@ final class Style {
   String _buildBorderTitleEdge(int innerWidth, String outerOpen, String bOpen) {
     // Title too long — truncate it
     final title = _truncateVisible(borderTitle, innerWidth);
+    // A reset in the title also ends the border's colour, and what is left in
+    // [state] after it is a style that the title keeps open.
+    const mark = '\x1b[39m';
+    final state = AnsiStateTracker();
+    var hasReset = false;
+    if (bOpen.isNotEmpty && title.contains('\x1b')) {
+      for (final token in tokenizeAnsi(title)) {
+        final code = token.value;
+        if (token.isControl &&
+            code.startsWith('\x1b[') &&
+            _sgrCode.hasMatch(code)) {
+          if (!hasReset) {
+            state
+              ..accept(_sgrReset)
+              ..accept(mark);
+          }
+          state.accept(code);
+          hasReset = hasReset || !state.sgrOpenSequence.startsWith(mark);
+        }
+      }
+    }
+    final close = hasReset && state.sgrOpenSequence.isNotEmpty ? _sgrReset : '';
     // Without a border colour, a title that leaves its style open gives it to
     // the edge.
-    final isEnded = outerOpen.isNotEmpty &&
-        title.contains(_sgrCode) &&
-        (bOpen.isNotEmpty || balanceAnsiState(title) == title);
-    final reopen = isEnded ? '$outerOpen$bOpen' : '';
-    final availableForDashes = innerWidth - _visibleWidth(borderTitle);
+    final isEnded = outerOpen.isEmpty
+        ? hasReset
+        : title.contains(_sgrCode) &&
+            (bOpen.isNotEmpty || balanceAnsiState(title) == title);
+    final reopen = isEnded ? '$close$outerOpen$bOpen' : '';
+    final availableForDashes = innerWidth - _visibleWidth(title);
     if (availableForDashes <= 0) return '$title$reopen';
     final leftDashes = switch (borderTitleAlignment) {
       Align.left => 0,
@@ -1852,9 +1913,9 @@ final class RgbColor {
   int get hashCode => Object.hash(r, g, b);
 }
 
-/// A color that explicitly specifies values for each terminal color-profile
-/// tier. When used in a [Style], the value matching the active [ColorProfile]
-/// is selected, falling back to lower tiers if the exact tier is not set.
+/// Colour values per terminal [ColorProfile]. A [Style] picks the field for
+/// the active profile; when that field is null, it falls back to the style's
+/// adaptive, RGB or 256 colour (or no colour if none is set).
 final class CompleteColor {
   const CompleteColor({
     this.trueColor,

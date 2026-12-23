@@ -189,7 +189,7 @@ export const examples: DocEntry[] = [
     order: 17,
     tagline: "Panes that reflow, with click to focus.",
     description:
-      "Splits the window with `Layout`: fixed, percent and fill sizes in nested rows and columns. The arrow keys squeeze the layout so you can watch it reflow. Tab or a click moves the focus.",
+      "Splits the window with `CellLayout`: fixed, percent and fill sizes in nested rows and columns. The arrow keys squeeze the layout so you can watch it reflow. Tab or a click moves the focus.",
     gif: "layout.gif",
     related: ["text-and-layout", "window-size"],
   },

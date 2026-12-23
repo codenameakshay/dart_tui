@@ -35,7 +35,8 @@ Up
 Sleep 400ms
 Right
 Sleep 300ms
-Up@350ms 2
+# The day counts from today and must not be a Monday: the restaurant is closed.
+Up@350ms 3
 Sleep 900ms
 Shift+Tab
 Sleep 500ms

@@ -1,107 +1,20 @@
 # Changelog
 
-## 3.5.0 - 2026-12-23
+## 3.6.0 - 2026-12-23
 
-Parts for full-screen apps: modals, dialogs and toasts over your app, a command
-palette, split panes, a scrollbar, a status bar and clickable zones. Colours
-look different in terminals with 16 or 256 colours, and styled text in boxes
-with a coloured border keeps its style: read **Changed** before you upgrade.
+Everything for a full-screen app: rows and columns, modals, a command palette,
+split panes, charts, markdown, pictures, and themes for dark and light terminals.
+Forms ask for dates and check answers with a server. `dart_tui devtools` shows
+what a running app does. On Windows, keys, prompts and resizing now work in a real
+console.
 
-### Features
-
-- **`ModalModel`** shows any model in a box over the app and keeps the keyboard
-  and mouse to it. Ticks, resizes and command results still reach the app. Esc
-  closes it. A model with an outcome, such as a dialog or a `Form`, closes it
-  with its value, which arrives as `ModalClosedMsg({id, value})`. That message
-  comes before any message of a command that the content returns with its
-  outcome. If the app quits on it, such a command is cut off: to finish a save,
-  quit after the message of the save. See `example/overlays.dart`.
-- **`DialogModel`** is a question with buttons, for a modal or on its own with
-  `run()`, which also works in plain mode. `DialogModel.confirm` is the yes/no
-  form.
-- **`ToastModel`** stacks info, success, warning and error messages that go away
-  on their own.
-- **`CommandPaletteModel`** is a searchable list of commands for a modal, with
-  ranked fuzzy search, groups, suggested commands on top, key hints and disabled
-  commands. `PaletteCommand.forBinding` takes the key hint from the app's
-  `KeyMap`. See `example/command_palette.dart`.
-- **`SplitPaneModel`** puts two panes in a `Layout` with a divider that moves
-  with the keys or the mouse. Splits can be nested. See
-  `example/app_chrome.dart`, which also uses the next three.
-- **`ScrollbarModel`** is a scrollbar for a viewport or any list, vertical or
-  horizontal, that you can drag.
-- **`StatusBarModel`** is one row with a left, centre and right part and key
-  hints, as wide as asked (empty at 0 or less).
-- **`markZone` and `MouseZones`** make parts of a frame clickable, by id: a button
-  in a line of text, or a row in a scrolled list.
-- **`ViewportModel.wordWrap`** breaks long lines at ASCII spaces when `softWrap`
-  is on, and cuts only words that are longer than the row. It is off by default.
-- `ViewportModel.totalColumns`, `visibleColumns` and `scrollToColumn`.
-- `Style.borderForegroundComplete` and `Style.adaptiveBorderForeground`: border
-  colours per colour profile, and for light or dark backgrounds.
-
-### Changed
-
-No public signature changed, but these change what you see:
-
-- **In terminals with 16 colours, colours look different.** Each one now becomes
-  the nearest of all 16. Before, bright colours became dark ones, and mid-greys
-  became black, which hid borders on a black background. Pure red is now bright
-  red (91) and was red (31). The match is by RGB distance, so some strong
-  colours become grey. To choose the exact colour, set `CompleteColor(ansi: ...)`.
-- **In terminals with 256 colours, colours are no longer matched to the first 16,**
-  because terminal colour schemes change those. Pure red is now 196 and was 9.
-  An index that you set yourself is kept. True colour output is the same as
-  before.
-- **Styled text in a box with a coloured border keeps its style.** With
-  `borderForeground`, `borderBackground` or `marginBackground`, the text inside
-  was drawn plain, although you had set colours, bold or a background. If you
-  got used to the plain text, remove those settings from the style.
-- `Canvas.render` writes each style once per run of cells, not once per cell. The
-  picture is the same, but the bytes differ.
-
-### Fixed
-
-- `Canvas` keeps hyperlinks, wide characters, combining marks and underline
-  styles intact where layers overlap, and each row is exactly as wide as the
-  canvas. A style that is open at a line break goes on in the next row. Tabs are
-  kept, with stops every 8 columns.
-- `Style.render`: the right border keeps the style of the box when the text
-  inside ends with a reset, or is cut or wrapped inside a style. With a
-  background, this was a gap in the box.
-- `Style.render`: word wrap no longer drops a character when the text after a
-  break is still too wide.
-- `Style.render`: with `underlineSpaces: false` or `strikethroughSpaces: false`,
-  spaces keep their background, inner colours go on after a space, and a
-  hyperlink stays one link.
-- `Style.render`: a border around a style with `height: 0` keeps its width.
-- `Style.render` and `truncateLeft` no longer write huge output for long text that
-  sets colours and never fully resets them.
-- `stripAnsi`, `getWidth` and everything that reads escape sequences no longer
-  slow down sharply on text with many OSC or DCS strings that never end.
-- `ViewportModel`: rows with many styles on at once keep them in tmux.
-- `TextAreaModel`: on wrapped lines with wide characters, Up always moves up one
-  row and Down no longer skips one.
-- `stripAnsi`, `getWidth` and the cell renderer no longer take parts of escape
-  sequences such as `ESC ( B`, or of broken ones, for text.
-
-### Known limits
-
-- The default colours of `ModalModel`, `DialogModel`, `ToastModel`,
-  `CommandPaletteModel`, `ScrollbarModel` and `SplitPaneModel` are made for dark
-  terminals: on white, titles, unfocused buttons, borders, dragged handles
-  and the text of the palette are pale (1.3:1 to 2.3:1). Pass `CommandPaletteStyles.light` (and
-  `StatusBarStyles.light` for a light status bar), or your own styles for the
-  others.
-
-## 3.4.0 - 2026-12-22
-
-Watch a running app with `dart_tui devtools`, split the screen into rows and
-columns with `Layout`, and draw charts. On Windows, keys, prompts and resizing
-now work in a real console, and CI tests them there. Some symbols, such as ✓,
-are now measured as one cell: read **Changed** before you upgrade.
+No existing call breaks, but text widths and colours change: read **Changed**
+before you upgrade. Versions 3.4.0 and 3.5.0 were never on pub.dev. All of it is
+here.
 
 ### Features
+
+**Tools**
 
 - **`dart_tui devtools`: the inspector.** Run it in a second terminal next to
   `dart_tui dev`. It shows each message with its update time, each command with
@@ -119,15 +32,90 @@ are now measured as one cell: read **Changed** before you upgrade.
   service to `.dart_tool/dart_tui/service.json` and deletes the file on exit.
   Whoever has the address can run code in the app, so only you can open the
   file, on macOS, Linux and Windows. On a drive without file permissions, such
-  as FAT, it is not written: give `dart_tui devtools` the address yourself.
-- **Rows and columns.** `Layout.row` and `Layout.column` split the screen
+  as FAT, it is not written: give `dart_tui devtools` the address yourself. On an
+  external drive on macOS, other accounts on the same Mac may be able to open it.
+
+**Full-screen apps**
+
+- **Rows and columns.** `CellLayout.row` and `CellLayout.column` split the screen
   between children with fixed, percent and weighted fill sizes, `min`, `max`
   and gaps. They can be nested. Each child is built with its exact width and
   height, and the result is exactly the size you ask for when width and height
   are above 0. Long lines are clipped without cutting an escape sequence or a
-  wide character, and a style never runs into the next pane. `Layout.rects`
+  wide character, and a style never runs into the next pane. `CellLayout.rects`
   returns where each part is, for mouse clicks. `splitCells` is the arithmetic
   alone. See `example/layout.dart`.
+- **`ModalModel`** shows any model in a box over the app and keeps the keyboard
+  and mouse to it. Ticks, resizes and command results still reach the app. Esc
+  closes it. A model with an outcome, such as a dialog or a `Form`, closes it
+  with its value, which arrives as `ModalClosedMsg({id, value})`. That message
+  comes before any message of a command that the content returns with its
+  outcome. If the app quits on it, such a command is cut off: to finish a save,
+  quit after the message of the save. See `example/overlays.dart`.
+- **`DialogModel`** is a question with buttons, for a modal or on its own with
+  `run()`, which also works in plain mode. `DialogModel.confirm` is the yes/no
+  form.
+- **`ToastModel`** stacks info, success, warning and error messages that go away
+  on their own.
+- **`CommandPaletteModel`** is a searchable list of commands for a modal, with
+  ranked fuzzy search, groups, suggested commands on top, key hints and disabled
+  commands. `PaletteCommand.forBinding` takes a `KeyBinding` from the app's
+  `KeyMap` for its key hint. See `example/command_palette.dart`.
+- **`SplitPaneModel`** puts two panes in a `CellLayout` with a divider that moves
+  with the keys or the mouse. Splits can be nested. See
+  `example/app_chrome.dart`, which also uses the next three.
+- **`ScrollbarModel`** is a scrollbar for a viewport or any list, vertical or
+  horizontal, that you can drag.
+- **`StatusBarModel`** is one row with a left, centre and right part and key
+  hints, as wide as asked (empty at 0 or less).
+- **`markZone` and `MouseZones`** make parts of a frame clickable, by id: a button
+  in a line of text, or a row in a scrolled list.
+
+**Themes**
+
+- **Themes for light, dark and high-contrast terminals.**
+  `Theme.catppuccinLatte`, `githubLight`, `highContrastDark` and
+  `highContrastLight` join the three dark themes. `Theme.auto` follows the
+  terminal's background and restyles a running app when the terminal reports it.
+  In true colour, the new themes have a contrast of at least 4.5:1 for text, or
+  7:1 in the high-contrast ones. `Theme.builtIn` lists all eight. See
+  `example/themes.dart`.
+- **One theme for the styled components.** A theme makes the styles of
+  components: `theme.listStyles`, `tableStyles`, `inputStyles`, `chartStyles`,
+  `formStyles`, `modalStyles`, `commandPaletteStyles` and so on.
+  `theme.paint(view)` sets the terminal's own colours while a full-screen app
+  runs, and `theme.pane()` is a bordered box.
+- **`withStyles`** changes the styles of a component while it runs and keeps the
+  rest: cursor, filter, scroll position, open nodes, a spinner's ticks, toasts
+  with their timers, a drag, and an open modal. An open modal keeps its
+  content's styles until you open it again. A form keeps its page, focus,
+  answers and errors. `TextInputModel`, `TextAreaModel` and `TableModel` have
+  `copyWith(styles: ...)`. Dialogs, palettes and status bars get their styles
+  when you make them.
+- `Style.borderForegroundComplete` and `Style.adaptiveBorderForeground`: border
+  colours per colour profile, and for light or dark backgrounds.
+
+**Content**
+
+- **Markdown.** `renderMarkdown()` turns markdown into styled text that is never
+  wider than you ask for: headings, lists, task lists, tables, quotes, code,
+  links, and images as their alt text. Put it in a `ViewportModel` to scroll it,
+  or print it with `format()`, which writes plain text to a pipe. Tables shrink
+  and wrap, and become lists in narrow terminals. Links are clickable where the
+  terminal is known to support it, and show their address elsewhere.
+  `detectHyperlinks()` checks that, and `FORCE_HYPERLINK` overrides it. Escape
+  codes in the text are removed, so text from outside cannot drive the terminal.
+  See `MarkdownStyles` and `example/markdown.dart`.
+- **Syntax highlighting.** `highlightCode()` colours Dart, JSON, YAML, shell and
+  diffs, and so does fenced code in `renderMarkdown()`. Set the colours with
+  `SyntaxStyles`. See `example/highlight.dart`.
+- **Images.** `ImageModel` shows a PNG in a program, and `printImage()` prints one
+  from a script. Ghostty and kitty get the real picture. `printImage()` also
+  sends it to iTerm2 and WezTerm. Other terminals with 256 colours get half
+  blocks, and the rest, pipes included, get the alt text. Real pictures were
+  tested in Ghostty only: the support for kitty, iTerm2 and WezTerm follows their
+  documentation. `detectImageProtocol()` says what is used, and `DART_TUI_IMAGES`
+  overrides it. See `example/image.dart`.
 - **Charts: `SparklineModel`, `BarChartModel` and `LineChartModel`.** Display
   components for lists of numbers, `width` x `height` cells (empty at 0 or
   less). The line chart draws several series with braille dots, a value axis, x
@@ -139,15 +127,36 @@ are now measured as one cell: read **Changed** before you upgrade.
   gives the values for logs and screen readers. The colours come
   from `ChartStyles` and suit light and dark backgrounds. See
   `example/dashboard.dart`.
-- **`ViewportModel.resize`** changes the size and keeps the content, the
-  options and the highlights. The text at the top stays at the top.
+- **`ViewportModel`:** `wordWrap` breaks long lines at ASCII spaces when
+  `softWrap` is on, and cuts only words that are longer than the row. It is off
+  by default. `resize` changes the size and keeps the content, the options, the
+  highlights and the text at the top. Also new: `totalColumns`,
+  `visibleColumns` and `scrollToColumn`.
+
+**Forms**
+
+- **Dates and times.** `Field.date` and `Field.time` take typed or pasted
+  text and the arrow keys. The values are `CalendarDate` and `ClockTime`, with
+  `min` and `max`. `DateLocale` sets the order and the names of a date.
+- **Checks that take time.** `validateAsync` takes an `AsyncCheck`, for
+  example one that asks a server, with a debounce and a timeout. The user can go
+  on to the next field; the form waits for the answer before it submits.
+- **Rules between fields.** `Form(validate:)` gets all values and returns
+  errors by field key, such as a return date before the departure.
+- **Columns.** `Group.rows` puts fields side by side, and below each other
+  when a terminal is narrow. See `example/booking.dart`.
+- `Field.confirm` and `Field.file` take `validate`. `Form.isChecking` says whether
+  a check runs.
+
+**Command-line tools**
+
 - **`Logger.isPlain`** tells whether a logger's prompts ask plain line questions
   instead of drawing a TUI, so an app can choose between asking line by line
   and opening a full screen.
 
 ### Changed
 
-No public signature changed, but these change what you see:
+**Text widths**
 
 - **✓ ✗ ★ ⚠ ❤ ℹ © and similar symbols are measured as one cell, not two.**
   Terminals draw them in one cell, so text and borders after them were off by
@@ -155,76 +164,124 @@ No public signature changed, but these change what you see:
   followed by U+FE0F (⚠️) is still two cells, and so are emoji such as ✅ and
   ⚡. `getWidth`, `truncate`, borders, tables, text fields, the viewport and the
   renderers use the new widths, which follow Unicode 16.
-- **On the alternate screen, a view taller than the terminal is cut.** It shows
-  its first rows. Inline programs still show the last rows.
-- **Null clears a setting.** `Style.withWidth`, `withHeight`, `withMaxWidth`,
-  `withMaxHeight`, `withProfile` and `withTransform` remove the value when you
-  pass null. They ignored it before.
+- **Text in scripts with spacing marks or joined consonants is wider,** such as
+  Hindi, Bengali, Tamil and Thai. `कि` and `กำ` are two cells and were one, as most
+  terminals draw them, so columns and borders after such text line up. If you
+  added spaces to make up for the old width, remove them. tmux 3.8 built with
+  utf8proc draws most of these marks without a cell, so there they are now off.
+
+**Colours**
+
+- **In terminals with 16 colours, colours look different.** Each one now becomes
+  the nearest of all 16. Before, bright colours became dark ones, and mid-greys
+  became black, which hid borders on a black background. Pure red is now bright
+  red (91) and was red (31). The match is by RGB distance, so some strong
+  colours become grey. To choose the exact colour, set `CompleteColor(ansi: ...)`.
+  The dark themes do that: their accent and status colours keep their hue, where
+  most were white and some were black. Muted text in the default styles and
+  Catppuccin is now grey instead of white.
+- **A new colour replaces the old one at 16 colours too.** When you replace the
+  colour of a style that also has a `CompleteColor` with only `ansi`, that `ansi`
+  value is dropped. Before, terminals with 16 colours kept showing it. To keep it,
+  set `foregroundComplete` or `backgroundComplete` again.
+- **In terminals with 256 colours, colours are no longer matched to the first 16,**
+  because terminal colour schemes change those. Pure red is now 196 and was 9.
+  An index that you set yourself is kept.
+- **The classic Windows console gets true colour** from Windows 10 build 14931,
+  and 256 colours from build 10586. It had 16, because it does not set `TERM`.
+- **Muted text is easier to read.** The default styles and the Catppuccin, Nord
+  and Dracula themes no longer draw coloured text faint as well, which many
+  terminals show at half brightness. Descriptions, placeholders, inactive tabs,
+  counts and form help lines look brighter, and Nord's muted colour is now
+  `#7B88A1`. Without colour, placeholders, suggestions, blurred cursors,
+  answered prompt summaries and the descriptions of lists and forms are still
+  faint. For faint text again, add `.dim()` to a style, for example
+  `HelpStyles(description: HelpStyles.defaults.description.dim())` with the other
+  fields from `HelpStyles.defaults`. For Nord, make a `Theme` with the other
+  fields from `Theme.nord` and
+  `muted: Style(foregroundRgb: RgbColor(76, 86, 106), isDim: true)`.
+- **Tree labels all have the terminal's own text colour.** Labels without children
+  were a light grey that is hard to read on white. Set `TreeStyles.label` for the
+  old colour.
+- **The line below the tabs, the lines between table columns, and the end of a
+  help panel's top border are grey,** the colour of `TabsStyles.divider`,
+  `TableStyles.separator` and `HelpStyles.separator`. They had the terminal's
+  text colour. Set those styles to change the whole divider or border.
+
+**Styles**
+
+- **Styled text in a box with a coloured border keeps its style.** With
+  `borderForeground`, `borderBackground` or `marginBackground`, the text inside
+  was drawn plain, although you had set colours, bold or a background. If you
+  got used to the plain text, remove those settings from the style.
 - **Styled text ends before the padding and the border.** With `wordWrap`, a
   background or underline inside the text no longer fills the rest of a wrapped
   row. Text with its own colours closes them before the right border.
+- **`Style.inherit`: a colour that the child sets wins,** in whatever form each of
+  the two is set. A parent's `foregroundComplete` or `adaptiveForeground` won over
+  the child's `foregroundRgb`, and an RGB colour over a 256-colour index. The same
+  goes for backgrounds. If you want the parent's colour, do not set one in the
+  child. A child whose `CompleteColor` has no value for the terminal gets no
+  colour there, and no longer the parent's: give it that value.
+- **Null clears a setting.** `Style.withWidth`, `withHeight`, `withMaxWidth`,
+  `withMaxHeight`, `withProfile` and `withTransform` remove the value when you
+  pass null. They ignored it before.
 - **`gradientBackground` uses every text attribute of its foreground style.**
   It dropped italic and the others, and dropped bold when a colour was set.
-- **`ViewportModel` highlights count only the text.** On styled lines, ranges
-  no longer count the characters of escape sequences. When highlights overlap,
-  the selected one shows.
+- `Canvas.render` writes each style once per run of cells, not once per cell. The
+  picture is the same, but the bytes differ.
 - **`stripAnsi` drops a broken ESC in the middle of a string,** so it cannot
   join the text after it into a new sequence.
+
+**Programs and components**
+
+- **On the alternate screen, a view taller than the terminal is cut.** It shows
+  its first rows. Inline programs still show the last rows.
 - **Keys typed after the one that quits go to the next reader,** such as the
   next prompt, when the program reads the process stdin. A quit is handled
   before keys that still wait. `Program.wait` completes when the run has really
   ended.
+- **`raw()` writes to the terminal.** It did nothing. An `update` that handled
+  `RawMsg` to write it does not get that message any more: remove that case.
+- **`ViewportModel` highlights count only the text.** On styled lines, ranges
+  no longer count the characters of escape sequences. When highlights overlap,
+  the selected one shows.
+- **Forms** draw the `description` of every field, not only of input fields and
+  notes. They fit the terminal: long text wraps, and a tall page scrolls to the
+  active field. The view has the text cursor of the active field: if you draw a
+  form below other content, move `View.cursor` too.
+- **Forms: Enter in a file field** opens a directory, or chooses a file and goes
+  on. It went on without a choice. Tab does that now.
 - On Windows, `dart_tui dev` exits with `-1073741510` (0xC000013A) when Ctrl+C
   ended the app. It was 1073741638.
 
 ### Fixed
 
-- `ViewportModel` no longer counts escape sequences as text, or cuts one, when
-  a styled line wraps, scrolls sideways or has highlights. Colours and links go
-  on after a wrap and end at the edge of the row.
-- A first frame taller than the terminal no longer makes the next frame erase
-  the last row.
-- `Style.render` keeps the colour and hyperlink of styled text on every line
-  inside a border, next to a margin background, and after a line that is cut to
-  the width. The text no longer colours the border or the margin.
-- `Style.render` with `wordWrap` no longer adds an empty row for styled spaces
-  at the end of a line.
-- `Style.render` counts negative sizes, padding and margins as 0. A negative
-  `height` or `maxHeight` threw a `RangeError`.
-- An escape sequence that is cut off or broken no longer swallows the next
-  character, newline or escape, and no longer splits an emoji.
-- Private sequences such as `ESC[>4;2m` are no longer read as colours.
-- Tangut, Kana Supplement and other wide scripts are measured as two cells.
-- Two lines pasted into an async plain prompt and then a sync plain prompt
-  answer both.
-- `Program` stops reading before it leaves raw mode.
+**Input and prompts**
+
 - A key typed between a program and the next prompt, program or child process is
   no longer lost on macOS and Linux. A sync prompt could wait for it forever.
   Answers typed ahead arrive in order, once each.
-- The late part of a terminal reply is no longer typed into the next prompt.
-- After the end of input, a plain prompt or a `Logger` no longer fails with a
-  closed-stdin error.
-- Ctrl+C, Ctrl+Z, SIGTERM, SIGHUP or an uncaught error in a hidden prompt in
-  plain mode no longer leaves the terminal without echo, on macOS and Linux.
-  SIGKILL, SIGQUIT, a crash of the Dart VM and an app that calls `exit()` during
-  the prompt still can. Windows behaves as before: Ctrl+C there leaves the echo
-  off.
+- Two lines pasted into an async plain prompt and then a sync plain prompt
+  answer both.
 - Escape is no longer lost when a reply of the terminal or another sequence
   comes right after it, and such a reply no longer shows up as typed text. Two
   quick presses of Escape both arrive. One limit is left: a reply that is split
   right after its own ESC byte, for longer than the 10 ms timeout, is still read
   as keys.
+- The late part of a terminal reply is no longer typed into the next prompt.
 - Alt with an arrow, navigation or function key works in terminals that send it
   as Escape plus the key.
-- `dart_tui dev` keeps reloading after `lib/` or `bin/` is replaced, for example
-  by a tool that swaps the directory. On macOS it often stopped until you
-  started it again.
-- `dart_tui dev` leaves the alternate screen when an app there calls `exit()` or
-  is killed, so you get your shell back.
-- `dart_tui dev` no longer loses a redraw or the "restarted" banner when the app
-  is slow to answer.
+- After the end of input, a plain prompt or a `Logger` no longer fails with a
+  closed-stdin error.
+- Ctrl+C, Ctrl+Z, SIGTERM, SIGHUP or an uncaught error in a hidden prompt in
+  plain mode no longer leaves the terminal without echo, on macOS and Linux.
+  SIGKILL, SIGQUIT, a crash of the Dart VM and an app that calls `exit()` during
+  the prompt still can. Nothing changed on Windows, where `cmd.exe` turns the
+  echo on again itself after Ctrl+C.
+- `Program` stops reading before it leaves raw mode.
 
-On Windows:
+**Windows**
 
 - Sync prompts after an async prompt or a `Program`, and `execProcess`
   children, get all of their input. This removes the limit listed under 3.0.0,
@@ -235,6 +292,90 @@ On Windows:
 - Escape sequences are turned on again after a child process turned them off.
 - `dart_tui dev` restores the console after a restart or an app's `exit()`.
 
+**`dart_tui dev`**
+
+- It keeps reloading after `lib/` or `bin/` is replaced, for example by a tool
+  that swaps the directory. On macOS it often stopped until you started it again.
+- It leaves the alternate screen when an app there calls `exit()` or is killed,
+  so you get your shell back.
+- It no longer loses a redraw or the "restarted" banner when the app is slow to
+  answer.
+
+**Components**
+
+- Forms: confirm, file and multi-select fields show errors set with `withError`,
+  and text fields show the cursor. Errors stay after a resize, and a file field
+  no longer stays on "Loading..." after opening a directory.
+- With `FormStyles.light`, typed text had the colours for a dark background
+  (1.45:1 on white). It uses the light palette now. Your own `FormStyles` can set
+  the new `input` and `textArea`.
+- `ViewportModel` no longer counts escape sequences as text, or cuts one, when
+  a styled line wraps, scrolls sideways or has highlights. Colours and links go
+  on after a wrap and end at the edge of the row.
+- `TextAreaModel`: on wrapped lines with wide characters, Up always moves up one
+  row and Down no longer skips one.
+- Tabs use `TabsStyles.content`, which had no effect.
+- The label of a tree node with children keeps its style after the `▾` or `▸`.
+  A table cell that is cut in front of a wide character no longer moves the
+  columns after it.
+- `Canvas` keeps hyperlinks, wide characters, combining marks and underline
+  styles intact where layers overlap or after a colour code, and each row is
+  exactly as wide as the canvas. A style that is open at a line break goes on in
+  the next row. Tabs are kept, with stops every 8 columns.
+- A first frame taller than the terminal no longer makes the next frame erase
+  the last row.
+
+**`Style.render`**
+
+- The colour and hyperlink of styled text stay on every line inside a border,
+  next to a margin background, and after a line that is cut to the width. The
+  text no longer colours the border or the margin.
+- The right border keeps the style of the box when the text inside ends with a
+  reset, or is cut or wrapped inside a style. With a background, this was a gap in
+  the box.
+- A border title with a style of its own no longer ends the colour of the border
+  after it. A wide title that is cut, such as `日本語`, no longer moves the
+  corner one cell to the left.
+- Word wrap no longer drops a character when the text after a break is still too
+  wide, and no longer adds an empty row for styled spaces at the end of a line.
+- With `underlineSpaces: false` or `strikethroughSpaces: false`, spaces keep their
+  background, inner colours go on after a space, and a hyperlink stays one link.
+- Negative sizes, padding and margins count as 0. A negative `height` or
+  `maxHeight` threw a `RangeError`. A border around a style with `height: 0` keeps
+  its width.
+- `Style.render` and `truncateLeft` no longer write huge output for long text
+  that sets colours and never fully resets them.
+
+**Measuring text**
+
+- An escape sequence that is cut off or broken no longer swallows the next
+  character, newline or escape, and no longer splits an emoji. Sequences such as
+  `ESC ( B` are no longer taken for text, and private ones such as `ESC[>4;2m` no
+  longer read as colours.
+- `stripAnsi`, `getWidth` and everything that reads escape sequences no longer
+  slow down sharply on text with many OSC or DCS strings that never end.
+- `truncateLeft` never returns more cells than you ask for:
+  `truncateLeft('你好世界', 3)` returned four.
+- Tangut, Kana Supplement and other wide scripts are measured as two cells. The
+  zero-width space (U+200B) and U+FEFF take no cell. Apple Terminal draws U+200B
+  in one.
+
+### Known limits
+
+- The default colours of the new modals, dialogs, toasts, palette, scrollbar and
+  split pane are made for dark terminals. On a light one, take their styles from
+  a theme, such as `Theme.auto`.
+- Markdown does not take a theme's colours yet. It follows a light or dark
+  background on its own.
+- `Theme.auto` learns the background after the first frame. In a terminal that
+  does not answer, `COLORFGBG` decides, and without it the background counts as
+  dark.
+- Nord, Dracula and Catppuccin Mocha keep their known colours, except for muted
+  text in Nord. Some have a low contrast: muted text is 3.5:1 in Nord and 3.0:1
+  in Dracula.
+- A PNG that is damaged inside its pixel data can leave an empty area in Ghostty
+  and kitty.
+
 ### Documentation
 
 - [Choosing a Dart terminal package](docs/choosing-a-dart-terminal-package.md)
@@ -244,9 +385,9 @@ On Windows:
 - [MAINTENANCE.md](MAINTENANCE.md) says how versions, the Dart SDK floor,
   platforms, CI and releases work.
 - [pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade)
-  is a complete app built with dart_tui: it upgrades the dependencies of a Dart
-  or Flutter project. It lives in the repository and is not part of this
-  package.
+  is a complete app built with dart_tui. It upgrades the dependencies of a Dart or
+  Flutter project and shows the changelog of each upgrade first, with breaking
+  changes marked. It lives in the repository and is not part of this package.
 - CI runs programs, prompts, `dart_tui create`, `dart_tui dev` and
   `dart_tui devtools` in a real Windows console (ConPTY), from source and
   compiled, on stable Dart and Dart 3.5.4.

@@ -52,7 +52,7 @@ final class ScrollbarStyles {
 /// In the layout, it takes one column (or one row, when [horizontal]):
 ///
 /// ```dart
-/// Layout(
+/// CellLayout(
 ///   id: 'bar',
 ///   size: const LayoutSize.fixed(1),
 ///   (w, h) => scrollbar.follow(text).render(h),

@@ -50,12 +50,20 @@ final class StatusBarStyles {
       backgroundRgb: RgbColor(49, 50, 68), // Surface0
     ),
     left: Style(isBold: true),
-    hints: HelpStyles.dark,
+    // Like HelpStyles.dark, but at 16 colours the bar is blue, and the grey of
+    // its description is hard to read there.
+    hints: HelpStyles(
+      title: Style(foregroundRgb: RgbColor(203, 166, 247), isBold: true),
+      key: Style(foregroundRgb: RgbColor(203, 166, 247), isBold: true),
+      description: Style(foregroundRgb: RgbColor(166, 173, 200)),
+      separator: Style(foregroundRgb: RgbColor(88, 91, 112)),
+    ),
   );
 
   static const StatusBarStyles light = StatusBarStyles(
     bar: Style(
       foregroundRgb: RgbColor(76, 79, 105),
+      foregroundComplete: CompleteColor(ansi: 0),
       backgroundRgb: RgbColor(204, 208, 218),
     ),
     left: Style(isBold: true),
@@ -69,7 +77,7 @@ final class StatusBarStyles {
 /// One row with a [left], [center] and [right] part, and key [hints].
 ///
 /// ```dart
-/// Layout(
+/// CellLayout(
 ///   size: const LayoutSize.fixed(1),
 ///   (w, h) => StatusBarModel(
 ///     left: 'notes.md',

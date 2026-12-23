@@ -81,7 +81,7 @@ final class Theme {
   /// A theme without a background colour here sits on the terminal's own.
   final Style base;
 
-  /// Secondary / dimmed text.
+  /// Secondary / muted text.
   final Style muted;
 
   /// Active item, cursor, selection highlight foreground.
@@ -112,7 +112,7 @@ final class Theme {
     ),
     muted: Style(
       foregroundRgb: RgbColor(166, 173, 200), // #A6ADC8 Subtext0
-      isDim: true,
+      foregroundComplete: CompleteColor(ansi: 8),
     ),
     accent: Style(
       foregroundRgb: RgbColor(203, 166, 247), // #CBA6F7 Mauve
@@ -153,8 +153,7 @@ final class Theme {
       backgroundRgb: RgbColor(46, 52, 64), // #2E3440 Nord0
     ),
     muted: Style(
-      foregroundRgb: RgbColor(76, 86, 106), // #4C566A Nord3
-      isDim: true,
+      foregroundRgb: RgbColor(123, 136, 161), // #7B88A1, Nord3 is too dark
     ),
     accent: Style(
       foregroundRgb: RgbColor(136, 192, 208), // #88C0D0 Nord8 Frost
@@ -196,7 +195,6 @@ final class Theme {
     ),
     muted: Style(
       foregroundRgb: RgbColor(98, 114, 164), // #6272A4 Comment
-      isDim: true,
     ),
     accent: Style(
       foregroundRgb: RgbColor(189, 147, 249), // #BD93F9 Purple
@@ -495,6 +493,9 @@ final class Theme {
   /// used. The focused pane also has a different border shape: [Border.thick]
   /// when both use one shape, or [Border.double] when both are already thick.
   ///
+  /// A title has the colour of the border. Where that is too weak for text,
+  /// style the title itself: `pane().withBorderTitle(muted.render(' Log '))`.
+  ///
   /// Call it in `view`: with [auto] the colour is the one for the background
   /// at the time of the call.
   Style pane({bool focused = false}) {
@@ -593,7 +594,7 @@ final class Theme {
         focusedLabel: _accentBold,
         text: _text,
         placeholder: muted.italic(),
-        suggestion: muted,
+        suggestion: muted.italic(),
       );
 
   /// Styles for a [TextAreaModel].

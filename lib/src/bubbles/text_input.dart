@@ -4,6 +4,7 @@ import '../grapheme_width.dart';
 import '../model.dart';
 import '../msg.dart';
 import '../view.dart';
+import 'nested_style.dart';
 import 'style.dart';
 
 /// How the text input renders its value.
@@ -42,15 +43,18 @@ final class InputStyles {
   /// Applied to the typed text.
   final Style text;
 
-  /// Applied to the placeholder when value is empty and unfocused.
+  /// Applied to the placeholder when value is empty and unfocused. Where its
+  /// colour is not written, such as with `NO_COLOR`, it is faint.
   final Style placeholder;
 
-  /// Applied to the dimmed autocomplete suggestion suffix.
+  /// Applied to the autocomplete suggestion after the text. Where its colour is
+  /// not written, such as with `NO_COLOR`, it is faint, like [placeholder].
   final Style suggestion;
 
   static const InputStyles dark = InputStyles(
     label: Style(
       foregroundRgb: RgbColor(166, 173, 200), // Subtext0
+      foregroundComplete: CompleteColor(ansi: 8),
     ),
     focusedLabel: Style(
       foregroundRgb: RgbColor(203, 166, 247), // Mauve
@@ -61,12 +65,10 @@ final class InputStyles {
     ),
     placeholder: Style(
       foregroundRgb: RgbColor(108, 112, 134), // Overlay0
-      isDim: true,
       isItalic: true,
     ),
     suggestion: Style(
       foregroundRgb: RgbColor(108, 112, 134), // Overlay0
-      isDim: true,
     ),
   );
 
@@ -76,12 +78,14 @@ final class InputStyles {
       foregroundRgb: RgbColor(136, 57, 239),
       isBold: true,
     ),
-    text: Style(foregroundRgb: RgbColor(76, 79, 105)),
+    text: Style(
+        foregroundRgb: RgbColor(76, 79, 105),
+        foregroundComplete: CompleteColor(ansi: 0)),
     placeholder: Style(
       foregroundRgb: RgbColor(108, 111, 133),
       isItalic: true,
     ),
-    suggestion: Style(foregroundRgb: RgbColor(108, 111, 133)),
+    suggestion: Style(foregroundRgb: RgbColor(108, 111, 133), isItalic: true),
   );
 
   /// Defaults remain optimized for dark terminal backgrounds.
@@ -142,7 +146,7 @@ final class TextInputModel extends Model {
   final bool Function(String value)? validate;
 
   /// Suggested completions. Prefix matches retain this ordering; the selected
-  /// match is rendered dimly and accepted with Tab.
+  /// match is shown with [InputStyles.suggestion] and accepted with Tab.
   final List<String> suggestions;
 
   /// Requested selection within [matchedSuggestions].
@@ -414,7 +418,7 @@ final class TextInputModel extends Model {
     final chars = _graphemes;
     if (!focused && value.isEmpty) {
       final display = label.isEmpty ? placeholder : '$label $placeholder';
-      return newView(styles.placeholder.render(display));
+      return newView(faintWithoutColour(styles.placeholder).render(display));
     }
 
     String displayValue;
@@ -429,7 +433,7 @@ final class TextInputModel extends Model {
 
     final suggestion = currentSuggestion;
     final suggestionSuffix = (echoMode == EchoMode.normal && suggestion != null)
-        ? styles.suggestion
+        ? faintWithoutColour(styles.suggestion)
             .render(suggestion.characters.skip(chars.length).join())
         : '';
 

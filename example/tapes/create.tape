@@ -1,13 +1,10 @@
 Output example/tapes/output/create.gif
 
-# `dart_tui create`: install the command from this checkout, make the app
-# starter with the wizard, then run it. The last hidden line removes the
-# global activation again.
+# `dart_tui create`: make the app starter with the wizard, then run it.
 #
-# A path activation re-resolves its dependencies on every run and prints
-# that; one from pub.dev does not. So the hidden step after the activation
-# puts a compiled dart_tui first on PATH, which also shows the templates work
-# from `dart compile exe`.
+# Hidden setup: a compiled dart_tui from this checkout goes first on PATH. It
+# also shows that the templates work from `dart compile exe`. Do not show an
+# activation from a path: it prints the folder of the checkout.
 
 Set Shell "zsh"
 Set FontSize 14
@@ -17,19 +14,7 @@ Set Theme "Dracula"
 Set PlaybackSpeed 1.0
 
 Hide
-Type "rm -rf /tmp/dart_tui_create && mkdir -p /tmp/dart_tui_create/bin && export PATH=$HOME/.pub-cache/bin:$PATH && export DART_TUI_REPO=$PWD && clear"
-Enter
-Wait@20s
-Show
-
-Type "dart pub global activate --source path ."
-Sleep 300ms
-Enter
-Wait+Screen@90s /Activated dart_tui/
-Sleep 1.5s
-
-Hide
-Type "cd /tmp/dart_tui_create && dart compile exe $DART_TUI_REPO/bin/dart_tui.dart -o bin/dart_tui >/dev/null && export PATH=$PWD/bin:$PATH && clear"
+Type "export COLORTERM=truecolor DART_TUI_REPO=$PWD && rm -rf /tmp/dart_tui_create && mkdir -p /tmp/dart_tui_create/bin && dart compile exe bin/dart_tui.dart -o /tmp/dart_tui_create/bin/dart_tui >/dev/null && cd /tmp/dart_tui_create && export PATH=$PWD/bin:$PATH && clear"
 Enter
 Wait@120s
 Show
@@ -70,7 +55,7 @@ Type "q"
 Sleep 1.5s
 
 Hide
-Type "cd $DART_TUI_REPO && dart pub global deactivate dart_tui >/dev/null"
+Type "cd $DART_TUI_REPO && rm -rf /tmp/dart_tui_create"
 Enter
 Wait@20s
 Sleep 5s

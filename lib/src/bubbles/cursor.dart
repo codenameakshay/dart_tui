@@ -2,6 +2,7 @@ import '../cmd.dart';
 import '../model.dart';
 import '../msg.dart';
 import '../view.dart';
+import 'nested_style.dart';
 import 'style.dart';
 
 /// The visual shape rendered for the cursor character.
@@ -26,7 +27,8 @@ final class CursorStyles {
   /// Applied to the cursor character when the parent field is focused.
   final Style focused;
 
-  /// Applied to the cursor character when the parent field is blurred.
+  /// Applied to the cursor character when the parent field is blurred. Where
+  /// its colour is not written, such as with `NO_COLOR`, it is faint.
   final Style blurred;
 
   /// Beautiful defaults using the Catppuccin Mocha palette.
@@ -37,7 +39,6 @@ final class CursorStyles {
     ),
     blurred: Style(
       foregroundRgb: RgbColor(88, 91, 112), // Surface2
-      isDim: true,
     ),
   );
 }
@@ -116,7 +117,7 @@ final class CursorModel extends Model {
   @override
   View view() {
     if (!focused) {
-      return newView(styles.blurred.render(_char));
+      return newView(faintWithoutColour(styles.blurred).render(_char));
     }
     if (!visible) return newView(' ');
     return newView(styles.focused.render(_char));

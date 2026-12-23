@@ -5,6 +5,7 @@ import 'package:characters/characters.dart';
 import 'package:path/path.dart' as p;
 
 import '../bubbles/file_picker.dart';
+import '../bubbles/nested_style.dart';
 import '../bubbles/style.dart';
 import '../bubbles/text_area.dart';
 import '../bubbles/text_input.dart';
@@ -726,7 +727,8 @@ FieldDrawing drawField(
         '${_inline(styles.cursor).render('›')} ${title.first.substring(2)}';
   }
   if (checking) {
-    final note = _inline(styles.description).render('checking…');
+    final note =
+        _inline(faintWithoutColour(styles.description)).render('checking…');
     final fits = width <= 0 || getWidth('${title.last}  $note') <= width;
     fits ? title.last += '  $note' : title.add('    $note');
   }
@@ -736,7 +738,8 @@ FieldDrawing drawField(
   final lines = [
     ...title,
     for (final line in body.lines) '    $line',
-    if (description != null) ...block(description, styles.description, '    '),
+    if (description != null)
+      ...block(description, faintWithoutColour(styles.description), '    '),
   ];
   final error = field.error;
   final errorLines = error == null
@@ -871,7 +874,10 @@ final class _InputField extends FormField with _FieldCommon {
     final look = styles.input ?? InputStyles.defaults;
     if (input.value.isEmpty) {
       return _Body(
-        [_inline(look.placeholder).render(input.placeholder)],
+        [
+          _inline(faintWithoutColour(look.placeholder))
+              .render(input.placeholder)
+        ],
         cursor:
             Cursor(x: _leftOf(look.placeholder), y: 0, shape: CursorShape.bar),
       );

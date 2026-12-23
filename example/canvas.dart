@@ -62,9 +62,9 @@ final class CanvasShowcaseModel extends Model {
           const RgbColor(116, 199, 236),
         ])}
 
-${const Style(foregroundRgb: RgbColor(166, 173, 200), isDim: true).render('Paint styled blocks at')}
-${const Style(foregroundRgb: RgbColor(166, 173, 200), isDim: true).render('arbitrary (x, y) with')}
-${const Style(foregroundRgb: RgbColor(166, 173, 200), isDim: true).render('z-index layering.')}
+${const Style(foregroundRgb: RgbColor(166, 173, 200)).render('Paint styled blocks at')}
+${const Style(foregroundRgb: RgbColor(166, 173, 200)).render('arbitrary (x, y) with')}
+${const Style(foregroundRgb: RgbColor(166, 173, 200)).render('z-index layering.')}
 
 ${const Style(foregroundRgb: RgbColor(205, 214, 244)).render('Higher z → draws on top')}''';
 
@@ -110,15 +110,13 @@ ${const Style(foregroundRgb: RgbColor(205, 214, 244)).render('Higher z → draws
     canvas.paint(
         14,
         12,
-        accentBox.render(
-            const Style(foregroundRgb: RgbColor(166, 227, 161), isDim: true)
-                .render(' z:3 overlap')),
+        accentBox.render(const Style(foregroundRgb: RgbColor(166, 227, 161))
+            .render(' z:3 overlap')),
         zIndex: 3);
 
     // ── Status bar ────────────────────────────────────────────────────────
     final status = const Style(
       foregroundRgb: RgbColor(108, 112, 134), // Overlay0
-      isDim: true,
     ).render('  q quit  •  layers: bg(z0)  panels(z1)  banner(z2)  accent(z3)');
     canvas.paint(0, h - 1, status, zIndex: 4);
 
@@ -127,7 +125,7 @@ ${const Style(foregroundRgb: RgbColor(205, 214, 244)).render('Higher z → draws
 
   String _zDemoContent() {
     const s = Style(foregroundRgb: RgbColor(137, 180, 250));
-    const muted = Style(foregroundRgb: RgbColor(108, 112, 134), isDim: true);
+    const muted = Style(foregroundRgb: RgbColor(108, 112, 134));
     return '''${s.bold().render('Z-Index Layers')}
 
 ${muted.render('z=0')} ${const Style(foregroundRgb: RgbColor(88, 91, 112)).render('─ background fill')}

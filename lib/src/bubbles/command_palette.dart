@@ -8,6 +8,7 @@ import '../model.dart';
 import '../msg.dart';
 import '../view.dart';
 import 'key_map.dart';
+import 'nested_style.dart';
 import 'overlay.dart';
 import 'style.dart';
 import 'text_input.dart';
@@ -65,8 +66,8 @@ final class PaletteCommand<T> {
   /// word has to be the start of one of them. Default none.
   final List<String> keywords;
 
-  /// Whether it can be chosen. A disabled command is shown faint, and the
-  /// selection skips it. Default true.
+  /// Whether it can be chosen. A disabled command uses
+  /// [CommandPaletteStyles.disabled], and the selection skips it. Default true.
   final bool enabled;
 
   /// What the app gets when it is chosen. Default null.
@@ -112,7 +113,8 @@ final class CommandPaletteStyles {
   /// Applied to the query.
   final Style query;
 
-  /// Applied to the placeholder while the query is empty.
+  /// Applied to the placeholder while the query is empty. Where its colour is
+  /// not written, such as with `NO_COLOR`, it is faint.
   final Style placeholder;
 
   /// Applied to the line below the query and the count in it.
@@ -128,7 +130,8 @@ final class CommandPaletteStyles {
   /// Applied to the whole selected row, which also starts with `›`.
   final Style selected;
 
-  /// Applied to disabled commands.
+  /// Applied to disabled commands. Where its colour is not written, such as
+  /// with `NO_COLOR`, they are faint.
   final Style disabled;
 
   /// Applied to the letters that match the query, on top of the style of the
@@ -157,41 +160,56 @@ final class CommandPaletteStyles {
     selected: Style(
       foregroundRgb: RgbColor(205, 214, 244), // Text
       backgroundRgb: RgbColor(69, 71, 90), // Surface1
+      // The nearest slot is grey, which is too close to the text.
+      backgroundComplete: CompleteColor(ansi: 4),
       isBold: true,
     ),
     disabled: Style(
       foregroundRgb: RgbColor(108, 112, 134), // Overlay0
-      isDim: true,
     ),
     match: Style(
       foregroundRgb: RgbColor(249, 226, 175), // Yellow
       isBold: true,
       isUnderline: true,
     ),
+    // Without the grey slot of the description: the selected row is blue at 16
+    // colours, and grey is hard to read there.
     keyHint: Style(foregroundRgb: RgbColor(166, 173, 200)), // Subtext0
-    description: Style(foregroundRgb: RgbColor(166, 173, 200)), // Subtext0
-    noResults: Style(foregroundRgb: RgbColor(166, 173, 200)), // Subtext0
+    description: Style(
+        foregroundRgb: RgbColor(166, 173, 200),
+        foregroundComplete: CompleteColor(ansi: 8)), // Subtext0
+    noResults: Style(
+        foregroundRgb: RgbColor(166, 173, 200),
+        foregroundComplete: CompleteColor(ansi: 8)), // Subtext0
   );
 
   static const CommandPaletteStyles light = CommandPaletteStyles(
     prompt: Style(foregroundRgb: RgbColor(136, 57, 239), isBold: true),
-    query: Style(foregroundRgb: RgbColor(76, 79, 105)),
-    placeholder: Style(foregroundRgb: RgbColor(108, 111, 133)),
+    query: Style(
+        foregroundRgb: RgbColor(76, 79, 105),
+        foregroundComplete: CompleteColor(ansi: 0)),
+    placeholder: Style(foregroundRgb: RgbColor(108, 111, 133), isItalic: true),
     rule: Style(foregroundRgb: RgbColor(140, 143, 161)),
     group: Style(foregroundRgb: RgbColor(30, 102, 245)),
-    title: Style(foregroundRgb: RgbColor(76, 79, 105)),
+    title: Style(
+        foregroundRgb: RgbColor(76, 79, 105),
+        foregroundComplete: CompleteColor(ansi: 0)),
     selected: Style(
       foregroundRgb: RgbColor(76, 79, 105),
+      foregroundComplete: CompleteColor(ansi: 0),
       backgroundRgb: RgbColor(204, 208, 218),
       isBold: true,
     ),
-    disabled: Style(foregroundRgb: RgbColor(140, 143, 161), isDim: true),
+    disabled: Style(foregroundRgb: RgbColor(140, 143, 161), isItalic: true),
     match: Style(
       foregroundRgb: RgbColor(136, 57, 239),
       isBold: true,
       isUnderline: true,
     ),
-    keyHint: Style(foregroundRgb: RgbColor(92, 95, 119)),
+    keyHint: Style(
+      foregroundRgb: RgbColor(92, 95, 119),
+      foregroundComplete: CompleteColor(ansi: 0),
+    ),
     description: Style(foregroundRgb: RgbColor(92, 95, 119)),
     noResults: Style(foregroundRgb: RgbColor(92, 95, 119)),
   );
@@ -571,7 +589,8 @@ final class CommandPaletteModel<T> extends Model
     if (query.isEmpty) {
       return (
         _paint(styles.prompt, prompt) +
-            _paint(styles.placeholder, _cut(_clean(placeholder), room)),
+            _paint(faintWithoutColour(styles.placeholder),
+                _cut(_clean(placeholder), room)),
         left,
       );
     }
@@ -606,7 +625,7 @@ final class CommandPaletteModel<T> extends Model
         ? styles.selected
         : command.enabled
             ? styles.title
-            : styles.disabled;
+            : faintWithoutColour(styles.disabled);
     final marker = truncate(isSelected ? '› ' : '  ', width);
     final room = width - getWidth(marker);
 

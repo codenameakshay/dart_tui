@@ -328,8 +328,8 @@ final choice = list.items[list.cursor];`,
         lang: "dart",
         code: `TableModel(
   columns: [
-    TableColumn('City', 20),
-    TableColumn('Population', 12),
+    TableColumn(title: 'City', width: 20),
+    TableColumn(title: 'Population', width: 12),
   ],
   rows: const [
     ['Tokyo', '37,400,068'],
@@ -587,6 +587,7 @@ final rendered = 'hello\${cursor.view().content}world'; // → hello█world`,
 // Start it, then forward ticks in update():
 timer = timer.start();
 final (next, cmd) = timer.update(tickMsg);
+timer = next as TimerModel;
 
 if (timer.finished) {
   // countdown complete
@@ -621,7 +622,7 @@ watch = watch.start();
 
 // each TickMsg:
 final (next, cmd) = watch.update(tickMsg);
-print(next.elapsed); // Duration since start`,
+print((next as StopwatchModel).elapsed); // Duration since start`,
       },
     ],
     api: {
@@ -681,14 +682,17 @@ print(next.elapsed); // Duration since start`,
       {
         label: "Usage",
         lang: "dart",
-        code: `final keyMap = KeyMap([
-  KeyBinding(['↑', 'k'], 'move up'),
-  KeyBinding(['↓', 'j'], 'move down'),
-  KeyBinding(['enter'], 'select'),
-  KeyBinding(['q'], 'quit'),
-]);
+        code: `final class AppKeys implements KeyMap {
+  @override
+  List<KeyBinding> get bindings => const [
+        KeyBinding(keys: ['up', 'k'], help: (key: '↑/k', description: 'move up')),
+        KeyBinding(keys: ['down', 'j'], help: (key: '↓/j', description: 'move down')),
+        KeyBinding(keys: ['enter'], help: (key: 'enter', description: 'select')),
+        KeyBinding(keys: ['q'], help: (key: 'q', description: 'quit')),
+      ];
+}
 
-final help = HelpModel.fromKeyMap(keyMap);`,
+final help = HelpModel.fromKeyMap(AppKeys());`,
       },
     ],
     api: {
@@ -715,7 +719,7 @@ final help = HelpModel.fromKeyMap(keyMap);`,
         label: "Usage",
         lang: "dart",
         code: `FilePickerModel(
-  currentDir: Directory.current,
+  currentDir: Directory.current.path,
   allowedExtensions: const ['.dart', '.yaml'],
   showHidden: false,
   height: 15,
@@ -725,7 +729,7 @@ final help = HelpModel.fromKeyMap(keyMap);`,
     api: {
       title: "FilePickerModel",
       rows: [
-        { name: "currentDir", type: "Directory", description: "Directory currently being browsed." },
+        { name: "currentDir", type: "String", description: "Directory currently being browsed." },
         { name: "allowedExtensions", type: "List<String>", description: "Only show files with these extensions (empty = all)." },
         { name: "showHidden", type: "bool", description: "Include dotfiles." },
         { name: "height", type: "int", description: "Visible rows before scrolling. Defaults to 15." },
