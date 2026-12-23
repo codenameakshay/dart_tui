@@ -3,8 +3,8 @@
 ## 3.7.0 - 2026-12-23
 
 Fixes for the first hour with dart_tui, and documentation for all of it. Every
-public class, function and field has API docs. New projects get a shorter start,
-prompts and `spin` end when they should, and lists, trees and text fields handle
+public class, function and field has API docs. The README starts with a first
+app, prompts and `spin` end when they should, and lists, trees and text fields handle
 more keys and sizes. A few of the fixes can surprise an app that works today:
 read **Changed** before you upgrade.
 
@@ -19,9 +19,10 @@ No existing call breaks, but these change what happens:
 
 **Programs and prompts**
 
-- **A prompt is cancelled when its input ends.** It returns null, and a prompt of a
-  `Logger` exits with 130, as after Esc. It waited forever. The same goes for
-  `filter()`, `pager()` and `DialogModel.run()`. A `Form` still waits.
+- **A prompt on a terminal is cancelled when its input ends.** It returns null, and a
+  prompt of a `Logger` exits with 130, as after Esc. It waited forever. `filter()` and
+  `DialogModel.run()` return null too, and `pager()` ends. A `Form` still waits. Plain
+  mode is as before: a `Logger` takes the default answer, and a `Form` returns null.
 - **An answered prompt leaves one line on the screen,** the title and the answer.
   `promptSelect`, `promptMultiSelect`, `promptConfirm` and `promptInput` left the whole
   menu there. The sync prompts and `Logger` left one line already. A cancelled prompt
@@ -30,7 +31,9 @@ No existing call breaks, but these change what happens:
   `promptMultiSelect` it stops at the ends, as before.
 - **Ctrl+C stops a process that shows a `spin` spinner.** It did nothing. The
   terminal is restored first, and an app that handles SIGINT itself gets the
-  signal. On Windows the process always stops.
+  signal. On Windows the process stops also when the app handles it.
+- **A program with `withInput(stdin)` writes plain text to a pipe,** as one without it
+  does. It wrote escape codes. If you want them, add `withPlainMode(false)`.
 - **`spin` waits for its task when the run ends early,** for example because of
   `withContext`. It threw a `TypeError`.
 - **`execProcess` gives `onExit` a code when the program cannot start:** 127 when
@@ -45,17 +48,19 @@ No existing call breaks, but these change what happens:
 - **The selected row of a table, a tree or a file picker is always on screen,** also
   when the height gets smaller. When it grows, the rows above show again. So
   `scrollOffset` alone no longer scrolls away from the selected row. To scroll a table
-  without one, set its `cursor` to -1. A tree and a file picker always have one.
+  without one, set its `cursor` to -1. A tree and a file picker have no such setting.
 - **`TableModel.copyWith(rows: ...)` keeps the cursor on a row** when there are fewer
   rows. It was past the end then, and no row was selected.
 - **A stopped timer or stopwatch does not count the time until it starts again.**
-  `lastTick` is null after `stop()`.
+  `lastTick` is null after `stop()`. A time below zero shows as zero.
 - **`TextInputModel` does not suggest text that is longer than `charLimit`.**
   `matchedSuggestions` leaves it out, and Tab no longer goes over the limit.
+- **A `Field.select` without `initial` starts on its first option.** It started on an
+  empty one when there was one. To keep that, pass `initial: ''`.
 - **The footer of the file picker** no longer names Esc, which it does not take. If
   you compare screens with golden files, update them.
 - **A side button of a mouse is a button of its own,** such as `MouseButton.backward`.
-  It arrived as a left, middle or right click.
+  It arrived as another button, such as a left click.
 - **Enter and the arrows of the keypad have the names of the normal keys** in
   terminals with the Kitty keyboard protocol. So do Page Up, Page Down, Home, End,
   Insert and Delete there. If your app compares the old names, such as
@@ -71,9 +76,10 @@ No existing call breaks, but these change what happens:
   gets no colours, as before.
 - `--color` keeps the 256 colours or true colour that `FORCE_COLOR` or
   `CLICOLOR_FORCE` ask for. It gave 16 colours.
-- **`dart_tui create`:** a new project asks for the version of dart_tui that made it,
+- **`dart_tui create`:** a new project depends on the version of dart_tui that made it,
   the next steps of the `app` starter name `dart_tui dev`, and a project cannot
-  have the name of one of its dependencies, or one of underscores only.
+  have the name of any of its dependencies, such as `test`, or one of underscores
+  only.
 - `Logger.success` and the answers of prompts have colours that can be read on a light
   terminal.
 - The help of `--quiet` says that it hides logged errors too. The behaviour is the
@@ -86,7 +92,8 @@ No existing call breaks, but these change what happens:
 
 - With the Kitty keyboard protocol, components, prompts and forms no longer act a
   second time when a key is released. Letters with Shift, Caps Lock or Num Lock,
-  and the digits and signs of the keypad, type their text.
+  and the digits and signs of the keypad, type their text. `G`, `Y` and `N` work where
+  a list or a question takes them.
 - Input from `/dev/null`, or `NUL` on Windows, in a terminal: prompts and forms answer
   as in a pipe, and nothing is typed into the shell afterwards.
 - The filter of a list can have a space, and `filter()` goes on after Backspace in an
@@ -111,8 +118,7 @@ No existing call breaks, but these change what happens:
 
 **Forms and files**
 
-- A `Field.select` without `initial` starts on its first option, also when another
-  one is empty. A form whose pages are all hidden shows no title.
+- A form whose pages are all hidden shows no title.
 - `allowedExtensions` of the file picker and `extensions` of `Field.file` can be in
   capitals, such as `.PNG`. No file matched them.
 
@@ -120,8 +126,6 @@ No existing call breaks, but these change what happens:
 
 - `dart_tui create` reports a command that fails with text that is not UTF-8. It ended
   with 0. It also makes better package names from folders such as `my app é`.
-- `withInput(stdin)` writes plain text to a pipe, as a program without it does. It
-  wrote escape codes.
 - `--no-color` and `--color` also apply to the message about a wrong option.
 - A `Logger` does not ask the terminal for its colours when a flag has decided.
 - `Logger(stdin: stdin)` works with sync prompts.
@@ -136,7 +140,7 @@ No existing call breaks, but these change what happens:
 ### Documentation
 
 - API docs for every public class, function and field, many with an example. CI
-  checks that none is missing and that the examples compile.
+  checks that none is missing and that the examples have no errors.
 - A shorter README that starts with `dart_tui create`, for zsh, bash and PowerShell.
   The reference is on the [website](https://dart-tui.vercel.app), with new guides for
   single tasks, such as asking for a date, showing markdown or adding a command

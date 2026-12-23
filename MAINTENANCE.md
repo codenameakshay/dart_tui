@@ -57,7 +57,8 @@ platforms. CI does not test them.
 | Projects made by `dart_tui create`: analyze and test | Linux |
 | Analysis and tests on Dart 3.5.4 | Linux |
 | The example app [pubgrade](apps/pubgrade): analyze and test | Linux, macOS, Windows |
-| Recording scripts and the website build | Linux |
+| Dart code in the READMEs, the website and the API docs, and `dart doc` without warnings | Linux |
+| Recording scripts, and lint, tests and build of the website | Linux |
 
 The coverage number leaves out code marked `coverage:ignore`. That includes the
 Windows and POSIX terminal code.
