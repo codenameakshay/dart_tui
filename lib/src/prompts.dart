@@ -34,8 +34,8 @@ String _answered(String title, String answer) {
   final lineBreaks = RegExp(r'\r\n|[\r\n]');
   String oneLine(String text) => text.replaceAll(lineBreaks, ' ');
   final oneLineTitle = oneLine(title);
-  final shown = faintWithoutColour(const Style(foreground256: 14))
-      .render(oneLine(answer));
+  final shown =
+      faintWithoutColour(const Style(foreground256: 6)).render(oneLine(answer));
   return oneLineTitle.isEmpty ? shown : '$oneLineTitle $shown';
 }
 
