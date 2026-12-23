@@ -160,8 +160,8 @@ final class _CompletionCommand<T> extends CliCommand<T> {
   @override
   String get description => 'Set up shell completion.\n\n'
       'Prints, installs or uninstalls the script for bash, zsh or fish. With no shell named, it uses \$SHELL. '
-      'Only the zsh install edits a file of yours (.zshrc), and it asks '
-      'first.';
+      'Only zsh needs a change in a file of yours (.zshrc). Install and '
+      'uninstall ask before they make it.';
 
   @override
   String get invocation => '$_exe completion [bash|zsh|fish]\n'
