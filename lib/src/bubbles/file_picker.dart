@@ -6,6 +6,7 @@ import '../cmd.dart';
 import '../model.dart';
 import '../msg.dart';
 import '../view.dart';
+import 'first_visible.dart';
 
 /// Internal message: directory listing loaded.
 final class _DirLoadedMsg extends Msg {
@@ -49,7 +50,12 @@ final class FilePickerModel extends Model {
     this.loading = true,
     this.error,
   })  : cursor = cursor.clamp(0, entries.isEmpty ? 0 : entries.length - 1),
-        scrollOffset = scrollOffset < 0 ? 0 : scrollOffset,
+        scrollOffset = firstVisibleRow(
+          offset: scrollOffset,
+          cursor: cursor.clamp(0, entries.isEmpty ? 0 : entries.length - 1),
+          height: height < 1 ? 1 : height,
+          count: entries.length,
+        ),
         height = height < 1 ? 1 : height,
         _loadState = _FilePickerLoadState();
 
@@ -66,7 +72,12 @@ final class FilePickerModel extends Model {
     required this.error,
     required _FilePickerLoadState loadState,
   })  : cursor = cursor.clamp(0, entries.isEmpty ? 0 : entries.length - 1),
-        scrollOffset = scrollOffset < 0 ? 0 : scrollOffset,
+        scrollOffset = firstVisibleRow(
+          offset: scrollOffset,
+          cursor: cursor.clamp(0, entries.isEmpty ? 0 : entries.length - 1),
+          height: height < 1 ? 1 : height,
+          count: entries.length,
+        ),
         height = height < 1 ? 1 : height,
         _loadState = loadState;
 
@@ -82,8 +93,9 @@ final class FilePickerModel extends Model {
   /// entries.
   final int cursor;
 
-  /// The 0-based index of the first entry shown. The keys move it so that the
-  /// cursor stays on screen. A negative value is treated as 0.
+  /// The 0-based index of the first entry shown. The constructor moves it as
+  /// far as needed to show the entry at [cursor], and counts a negative value
+  /// as 0.
   final int scrollOffset;
 
   /// Maximum number of entry rows shown, at least 1. The path, the rules and
@@ -94,9 +106,9 @@ final class FilePickerModel extends Model {
   /// reloads the directory.
   final bool showHidden;
 
-  /// The extensions that files must have to be listed, such as `.dart`, in small
-  /// letters or capitals. Directories are always listed. An empty list lists
-  /// every file.
+  /// The extensions that files must have to be listed, such as `.dart`, in
+  /// small letters or capitals. Directories are always listed. An empty list
+  /// lists every file.
   final List<String> allowedExtensions;
 
   /// The path of the file that was last chosen with enter or right, or null.

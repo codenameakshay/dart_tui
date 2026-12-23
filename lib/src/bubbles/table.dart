@@ -4,6 +4,7 @@ import '../grapheme_width.dart';
 import '../model.dart';
 import '../msg.dart';
 import '../view.dart';
+import 'first_visible.dart';
 import 'style.dart';
 
 /// A column definition for [TableModel].
@@ -104,8 +105,11 @@ final class TableModel extends Model {
   /// cursor past the last row selects no row.
   final int cursor;
 
-  /// The 0-based index of the first data row shown. The keys and the clicks
-  /// move it so that the cursor stays on screen.
+  /// The 0-based index of the first data row to show, as it was given.
+  ///
+  /// The table starts at another row when the row at [cursor] would not show,
+  /// for example after [height] became smaller. To scroll without a selected
+  /// row, set [cursor] to -1.
   final int scrollOffset;
 
   /// The maximum number of data rows shown, not counting the header and
@@ -144,12 +148,23 @@ final class TableModel extends Model {
         viewOffsetY: viewOffsetY ?? this.viewOffsetY,
       );
 
+  /// The first row to show, with the row at the cursor in the window.
+  int get _top => firstVisibleRow(
+        offset: scrollOffset,
+        cursor: cursor,
+        height: height,
+        count: rows.length,
+      );
+
   TableModel _moveCursor(int delta) {
     final newCursor =
         (cursor + delta).clamp(0, rows.isEmpty ? 0 : rows.length - 1);
-    var newOffset = scrollOffset;
-    if (newCursor < newOffset) newOffset = newCursor;
-    if (newCursor >= newOffset + height) newOffset = newCursor - height + 1;
+    final newOffset = firstVisibleRow(
+      offset: _top,
+      cursor: newCursor,
+      height: height,
+      count: rows.length,
+    );
     return copyWith(cursor: newCursor, scrollOffset: newOffset);
   }
 
@@ -172,7 +187,7 @@ final class TableModel extends Model {
           const headerRows = 2;
           final relY = mouse.y - viewOffsetY - headerRows;
           if (relY >= 0 && relY < height) {
-            final idx = scrollOffset + relY;
+            final idx = _top + relY;
             if (idx >= 0 && idx < rows.length) {
               return (_moveCursor(idx - cursor), null);
             }
@@ -226,8 +241,9 @@ final class TableModel extends Model {
     b.writeln('  ${styles.separator.render(sepLine)}');
 
     // Rows
-    final end = (scrollOffset + height).clamp(0, rows.length);
-    for (var i = scrollOffset; i < end; i++) {
+    final top = _top;
+    final end = (top + height).clamp(0, rows.length);
+    for (var i = top; i < end; i++) {
       final dataRowIndex = i; // 0-based data row index for styleFunc
       final row = rows[i];
       final isSelected = i == cursor;

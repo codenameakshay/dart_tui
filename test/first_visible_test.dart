@@ -1,0 +1,83 @@
+import 'dart:io';
+
+import 'package:dart_tui/dart_tui.dart';
+import 'package:test/test.dart';
+
+/// The rows of [model] on screen, without the head of a table or picker.
+List<String> _rows(Model model) => [
+      for (final line in stripAnsi(model.view().content).split('\n'))
+        if (RegExp(r'r\d+').firstMatch(line)?[0] case final row?)
+          line.contains(RegExp('[›>]')) ? '>$row' : row,
+    ];
+
+TableModel _table({int cursor = 10, int height = 12, int scrollOffset = 0}) =>
+    TableModel(
+      columns: const [TableColumn(title: 'Name', width: 5)],
+      rows: [
+        for (var i = 0; i < 12; i++) ['r$i']
+      ],
+      cursor: cursor,
+      height: height,
+      scrollOffset: scrollOffset,
+    );
+
+MouseClickMsg _click(int y) =>
+    MouseClickMsg(Mouse(x: 0, y: y, button: MouseButton.left));
+
+void main() {
+  test('a table that gets smaller still shows the selected row', () {
+    for (final table in [_table().copyWith(height: 4), _table(height: 4)]) {
+      expect(_rows(table), ['r7', 'r8', 'r9', '>r10']);
+      // A click takes the row that is there: head and rule, then the rows.
+      expect((table.update(_click(3)).$1 as TableModel).cursor, 8);
+      final up = table.update(KeyPressMsg(const TeaKey(code: KeyCode.up))).$1;
+      expect(_rows(up), ['r7', 'r8', '>r9', 'r10']);
+    }
+  });
+
+  test('a table keeps its place while the selected row shows', () {
+    expect(_rows(_table(cursor: 5, height: 4, scrollOffset: 3)),
+        ['r3', 'r4', '>r5', 'r6']);
+    expect(_rows(_table(cursor: 0, height: 3, scrollOffset: 5)),
+        ['>r0', 'r1', 'r2']);
+    // Without a selected row it scrolls freely.
+    expect(_rows(_table(cursor: -1, height: 2, scrollOffset: 5)), ['r5', 'r6']);
+    expect(
+        _rows(_table(cursor: -1, height: 2, scrollOffset: -5)), ['r0', 'r1']);
+    expect(_rows(_table(height: 0)), isEmpty);
+  });
+
+  test('a tree can change its height and still shows the selected row', () {
+    final tree = TreeModel(
+      root: TreeNode(label: 'r0', children: [
+        for (var i = 1; i < 12; i++) TreeNode(label: 'r$i'),
+      ]),
+      cursor: 10,
+      height: 12,
+    );
+    final small = tree.copyWith(height: 4);
+    expect(_rows(small), ['r7', 'r8', 'r9', 'r10']);
+    expect((small.update(_click(1)).$1 as TreeModel).cursor, 8);
+    expect(_rows(small.copyWith(cursor: 0)), ['r0', 'r1', 'r2', 'r3']);
+    final other = small.copyWith(root: const TreeNode(label: 'r99'));
+    expect(_rows(other), ['r99']);
+    expect(other.height, 4);
+  });
+
+  test('a file picker that gets smaller still shows the selected entry', () {
+    final picker = FilePickerModel(
+      currentDir: '.',
+      entries: [for (var i = 0; i < 12; i++) File('r$i')],
+      cursor: 10,
+      height: 12,
+      loading: false,
+    );
+    for (final small in [
+      picker.copyWith(height: 4),
+      picker.copyWith(height: 4, scrollOffset: 0),
+    ]) {
+      expect(_rows(small), ['r7', 'r8', 'r9', '>r10']);
+      expect(small.scrollOffset, 7);
+    }
+  });
+}
