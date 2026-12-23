@@ -34,9 +34,8 @@ final class TimerModel extends Model {
   final bool running;
 
   /// The time of the last tick that was counted, or null. The next tick counts
-  /// the time since it. [start] keeps this value, so the time spent stopped is
-  /// counted on the next tick, unless `copyWith(clearLastTick: true)` clears it
-  /// first.
+  /// the time since it. [stop] and [reset] clear it, so the time spent stopped is
+  /// not counted.
   final DateTime? lastTick;
 
   /// Optional discriminator. Only [TickMsg]s with a matching [id] advance
@@ -71,14 +70,10 @@ final class TimerModel extends Model {
 
   /// Returns a timer that is running, keeping the elapsed time. It does not
   /// send a tick, so the program must send [TickMsg]s.
-  ///
-  /// After [stop] the next tick also counts the time it was stopped, because
-  /// [lastTick] is kept. To leave that time out, resume with
-  /// `timer.copyWith(running: true, clearLastTick: true)`.
   TimerModel start() => copyWith(running: true);
 
   /// Returns a timer that is stopped. The elapsed time is kept.
-  TimerModel stop() => copyWith(running: false);
+  TimerModel stop() => copyWith(running: false, clearLastTick: true);
 
   /// Returns a stopped timer with no elapsed time and no last tick. The
   /// duration and the id are kept.
@@ -113,7 +108,7 @@ final class TimerModel extends Model {
   /// duration of 90 minutes shows `30:00`. A finished timer adds a check mark.
   @override
   View view() {
-    final rem = remaining;
+    final rem = finished ? Duration.zero : remaining;
     final minutes = rem.inMinutes.remainder(60).toString().padLeft(2, '0');
     final seconds = rem.inSeconds.remainder(60).toString().padLeft(2, '0');
     return newView('$minutes:$seconds${finished ? ' ✓' : ''}');

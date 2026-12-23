@@ -29,9 +29,8 @@ final class StopwatchModel extends Model {
   final bool running;
 
   /// The time of the last tick that was counted, or null. The next tick counts
-  /// the time since it. [start] keeps this value, so the time spent stopped is
-  /// counted on the next tick, unless `copyWith(clearLastTick: true)` clears it
-  /// first.
+  /// the time since it. [stop] and [reset] clear it, so the time spent stopped is
+  /// not counted.
   final DateTime? lastTick;
 
   /// The tick id this stopwatch listens to. A tick with another id is ignored.
@@ -57,14 +56,10 @@ final class StopwatchModel extends Model {
 
   /// Returns a stopwatch that is running, keeping the elapsed time. It does not
   /// send a tick.
-  ///
-  /// After [stop] the next tick also counts the time it was stopped, because
-  /// [lastTick] is kept. To leave that time out, resume with
-  /// `watch.copyWith(running: true, clearLastTick: true)`.
   StopwatchModel start() => copyWith(running: true);
 
   /// Returns a stopwatch that is stopped, keeping the elapsed time.
-  StopwatchModel stop() => copyWith(running: false);
+  StopwatchModel stop() => copyWith(running: false, clearLastTick: true);
 
   /// Returns a stopped stopwatch at zero with no last tick. The id is kept.
   StopwatchModel reset() =>
@@ -91,6 +86,7 @@ final class StopwatchModel extends Model {
   /// and seconds wrap at 60, so an hour shows as `00:00.00`.
   @override
   View view() {
+    final elapsed = this.elapsed.isNegative ? Duration.zero : this.elapsed;
     final minutes = elapsed.inMinutes.remainder(60).toString().padLeft(2, '0');
     final seconds = elapsed.inSeconds.remainder(60).toString().padLeft(2, '0');
     final millis = (elapsed.inMilliseconds.remainder(1000) ~/ 10)
