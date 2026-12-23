@@ -167,8 +167,9 @@ final class TreeModel extends Model {
   final int cursor;
 
   /// The 0-based index of the first row to show, as it was given. The tree
-  /// starts at another row when the row at [cursor] would not show, for example
-  /// after [height] became smaller.
+  /// starts at another row when the row at [cursor] would not show, or when
+  /// lines would stay empty below the last row, for example after [height]
+  /// changed.
   final int scrollOffset;
 
   /// The number of rows shown. The tree draws no border or title, so it draws

@@ -109,9 +109,9 @@ final class TableModel extends Model {
 
   /// The 0-based index of the first data row to show, as it was given.
   ///
-  /// The table starts at another row when the row at [cursor] would not show,
-  /// for example after [height] became smaller. To scroll without a selected
-  /// row, set [cursor] to -1.
+  /// The table starts at another row when the row at [cursor] would not show, or
+  /// when lines would stay empty below the last row, for example after [height]
+  /// changed. To scroll without a selected row, set [cursor] to -1.
   final int scrollOffset;
 
   /// The maximum number of data rows shown, not counting the header and

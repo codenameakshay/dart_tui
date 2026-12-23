@@ -89,4 +89,36 @@ void main() {
       expect(small.scrollOffset, 7);
     }
   });
+
+  test('the rows come back when the window grows', () {
+    final table = _table(cursor: 11, height: 3, scrollOffset: 9);
+    expect(_rows(table), ['r9', 'r10', '>r11']);
+    expect(_rows(table.copyWith(height: 5)), ['r7', 'r8', 'r9', 'r10', '>r11']);
+    expect(_rows(table.copyWith(height: 20)), hasLength(12));
+    // Without a selected row the app scrolls, also past the end.
+    expect(_rows(table.copyWith(height: 5, cursor: -1)), ['r9', 'r10', 'r11']);
+
+    final tree = TreeModel(
+      root: TreeNode(label: 'r0', children: [
+        for (var i = 1; i < 12; i++) TreeNode(label: 'r$i'),
+      ]),
+      cursor: 11,
+      scrollOffset: 9,
+      height: 3,
+    );
+    expect(_rows(tree), hasLength(3));
+    final tall = tree.copyWith(height: 20);
+    expect(_rows(tall), hasLength(12));
+    expect((tall.update(_click(2)).$1 as TreeModel).cursor, 2);
+
+    final picker = FilePickerModel(
+      currentDir: '.',
+      entries: [for (var i = 0; i < 12; i++) File('r$i')],
+      cursor: 11,
+      height: 3,
+      loading: false,
+    );
+    expect(_rows(picker), hasLength(3));
+    expect(_rows(picker.copyWith(height: 20)), hasLength(12));
+  });
 }
