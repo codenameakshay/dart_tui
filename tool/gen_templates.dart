@@ -7,7 +7,8 @@
 // string constants. test/create_templates_test.dart fails when this file is
 // out of date.
 //
-// In templates/<starter>/, `__name__` is the package name, a `.tmpl` suffix is
+// In templates/<starter>/, `__name__` is the package name and `__version__` the
+// version of the dart_tui that makes the project. A `.tmpl` suffix is
 // dropped (it keeps pub and the analyzer from treating the starter's
 // pubspec.yaml and analysis_options.yaml as real ones) and `gitignore`
 // becomes `.gitignore`.

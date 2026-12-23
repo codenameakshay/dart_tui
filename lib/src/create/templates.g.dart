@@ -166,7 +166,7 @@ environment:
   sdk: ">=3.5.0 <4.0.0"
 
 dependencies:
-  dart_tui: ^3.1.0
+  dart_tui: ^__version__
 
 dev_dependencies:
   lints: ^5.0.0
@@ -377,7 +377,7 @@ environment:
   sdk: ">=3.5.0 <4.0.0"
 
 dependencies:
-  dart_tui: ^3.1.0
+  dart_tui: ^__version__
 
 dev_dependencies:
   lints: ^5.0.0
@@ -499,7 +499,7 @@ environment:
   sdk: ">=3.5.0 <4.0.0"
 
 dependencies:
-  dart_tui: ^3.1.0
+  dart_tui: ^__version__
 
 dev_dependencies:
   lints: ^5.0.0

@@ -158,8 +158,9 @@ class CreateCommand extends CliCommand<int> {
     final shown = _shown(root);
     final files = {
       for (final entry in starterFiles[template]!.entries)
-        entry.key.replaceAll('__name__', name):
-            entry.value.replaceAll('__name__', name),
+        entry.key.replaceAll('__name__', name): entry.value
+            .replaceAll('__name__', name)
+            .replaceAll('__version__', packageVersion),
     };
     if (_refuseFiles(root, files.keys)) return 73;
     logger.info('Writing the $template starter in $shown:');

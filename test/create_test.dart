@@ -420,6 +420,17 @@ void main() {
     expect(starterFiles['cli']!['test/__name___test.dart'],
         contains('stripAnsi(out.text)'));
   });
+
+  test('a project asks for the dart_tui that made it', () async {
+    for (final starter in starters.keys) {
+      expect(await exitCodeOf(['create', dir(starter), '-t', starter]), 0);
+      final name = packageNameFor(dir(starter));
+      final pubspec =
+          File(p.join(dir(starter), 'pubspec.yaml')).readAsStringSync();
+      expect(pubspec, contains('  dart_tui: ^$packageVersion\n'));
+      expect(pubspec, startsWith('name: $name\n'));
+    }
+  });
 }
 
 final _hasGit = () {
