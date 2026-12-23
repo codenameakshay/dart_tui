@@ -900,6 +900,7 @@ final class CellRenderer implements TeaRenderer {
         }
       }
       grid.add(cells);
+      state.compactLineEnd();
     }
     return grid;
   }

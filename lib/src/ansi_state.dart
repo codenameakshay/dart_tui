@@ -177,6 +177,32 @@ final class AnsiStateTracker {
   /// codes, as in `ESC[0;31m`, stays for the same reason.
   void dropEndedStyles({bool keepEnds = false}) {
     if (_sgr.isEmpty) return;
+    _replaceSgr(
+      _formatSgr(_activeSgr(keepEnds: keepEnds), keepEnds: keepEnds),
+    );
+  }
+
+  /// Drops ended SGR styles at the end of a line without clearing hyperlinks.
+  ///
+  /// Clears SGR when no style stays open. Otherwise replaces SGR only when
+  /// keeping end codes makes the sequence shorter.
+  void compactLineEnd() {
+    if (_sgr.isEmpty) return;
+    if (_activeSgr(keepEnds: false).isEmpty) {
+      _replaceSgr('');
+      return;
+    }
+    final compacted = _formatSgr(_activeSgr(keepEnds: true), keepEnds: true);
+    if (compacted.length < sgrOpenSequence.length) _replaceSgr(compacted);
+  }
+
+  void _replaceSgr(String value) {
+    _sgr.clear();
+    if (value.isNotEmpty) _sgr.write(value);
+    _sgrOpenCache = null;
+  }
+
+  Map<int, String> _activeSgr({required bool keepEnds}) {
     final active = <int, String>{}; // Values by what they set.
     void setOff(int key, String value) {
       active.remove(key);
@@ -242,7 +268,11 @@ final class AnsiStateTracker {
         }
       }
     }
-    _sgr.clear();
+    return active;
+  }
+
+  String _formatSgr(Map<int, String> active, {required bool keepEnds}) {
+    if (active.isEmpty) return '';
     final joined = active.values.join(';');
     // tmux ignores a sequence with more than 63 characters or 23 numbers.
     final isTooLong = joined.length > 63 || joined.split(';').length > 23;
@@ -251,13 +281,9 @@ final class AnsiStateTracker {
       // read again.
       final reset = active.length > 1 ? active.remove(0) : null;
       final codes = active.values.join('m\x1b[');
-      if (active.isNotEmpty) {
-        _sgr.write('\x1b[${reset == null ? '' : '$reset;'}${codes}m');
-      }
-    } else if (active.isNotEmpty) {
-      _sgr.write('\x1b[${joined}m');
+      return '\x1b[${reset == null ? '' : '$reset;'}${codes}m';
     }
-    _sgrOpenCache = null;
+    return '\x1b[${joined}m';
   }
 
   /// What ends the open state: a reset when styles are open, and the end of
