@@ -87,7 +87,8 @@ final class AppKeys implements KeyMap {
   List<KeyBinding> get bindings => [up, down, check, quit];
 }
 
-const _title = Style(isBold: true, foreground256: 13);
+/// Colours that can be read on a dark and on a light terminal.
+const _theme = Theme.auto;
 const _helpBar = Style(isDim: true);
 
 /// The app's state. Every update returns a new [AppModel].
@@ -140,6 +141,7 @@ final class AppModel extends Model {
             '[${checked.contains(i) ? 'x' : ' '}] $item',
         ],
         cursor: cursor,
+        styles: _theme.selectListStyles,
       );
 
   @override
@@ -149,7 +151,7 @@ final class AppModel extends Model {
         '${binding.help.key} ${binding.help.description}',
     ].join(' • ');
     return newView(
-      '${_title.render('Checklist')}\n\n'
+      '${_theme.accent.render('Checklist')}\n\n'
       '${items.isEmpty ? '' : _list.view().content}\n'
       '${_helpBar.render(help)}',
     );
@@ -174,6 +176,7 @@ dev_dependencies:
 ''',
     'test/__name___test.dart': r'''
 import 'package:__name__/__name__.dart';
+import 'package:dart_tui/dart_tui.dart';
 import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
 
@@ -183,6 +186,15 @@ void main() {
     addTearDown(t.dispose);
     expect(t.screen, contains('› [ ] Run the app'));
     expect(t.screen, contains('q quit'));
+  });
+
+  test('the list can be read on a light terminal', () async {
+    final before = Style.hasDarkBackground;
+    addTearDown(() => Style.hasDarkBackground = before);
+    Style.hasDarkBackground = false;
+    final light = AppModel().view().content;
+    Style.hasDarkBackground = true;
+    expect(light, isNot(AppModel().view().content));
   });
 
   test('enter checks the item under the cursor', () async {

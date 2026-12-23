@@ -1,4 +1,5 @@
 import 'package:__name__/__name__.dart';
+import 'package:dart_tui/dart_tui.dart';
 import 'package:dart_tui/testing.dart';
 import 'package:test/test.dart';
 
@@ -8,6 +9,15 @@ void main() {
     addTearDown(t.dispose);
     expect(t.screen, contains('› [ ] Run the app'));
     expect(t.screen, contains('q quit'));
+  });
+
+  test('the list can be read on a light terminal', () async {
+    final before = Style.hasDarkBackground;
+    addTearDown(() => Style.hasDarkBackground = before);
+    Style.hasDarkBackground = false;
+    final light = AppModel().view().content;
+    Style.hasDarkBackground = true;
+    expect(light, isNot(AppModel().view().content));
   });
 
   test('enter checks the item under the cursor', () async {
