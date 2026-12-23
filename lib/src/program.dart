@@ -890,7 +890,8 @@ final class Program {
       throw StateError(
         'Default stdin can only be read from the main isolate. Pass '
         'withInput(...) to a Program in another isolate, or withInput(null) '
-        'for no input.',
+        'for no input. In a test, start the code with TuiTester.run, or give a '
+        'Logger its input: Logger(stdin: ...).',
       );
     }
   }
@@ -1365,7 +1366,15 @@ final class Program {
         final size = (msg.width, msg.height);
         // Resizing can reflow content and move the physical cursor even when
         // the model's view is unchanged. Polling the same size must be a no-op.
-        if (lastWindowSize != null && size != lastWindowSize) {
+        // So can the first size: the frame before it was drawn without one, and
+        // on the alternate screen its long lines went on in the next rows. Its
+        // height does not matter: the renderers read the rows of the terminal
+        // themselves and leave out the lines below the last one.
+        if (lastWindowSize == null
+            ? (_renderer?.altScreenActive ?? false) &&
+                (lastRenderedView?.content.split('\n') ?? const [])
+                    .any((line) => getWidth(line) > size.$1)
+            : size != lastWindowSize) {
           _renderer?.clearScreen();
         }
         lastWindowSize = size;

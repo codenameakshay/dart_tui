@@ -6,6 +6,10 @@ Output example/tapes/output/start.gif
 #
 # Hidden setup: a compiled dart_tui goes first on PATH (see create.tape). Do not
 # show an activation from a path: it prints the folder of the checkout.
+#
+# The new project asks pub.dev for this version of dart_tui. Before a release it
+# is not there: set PUB_HOSTED_URL to a server that has it, and PUB_CACHE to an
+# empty folder, and then start vhs.
 
 Set Shell "zsh"
 Set FontSize 15
@@ -43,19 +47,19 @@ Sleep 6s
 Show
 Sleep 800ms
 
-# Tick two items in the app.
+# Tick two items in the app, and go to "Change the title and save".
 Hide
 Ctrl+B
 Left
 Show
 Sleep 400ms
 Enter
-Sleep 600ms
-Down
-Sleep 300ms
+Sleep 500ms
 Down
 Sleep 300ms
 Enter
+Sleep 500ms
+Down
 Sleep 900ms
 
 # Change the title in the source. The ticks stay.
@@ -66,9 +70,20 @@ Show
 Type "sed -i.bak 's/Checklist/My first app/' lib/*.dart"
 Sleep 500ms
 Enter
-Sleep 3.5s
+Sleep 2.5s
+
+# Tick that item too.
+Hide
+Ctrl+B
+Left
+Show
+Sleep 300ms
+Enter
+Sleep 2.5s
 
 Hide
+Ctrl+B
+Right
 Type "tmux kill-session -t start; cd $DART_TUI_REPO && rm -rf /tmp/dart_tui_start"
 Enter
 Sleep 1s

@@ -56,6 +56,7 @@ class CreateCommand extends CliCommand<int> {
     argParser
       ..addOption(
         'template',
+        aliases: ['starter'],
         abbr: 't',
         help: 'The starter to make.',
         allowed: starters.keys,
@@ -158,8 +159,9 @@ class CreateCommand extends CliCommand<int> {
     final shown = _shown(root);
     final files = {
       for (final entry in starterFiles[template]!.entries)
-        entry.key.replaceAll('__name__', name):
-            entry.value.replaceAll('__name__', name),
+        entry.key.replaceAll('__name__', name): entry.value
+            .replaceAll('__name__', name)
+            .replaceAll('__version__', packageVersion),
     };
     if (_refuseFiles(root, files.keys)) return 73;
     logger.info('Writing the $template starter in $shown:');
@@ -173,6 +175,9 @@ class CreateCommand extends CliCommand<int> {
 
     // Commands to run again by hand.
     final failed = <String>[];
+    // Whether pub says that the project is one of its own dependencies, as
+    // with `shelf`, which test depends on.
+    var isDependency = false;
     // The live list shows each command's last line. Plain output (CI,
     // agents) gets none. A failed command prints all of it to stderr.
     final echo = !plain || logger.level == Level.verbose;
@@ -194,6 +199,9 @@ class CreateCommand extends CliCommand<int> {
       if (code != 0) {
         failed.add(command);
         output.forEach(logger.err);
+        isDependency |= output.any((line) =>
+            line.contains(RegExp('which depends on $name\\b')) ||
+            line.contains('may not list itself as a dependency'));
         throw 'exited with code $code';
       }
     }
@@ -213,10 +221,19 @@ class CreateCommand extends CliCommand<int> {
     for (final line in [
       if (cd != null) cd,
       if (!pubGet || failed.contains('dart pub get')) 'dart pub get',
-      template == 'cli' ? 'dart run $name --help' : 'dart run',
+      switch (template) {
+        'app' => 'dart_tui dev',
+        'cli' => 'dart run $name --help',
+        _ => 'dart run',
+      },
       'dart test',
     ]) {
       logger.info('  $line');
+    }
+    if (isDependency) {
+      logger.err('A package cannot have the name of one of its dependencies, '
+          'and "$name" is one. Delete the project and make it again with '
+          'another --name.');
     }
     for (final command in failed) {
       logger.err('$command failed. The files are in place; fix the problem '
@@ -276,8 +293,9 @@ String? nameProblem(String name) {
         'with a digit';
   }
   if (_reservedWords.contains(name)) return 'it is a reserved word in Dart';
-  if (name == 'dart_tui') {
-    return 'the starter depends on dart_tui, so it needs another name';
+  if (_dependencies.contains(name)) {
+    return 'the starter depends on $name, and a package cannot have the name '
+        'of one of its dependencies';
   }
   return null;
 }
@@ -293,6 +311,12 @@ String packageNameFor(String dir) {
   if (RegExp('^[0-9]').hasMatch(name)) name = 'app_$name';
   return nameProblem(name) == null ? name : '${name}_app';
 }
+
+/// The packages in the pubspec of a starter, and those of dart_tui.
+const _dependencies = {
+  'dart_tui', 'lints', 'test', //
+  'args', 'characters', 'ffi', 'path',
+};
 
 /// The words pub does not accept as a package name.
 const _reservedWords = {

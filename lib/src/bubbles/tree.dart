@@ -3,6 +3,7 @@ import '../model.dart';
 import '../msg.dart';
 import '../view.dart';
 import 'nested_style.dart';
+import 'first_visible.dart';
 import 'style.dart';
 
 // ── TreeNode data structure ───────────────────────────────────────────────────
@@ -165,8 +166,9 @@ final class TreeModel extends Model {
   /// row 0. A value past the last row selects the last row.
   final int cursor;
 
-  /// The 0-based index of the first visible row. The keys move it so that the
-  /// cursor stays on screen.
+  /// The 0-based index of the first row to show, as it was given. The tree
+  /// starts at another row when the row at [cursor] would not show, for example
+  /// after [height] became smaller.
   final int scrollOffset;
 
   /// The number of rows shown. The tree draws no border or title, so it draws
@@ -261,7 +263,7 @@ final class TreeModel extends Model {
     if (flat.node.isLeaf) return this;
     final newRoot = _updateNodeAtPath(
         root, flat.path, (n) => n.copyWith(isExpanded: !n.isExpanded));
-    return _copyWith(root: newRoot, cursor: cur);
+    return copyWith(root: newRoot, cursor: cur);
   }
 
   TreeModel _expandAtCursor() {
@@ -271,7 +273,7 @@ final class TreeModel extends Model {
     if (flat.node.isLeaf || flat.node.isExpanded) return this;
     final newRoot =
         _updateNodeAtPath(root, flat.path, (n) => n.copyWith(isExpanded: true));
-    return _copyWith(root: newRoot, cursor: cur);
+    return copyWith(root: newRoot, cursor: cur);
   }
 
   TreeModel _collapseAtCursor() {
@@ -281,7 +283,7 @@ final class TreeModel extends Model {
     if (flat.node.isLeaf || !flat.node.isExpanded) return this;
     final newRoot = _updateNodeAtPath(
         root, flat.path, (n) => n.copyWith(isExpanded: false));
-    return _copyWith(root: newRoot, cursor: cur);
+    return copyWith(root: newRoot, cursor: cur);
   }
 
   /// Recursively walk [path] through [node]'s child hierarchy, applying
@@ -297,43 +299,51 @@ final class TreeModel extends Model {
     return node.copyWith(children: newChildren);
   }
 
+  /// The first row to show, with the row at the cursor in the window.
+  int get _top => firstVisibleRow(
+        offset: scrollOffset,
+        cursor: _safeCursor,
+        height: height,
+        count: _flat.length,
+      );
+
+  /// Returns a copy with the given fields changed, for example another [height]
+  /// after a resize. A parameter that is left out, or null, keeps its value.
+  ///
+  /// The cursor is a row number, so with another [root] it can be on another
+  /// node.
+  TreeModel copyWith({
+    TreeNode? root,
+    int? cursor,
+    int? scrollOffset,
+    int? height,
+    TreeStyles? styles,
+    int? viewOffsetY,
+  }) {
+    final next = root == null ? this : TreeModel(root: root);
+    return TreeModel._withFlat(
+      root: next.root,
+      cursor: cursor ?? this.cursor,
+      scrollOffset: scrollOffset ?? this.scrollOffset,
+      height: height ?? this.height,
+      styles: styles ?? this.styles,
+      viewOffsetY: viewOffsetY ?? this.viewOffsetY,
+      flat: next._flat,
+    );
+  }
+
   TreeModel _moveCursor(int delta) {
     final newCursor = (_safeCursor + delta).clamp(
       0,
       _flat.isEmpty ? 0 : _flat.length - 1,
     );
-    var newOffset = scrollOffset;
-    if (newCursor < newOffset) newOffset = newCursor;
-    if (newCursor >= newOffset + height) newOffset = newCursor - height + 1;
-    return _copyWith(cursor: newCursor, scrollOffset: newOffset);
-  }
-
-  TreeModel _copyWith({
-    TreeNode? root,
-    int? cursor,
-    int? scrollOffset,
-  }) {
-    if (root == null) {
-      // root unchanged → the flattened list is identical; reuse it instead of
-      // re-walking the whole tree and re-allocating every node's path lists.
-      return TreeModel._withFlat(
-        root: this.root,
-        cursor: cursor ?? this.cursor,
-        scrollOffset: scrollOffset ?? this.scrollOffset,
-        height: height,
-        styles: styles,
-        viewOffsetY: viewOffsetY,
-        flat: _flat,
-      );
-    }
-    return TreeModel(
-      root: root,
-      cursor: cursor ?? this.cursor,
-      scrollOffset: scrollOffset ?? this.scrollOffset,
+    final newOffset = firstVisibleRow(
+      offset: _top,
+      cursor: newCursor,
       height: height,
-      styles: styles,
-      viewOffsetY: viewOffsetY,
+      count: _flat.length,
     );
+    return copyWith(cursor: newCursor, scrollOffset: newOffset);
   }
 
   // ── Model ──────────────────────────────────────────────────────────────
@@ -342,8 +352,9 @@ final class TreeModel extends Model {
   /// down/j (one row, stopping at the ends), enter and space (toggle the node
   /// under the cursor), right/l (expand), left/h (collapse an expanded node; it
   /// never moves to the parent), the mouse wheel (one row), and a left click,
-  /// which selects the row at the click. Clicks above and below the tree are ignored.
-  /// Returns a [TreeModel] as [Model], so cast it. The command is always null.
+  /// which selects the row at the click. Clicks above and below the tree are
+  /// ignored. Returns a [TreeModel] as [Model], so cast it. The command is
+  /// always null.
   @override
   (Model, Cmd?) update(Msg msg) {
     if (msg is MouseClickMsg || msg is MouseWheelMsg) {
@@ -355,9 +366,9 @@ final class TreeModel extends Model {
           return (_moveCursor(1), null);
         case MouseButton.left:
           final relY = mouse.y - viewOffsetY;
-          final idx = scrollOffset + relY;
+          final idx = _top + relY;
           if (relY >= 0 && relY < height && idx >= 0 && idx < _flat.length) {
-            final moved = _copyWith(
+            final moved = copyWith(
               cursor: idx,
               scrollOffset: scrollOffset,
             );
@@ -400,8 +411,9 @@ final class TreeModel extends Model {
     final cur = _safeCursor;
     final b = StringBuffer();
 
-    final end = (scrollOffset + height).clamp(0, _flat.length);
-    for (var i = scrollOffset; i < end; i++) {
+    final top = _top;
+    final end = (top + height).clamp(0, _flat.length);
+    for (var i = top; i < end; i++) {
       final flat = _flat[i];
       final node = flat.node;
       final isSelected = i == cur;

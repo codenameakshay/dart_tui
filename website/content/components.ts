@@ -341,19 +341,89 @@ final choice = list.items[list.cursor];`,
   ),
 );`,
       },
+      {
+        label: "Fill the window",
+        lang: "dart",
+        code: `import 'package:dart_tui/dart_tui.dart';
+
+Future<void> main() async {
+  await Program(options: [withAltScreen()]).run(Files());
+}
+
+final class Files extends Model {
+  Files([TableModel? table])
+      : table = table ??
+            TableModel(
+              columns: columnsFor(80),
+              rows: [
+                for (var i = 1; i <= 40; i++) ['file_$i.dart', '\${i * 3} KB'],
+              ],
+              styles: Theme.auto.tableStyles,
+            );
+
+  final TableModel table;
+
+  /// The first column takes the width that the rest leaves free.
+  static List<TableColumn> columnsFor(int width) {
+    const size = 8;
+    const extra = 2 + 3; // the cursor, and one separator
+    return [
+      TableColumn(title: 'Name', width: (width - extra - size).clamp(4, 200)),
+      const TableColumn(title: 'Size', width: size),
+    ];
+  }
+
+  @override
+  (Model, Cmd?) update(Msg msg) {
+    switch (msg) {
+      case WindowSizeMsg(:final width, :final height):
+        final next = table.copyWith(
+          columns: columnsFor(width),
+          height: (height - 2).clamp(1, 1000), // the header takes two rows
+        );
+        return (Files(next), null);
+      case KeyPressMsg(key: 'q' || 'ctrl+c'):
+        return (this, () => quit());
+    }
+    final (next, cmd) = table.update(msg);
+    return (Files(next as TableModel), cmd);
+  }
+
+  @override
+  View view() => table.view();
+}`,
+      },
     ],
     api: {
       title: "TableModel",
       rows: [
-        { name: "columns", type: "List<TableColumn>", description: "Column definitions — each a title and a width." },
-        { name: "rows", type: "List<List<String>>", description: "Row data; one inner list per row." },
-        { name: "cursor", type: "int", description: "Index of the highlighted row." },
-        { name: "height", type: "int", description: "Visible rows before scrolling. Defaults to 10." },
-        { name: "styles", type: "TableStyles", description: "Header style plus a styleFunc(row, col) for per-cell styling." },
+        { name: "columns", type: "List<TableColumn>", description: "Each one has a title and a width. Longer text is cut." },
+        { name: "rows", type: "List<List<String>>", description: "One inner list of texts per row." },
+        { name: "cursor", type: "int", description: "The selected row, from 0." },
+        { name: "height", type: "int", description: "The most rows shown, without the header. Defaults to 10." },
+        { name: "scrollOffset", type: "int", description: "The first row shown, from 0. The keys and the mouse move it." },
+        { name: "styles", type: "TableStyles", description: "Header, rows and separator, and a styleFunc(row, col) for single cells." },
+        { name: "viewOffsetY", type: "int", description: "The screen row where the table starts, from 0. Clicks need it when something is above the table." },
+        { name: "copyWith(...)", type: "TableModel", description: "The same table with other rows, columns, height, cursor, scrollOffset, styles or viewOffsetY." },
       ],
     },
     keybindings: [
-      { keys: "↑ / k, ↓ / j", action: "Move row cursor" },
+      { keys: "↑ / k, ↓ / j", action: "Move by one row" },
+      { keys: "pgup, pgdown", action: "Move by the height of the table" },
+      { keys: "home, end", action: "First and last row" },
+      { keys: "click", action: "Select a row" },
+      { keys: "mouse wheel", action: "Move by one row" },
+    ],
+    blocks: [
+      { type: "heading", text: "Size" },
+      {
+        type: "prose",
+        md: "A table does not follow the window by itself. When you get a `WindowSizeMsg`, give it new columns and a new height with `copyWith`, as in the second code tab. The header takes 2 rows on top of `height`. The width is 2, plus the widths of the columns, plus 3 between each two columns. Three columns of 10 take 2 + 30 + 6 = 38 cells.",
+      },
+      {
+        type: "prose",
+        md: "The mouse needs `withMouseCellMotion()`. Clicks also need `withAltScreen()`, so that row 0 is the top of the screen.",
+      },
     ],
     related: ["tree", "list"],
   },

@@ -96,7 +96,7 @@ final class AppModel extends Model {
     this.items = const [
       'Run the app',
       'Read lib/__name__.dart',
-      'Add an item to this list',
+      'Change the title and save',
       'Run dart test',
     ],
     this.checked = const {},
@@ -114,6 +114,10 @@ final class AppModel extends Model {
         checked: checked ?? this.checked,
         cursor: cursor ?? this.cursor,
       );
+
+  /// What `dart_tui devtools` shows in its Model tab.
+  @override
+  String toString() => 'cursor: $cursor, checked: $checked';
 
   @override
   (Model, Cmd?) update(Msg msg) {
@@ -162,7 +166,7 @@ environment:
   sdk: ">=3.5.0 <4.0.0"
 
 dependencies:
-  dart_tui: ^3.1.0
+  dart_tui: ^__version__
 
 dev_dependencies:
   lints: ^5.0.0
@@ -373,7 +377,7 @@ environment:
   sdk: ">=3.5.0 <4.0.0"
 
 dependencies:
-  dart_tui: ^3.1.0
+  dart_tui: ^__version__
 
 dev_dependencies:
   lints: ^5.0.0
@@ -390,7 +394,8 @@ void main() {
 
   setUp(() => out = CaptureSink());
 
-  // The output goes to a CaptureSink, so it has no colours.
+  // The Logger writes no colours to a CaptureSink. Text that you colour with a
+  // Style keeps them: compare stripAnsi(out.text) then (package:dart_tui).
   AppRunner app() => AppRunner(
         logger: Logger(stdout: out, environment: const {}),
         tick: Duration.zero,
@@ -494,7 +499,7 @@ environment:
   sdk: ">=3.5.0 <4.0.0"
 
 dependencies:
-  dart_tui: ^3.1.0
+  dart_tui: ^__version__
 
 dev_dependencies:
   lints: ^5.0.0

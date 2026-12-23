@@ -32,7 +32,8 @@ here.
   service to `.dart_tool/dart_tui/service.json` and deletes the file on exit.
   Whoever has the address can run code in the app, so only you can open the
   file, on macOS, Linux and Windows. On a drive without file permissions, such
-  as FAT, it is not written: give `dart_tui devtools` the address yourself.
+  as FAT, it is not written: give `dart_tui devtools` the address yourself. On an
+  external drive on macOS, other accounts on the same Mac may be able to open it.
 
 **Full-screen apps**
 

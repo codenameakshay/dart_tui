@@ -23,6 +23,9 @@ void main() {
   late CaptureSink err;
   late List<String> ran;
   var failPubGet = false;
+  const usualFailure = 'Because demo depends on nothing that exists, version '
+      'solving failed.';
+  var pubGetOutput = usualFailure;
   var failGit = false;
 
   setUp(() {
@@ -32,6 +35,7 @@ void main() {
     err = CaptureSink();
     ran = [];
     failPubGet = false;
+    pubGetOutput = usualFailure;
     failGit = false;
   });
 
@@ -44,8 +48,7 @@ void main() {
     final command = '${p.basenameWithoutExtension(exe)} ${args.join(' ')}';
     ran.add(command);
     if (command == 'dart pub get' && failPubGet) {
-      log('Because demo depends on nothing that exists, version solving '
-          'failed.');
+      pubGetOutput.split('\n').forEach(log);
       return 69;
     }
     if (command == 'git init' && failGit) return 1;
@@ -151,7 +154,8 @@ void main() {
     expect(ran, ['dart pub get', 'git init']);
     expect(out.text, contains('✓ dart pub get'));
     expect(out.text, contains('Created plain_app.'));
-    expect(out.text, contains('  cd ${quotePath(target)}\n  dart run\n'));
+    expect(out.text,
+        contains('  cd ${quotePath(target)}\n  dart_tui dev\n  dart test\n'));
     expect(files(target), contains('test/plain_app_test.dart'));
   });
 
@@ -160,7 +164,7 @@ void main() {
     await runner(plain: true)
         .run(['create', target, '-t', 'app', '--no-pub-get', '--no-git']);
     expect(ran, isEmpty);
-    expect(out.text, contains('  dart pub get\n  dart run\n'));
+    expect(out.text, contains('  dart pub get\n  dart_tui dev\n  dart test\n'));
   });
 
   group('without a terminal a missing value exits 64 and names it', () {
@@ -411,6 +415,67 @@ void main() {
         reason: err.text);
     expect(Directory(p.join(target, '.git')).existsSync(), isTrue);
   }, skip: _hasGit ? false : 'git is not installed');
+
+  test('a project cannot have the name of a dependency', () async {
+    for (final name in ['test', 'path', 'dart_tui', 'lints']) {
+      expect(
+          await exitCodeOf(['create', dir('x'), '-t', 'cli', '--name', name]),
+          64);
+      expect(err.text, contains('the starter depends on $name'));
+    }
+    // From a directory, the name gets another end, as for `class`.
+    expect(packageNameFor(dir('path')), 'path_app');
+
+    // Others come in through those, so only pub knows them.
+    failPubGet = true;
+    for (final output in [
+      'Because shelf depends on test ^1.26.3 which depends on shelf ^1.0.0, '
+          'shelf ^1.0.0 is required.\n'
+          'So, because shelf is 0.0.0, version solving failed.',
+      'Error on line 5, column 3 of pubspec.yaml: A package may not list '
+          'itself as a dependency.',
+    ]) {
+      err.clear();
+      pubGetOutput = output;
+      final target = p.join(tmp.path, 'made_${output.length}');
+      expect(
+          await exitCodeOf(
+              ['create', target, '-t', 'app', '--name', 'shelf', '--no-git']),
+          1);
+      expect(err.text, contains('and "shelf" is one.'));
+    }
+    err.clear();
+    pubGetOutput = usualFailure;
+    expect(
+        await exitCodeOf(['create', dir('demo'), '-t', 'app', '--no-git']), 1);
+    expect(err.text, isNot(contains('is one.')));
+  });
+
+  test('--starter means --template', () async {
+    expect(await exitCodeOf(['create', dir('a'), '--starter', 'cli']), 0);
+    expect(File(p.join(dir('a'), 'lib', 'a.dart')).readAsStringSync(),
+        contains('CliRunner'));
+  });
+
+  test('a project asks for the dart_tui that made it', () async {
+    for (final starter in starters.keys) {
+      expect(await exitCodeOf(['create', dir(starter), '-t', starter]), 0);
+      final name = packageNameFor(dir(starter));
+      final pubspec =
+          File(p.join(dir(starter), 'pubspec.yaml')).readAsStringSync();
+      expect(pubspec, contains('  dart_tui: ^$packageVersion\n'));
+      expect(pubspec, startsWith('name: $name\n'));
+    }
+  });
+
+  test('the starters point the right way', () {
+    final app = starterFiles['app']!['lib/__name__.dart']!;
+    // A change that hot reload can show, and a state for devtools.
+    expect(app, contains('Change the title and save'));
+    expect(app, contains('String toString()'));
+    expect(starterFiles['cli']!['test/__name___test.dart'],
+        contains('stripAnsi(out.text)'));
+  });
 }
 
 final _hasGit = () {
