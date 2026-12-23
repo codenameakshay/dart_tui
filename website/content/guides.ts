@@ -938,7 +938,7 @@ dart run example/form.dart | cat`,
       {
         type: "callout",
         variant: "warn",
-        md: "The end of the input cancels. A prompt helper returns `null`, like `Esc`. `Form.run` returns `null` in plain mode, which is also what `</dev/null`, or `NUL` on Windows, gives in a terminal. Check for `null` in scripts. Only a form on a terminal goes on waiting when you gave it an input stream of your own and that closes.",
+        md: "The end of the input cancels. A prompt helper returns `null`, like `Esc`. `Form.run` returns `null` in plain mode, which is also what `</dev/null`, or `NUL` on Windows, gives in a terminal. Check for `null` in scripts. Outside plain mode, a form goes on waiting, for example when you gave it an input stream of your own and that closes.",
       },
       { type: "heading", text: "Custom programs" },
       {

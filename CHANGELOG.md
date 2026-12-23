@@ -19,14 +19,22 @@ No existing call breaks, but these change what happens:
 
 **Programs and prompts**
 
-- **A prompt on a terminal is cancelled when its input ends.** It returns null, and a
-  prompt of a `Logger` exits with 130, as after Esc. It waited forever. `filter()` and
-  `DialogModel.run()` return null too, and `pager()` ends. A `Form` still waits. Plain
-  mode is as before: a `Logger` takes the default answer, and a `Form` returns null.
+- **An async prompt is cancelled when its input ends.** It returns null, and one of a
+  `Logger` exits with 130, as after Esc. It waited forever; the sync prompts ended
+  already. `filter()` and `DialogModel.run()` return null too, and `pager()` ends. A
+  `Form` still waits. Plain mode is as before: a `Logger` takes the default answer, and
+  a `Form` returns null.
+- **Input from `/dev/null`, or `NUL` on Windows, turns plain mode on in a terminal too,**
+  as a pipe does. So `Logger.isPlain` is true, a `Logger` takes the default answer, and
+  a `Form` returns null. The sync prompts of a `Logger` exited with 130, and async
+  prompts and forms waited. Nothing is typed into the shell afterwards.
 - **An answered prompt leaves one line on the screen,** the title and the answer.
-  `promptSelect`, `promptMultiSelect`, `promptConfirm` and `promptInput` left the whole
-  menu there. The sync prompts and `Logger` left one line already. A cancelled prompt
-  still leaves its menu. If you compare the output with golden files, update them.
+  `promptSelect`, `promptMultiSelect` and `promptConfirm` left the whole menu or
+  question there, and `promptInput` its cursor. The sync prompts and `Logger` left one
+  line already. A cancelled prompt still leaves all of it. If you compare the output
+  with golden files, update them.
+- **A prompt label that ends with a space,** as in `promptInput('Name: ')`, is followed
+  by one space, not two. This can change golden files too.
 - The cursor of `promptSelect` goes from the first option to the last, and back. In
   `promptMultiSelect` it stops at the ends, as before.
 - **Ctrl+C stops a process that shows a `spin` spinner.** It did nothing. The
@@ -78,8 +86,8 @@ No existing call breaks, but these change what happens:
   `CLICOLOR_FORCE` ask for. It gave 16 colours.
 - **`dart_tui create`:** a new project depends on the version of dart_tui that made it,
   the next steps of the `app` starter name `dart_tui dev`, and a project cannot
-  have the name of any of its dependencies, such as `test`, or one of underscores
-  only.
+  have the name of a package that it or dart_tui depends on, such as `test`, or one of
+  underscores only.
 - `Logger.success` and the answers of prompts have colours that can be read on a light
   terminal.
 - The help of `--quiet` says that it hides logged errors too. The behaviour is the
@@ -94,8 +102,6 @@ No existing call breaks, but these change what happens:
   second time when a key is released. Letters with Shift, Caps Lock or Num Lock,
   and the digits and signs of the keypad, type their text. `G`, `Y` and `N` work where
   a list or a question takes them.
-- Input from `/dev/null`, or `NUL` on Windows, in a terminal: prompts and forms answer
-  as in a pipe, and nothing is typed into the shell afterwards.
 - The filter of a list can have a space, and `filter()` goes on after Backspace in an
   empty filter.
 - `TextInputModel`: a cursor past the end no longer throws a `RangeError`, and in a
@@ -124,8 +130,6 @@ No existing call breaks, but these change what happens:
 
 **Output**
 
-- A prompt label that ends with a space, as in `promptInput('Name: ')`, is followed by
-  one space, not two.
 - `dart_tui create` reports a command that fails with text that is not UTF-8. It ended
   with 0. It also makes better package names from folders such as `my app é`.
 - `--no-color` and `--color` also apply to the message about a wrong option.
