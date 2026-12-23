@@ -869,9 +869,10 @@ final class CellRenderer implements TeaRenderer {
   List<List<_Cell>> _buildGrid(String content) {
     final lines = content.split('\n');
     final grid = <List<_Cell>>[];
+    // A style that a line leaves open goes on in the next one.
+    final state = AnsiStateTracker();
     for (final line in lines) {
       final cells = <_Cell>[];
-      final state = AnsiStateTracker();
       var i = 0;
       final raw = line; // raw string with ANSI codes
       while (i < raw.length) {

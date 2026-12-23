@@ -421,4 +421,15 @@ void main() {
       expect(buf.toString(), endsWith('\x1b[1;1H$drawn'), reason: content);
     }
   });
+
+  test('a style that a line leaves open goes on in the next one', () {
+    final out = CaptureSink();
+    CellRenderer(output: out, defaultAltScreen: true, defaultHideCursor: false)
+        .render(newView('\x1b[31mred\nstill\x1b[0m\nplain'));
+    final text = out.text;
+    final still = text.indexOf('still');
+    expect(
+        text.substring(text.indexOf('red'), still), isNot(contains('\x1b[0m')));
+    expect(text.substring(still, text.indexOf('plain')), contains('\x1b[0m'));
+  });
 }
