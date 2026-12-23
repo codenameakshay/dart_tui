@@ -23,7 +23,7 @@ final class SplitPaneStyles {
   /// Applied to the divider while it is dragged.
   final Style activeDivider;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const SplitPaneStyles defaults = SplitPaneStyles(
     divider: Style(foregroundRgb: RgbColor(88, 91, 112)), // Surface2
     activeDivider: Style(foregroundRgb: RgbColor(203, 166, 247)), // Mauve
@@ -36,7 +36,8 @@ final class SplitPaneStyles {
 /// message, tell it where it is on the screen:
 ///
 /// ```dart
-/// CellLayout get screen => split.layout(CellLayout(files), CellLayout(preview));
+/// CellLayout get screen =>
+///     split.layout(CellLayout(files), CellLayout(preview));
 ///
 /// (Model, Cmd?) update(Msg msg) {
 ///   final rects = screen.rects(width, height);
@@ -230,7 +231,7 @@ final class SplitPaneModel extends Model implements KeyMap {
   }
 
   /// Moves the divider by [cells]; less than 0 makes the first pane smaller.
-  /// It stops at [minFirst] and [minSecond].
+  /// Stops at [minFirst] and [minSecond]. Does nothing when [rect] is empty.
   SplitPaneModel resizeBy(int cells) {
     if (rect.isEmpty) return this;
     final last = _total - 1 - minSecond;

@@ -26,7 +26,7 @@ final class ScrollbarStyles {
   /// Applied to the rest of the bar.
   final Style track;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const ScrollbarStyles defaults = ScrollbarStyles(
     thumb: Style(foregroundRgb: RgbColor(127, 132, 156)), // Overlay1
     activeThumb: Style(foregroundRgb: RgbColor(203, 166, 247)), // Mauve

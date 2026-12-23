@@ -31,7 +31,7 @@ sealed class FormField {
   /// Whether the field takes keyboard focus (false for notes).
   bool get acceptsInput;
 
-  /// The current typed value (null for notes).
+  /// The current typed value, or null for notes and unset fields.
   Object? get value;
 
   /// The last validation error, or null.
@@ -45,7 +45,7 @@ sealed class FormField {
   Cmd? init() => null;
 
   /// Whether the field is hidden for [values]. A hidden field takes no focus,
-  /// is not validated and has no value in [FormValues].
+  /// is not validated and is omitted from [Form.values].
   bool isHidden(FormValues values);
 
   /// The title for [values]: the dynamic title when the field has one, else
@@ -61,13 +61,14 @@ sealed class FormField {
   /// The check that runs once [validate] passes, or null.
   AsyncCheck<Object?>? get asyncCheck => null;
 
-  /// Deliver a key to the field's editor, returning the updated field.
+  /// Deliver [msg] (such as a key or paste) to the field's editor, returning
+  /// the updated field.
   FormField updateEditor(Msg msg);
 
   /// Refresh dynamic options and clamp selection against [values].
   FormField recompute(FormValues values);
 
-  /// Return a copy carrying [error].
+  /// Return a copy carrying [error] (no-op for notes).
   FormField withError(String? error);
 
   /// The field as text, with no width limit. [active] says whether the field
@@ -92,8 +93,8 @@ abstract final class Field {
   /// next field; it returns an error message, or null when the text is good.
   /// [validateAsync] runs after it, see [AsyncCheck].
   ///
-  /// In plain mode an empty answer keeps [initial], and the placeholder is
-  /// shown in parentheses in the question.
+  /// In plain mode an empty answer keeps [initial]; when [initial] is empty,
+  /// [placeholder] is shown in parentheses in the question.
   static FormField input({
     required String key,
     String? title,
@@ -313,10 +314,10 @@ abstract final class Field {
   /// chosen options, in the order of [options].
   ///
   /// [initial] lists the options chosen at the start. A value that is not an
-  /// option is dropped. [limit] caps how many can be chosen; Space does
-  /// nothing at the cap. Up and down move, and Space or x toggles. In plain
-  /// mode the answer is numbers separated by commas. Throws an [ArgumentError]
-  /// when two options are the same.
+  /// option is dropped. [limit] caps how many can be chosen; at the cap you can
+  /// uncheck options, but Space and x cannot check more. Up and down move, and
+  /// Space or x toggles. In plain mode the answer is numbers separated by
+  /// commas. Throws an [ArgumentError] when two options are the same.
   static FormField multiSelect({
     required String key,
     String? title,
@@ -405,8 +406,9 @@ abstract final class Field {
   ///
   /// Type the digits, with or without the separators, or use the arrow keys:
   /// left and right pick the year, month or day, up and down change it, and
-  /// start at today in an empty field. Backspace, delete and ctrl+u clear.
-  /// A pasted date replaces the value.
+  /// start at today (clamped to [min] and [max]) in an empty field. Backspace
+  /// deletes a digit, delete clears the part, and ctrl+u clears the field. A
+  /// pasted date replaces the value.
   ///
   /// The field needs a date from [min] to [max] (default: no limits) unless it
   /// is [optional] (default false) and empty. [validate] and [validateAsync]
@@ -455,8 +457,9 @@ abstract final class Field {
   /// while there is none.
   ///
   /// The keys, [min], [max], [optional], [validate] and [validateAsync] work
-  /// as in [date]. Up and down on the minutes go on into the next hour, and
-  /// stop at 00:00 and 23:59.
+  /// as in [date], except up and down start at the current time (clamped to
+  /// [min] and [max]) in an empty field. Up and down on the minutes go on into
+  /// the next hour, and stop at 00:00 and 23:59.
   ///
   /// In plain mode the question shows the format (`HH:MM`).
   ///

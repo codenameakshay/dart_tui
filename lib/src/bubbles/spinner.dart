@@ -24,7 +24,7 @@ final class SpinnerStyles {
   /// Applied to the text after the spinner.
   final Style suffix;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const SpinnerStyles defaults = SpinnerStyles(
     frame: Style(
       foregroundRgb: RgbColor(203, 166, 247), // Mauve
@@ -35,17 +35,17 @@ final class SpinnerStyles {
 
 /// A spinner's frames and the time between them.
 ///
-/// The presets match Bubble Tea's `bubbles/spinner` (spinner.go): the same
-/// frames and the same speeds (Bubble Tea's `FPS` field is an interval). Frames
-/// inside a preset are padded to one display width, so text after the spinner
-/// does not move.
+/// The presets match Bubble Tea's `bubbles/spinner` (`spinner.go`): the same
+/// speeds (Bubble Tea's `FPS` field is an interval) and the same frames, except
+/// [ellipsis] is padded to three cells so every frame in a preset has the same
+/// display width and text after the spinner does not move.
 final class Spinner {
   /// Creates a spinner that shows [frames] in order, with [interval] between
   /// them.
   const Spinner(this.frames, this.interval);
 
   /// The text of each frame, in order. Frames are drawn as they are, so keep
-  /// them one display width, or the text after the spinner moves.
+  /// them the same display width, or text after the spinner moves.
   final List<String> frames;
 
   /// The time between frames when the spinner runs its own tick chain, that is
@@ -125,6 +125,7 @@ final class Spinner {
   );
 
   /// Bubble Tea's first frame is empty; here every frame is three cells wide.
+  /// The interval is about 333 milliseconds.
   static const ellipsis = Spinner(
     ['   ', '.  ', '.. ', '...'],
     Duration(microseconds: 333333),
@@ -135,16 +136,17 @@ final class Spinner {
 ///
 /// Without an [id] it advances on every [TickMsg] that has no id, such as the
 /// ticks from `withTickInterval`. With an [id] it runs its own chain: return
-/// [tick] once (from `init` or `update`), forward every [TickMsg] to it, and
-/// return the [Cmd] its `update` gives back. It then advances only on ticks
-/// with its [id], at its [spinner]'s interval. As in Bubble Tea, each tick
-/// carries a tag, and a tick from an older chain is dropped, so calling [tick]
-/// again does not speed it up.
+/// the command from [tick] once (from `init` or `update`), forward every
+/// [TickMsg] to it, and return the [Cmd] its `update` gives back. It then
+/// advances only on ticks with its [id], at its [spinner]'s interval. As in
+/// Bubble Tea, each tick carries a tag, and a tick from an older chain is
+/// dropped, so calling [tick] again does not start a second chain.
 ///
 /// ```dart
 /// var spinner = SpinnerModel(spinner: Spinner.dot, id: 'load');
 /// final first = spinner.tick(); // return this from init
-/// spinner = spinner.update(msg).$1 as SpinnerModel;
+/// final (next, nextTick) = spinner.update(msg);
+/// spinner = next as SpinnerModel; // return nextTick from update
 /// ```
 final class SpinnerModel extends Model {
   /// Creates a spinner. [frames] replaces the frames of [spinner] and keeps its
@@ -177,8 +179,8 @@ final class SpinnerModel extends Model {
   /// preset's frames and keep its interval.
   final Spinner spinner;
 
-  /// The 0-based frame that is shown. It must be less than the number of
-  /// frames, or [view] throws a RangeError.
+  /// The 0-based frame that is shown. When [frames] is not empty, it must be
+  /// between 0 and `frames.length - 1`, or [view] throws a [RangeError].
   final int index;
 
   /// Text drawn before the frame, in [SpinnerStyles.prefix]. Empty for none.
@@ -203,8 +205,9 @@ final class SpinnerModel extends Model {
   SpinnerModel withStyles(SpinnerStyles styles) =>
       SpinnerModel._(spinner, index, prefix, suffix, styles, id, _tag);
 
-  /// Starts this spinner's tick chain. It advances one frame at once; with an
-  /// [id], each `update` then returns the next tick at the spinner's interval.
+  /// Returns a [Cmd] that starts this spinner's tick chain by sending a
+  /// [TickMsg] right away; with an [id], each [update] then returns the next
+  /// tick at [Spinner.interval].
   Cmd tick() => () => TickMsg(DateTime.now(), id: id, tag: _tag);
 
   /// Advances to the next frame on a [TickMsg] whose id is this spinner's [id],

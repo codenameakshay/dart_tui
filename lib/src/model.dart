@@ -84,7 +84,8 @@ abstract class OutcomeModel<T> implements Model {
   /// The result, or null while there is none yet.
   ///
   /// As soon as it is not null the program ends, and `Program.runForResult`
-  /// returns it. A user who cancels leaves it null: return the `quit` command
-  /// for that.
+  /// returns it. To cancel under `Program.runForResult`, leave it null and
+  /// return the `quit` command (embeddable models such as `Form` and
+  /// `DialogModel` provide their own `run` method instead).
   T? get outcome;
 }

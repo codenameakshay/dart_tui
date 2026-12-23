@@ -30,7 +30,7 @@ final class TabsStyles {
   /// the terminal's own colour.
   final Style content;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const TabsStyles defaults = TabsStyles(
     activeTab: Style(
       foregroundRgb: RgbColor(203, 166, 247), // Mauve

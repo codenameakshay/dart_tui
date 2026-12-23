@@ -19,14 +19,14 @@ const _errorStyle = Style(foreground256: 9, isBold: true);
 /// * Global flags: `-v, --verbose` ([Level.verbose]), `-q, --quiet`
 ///   ([Level.quiet]), `--[no-]color` (`--no-color` turns colour off,
 ///   `--color` turns it on even in pipes: at least 16 colours, and more when
-///   `TERM`, `COLORTERM` or `FORCE_COLOR` asks for them), `--plain` (the logger's prompts
-///   ask plain line questions, see [withPlainMode]), and `--version` when
-///   [version] is set. They apply while [run] runs and are restored after.
-///   A global flag is not added when the runner's [argParser] or any
-///   command's parser already defines an option with the same name (or
-///   `no-color` for `--color`); the user's option wins. An abbreviation
-///   that is already taken is left out.
-/// * Help in the layout of Cobra and gh, wrapped to [usageLineLength]: the
+///   `TERM`, `COLORTERM` or `FORCE_COLOR` asks for them), `--plain` (the
+///   logger's prompts ask plain line questions, see [withPlainMode]), and
+///   `--version` when [version] is set. They apply while [run] runs and are
+///   restored after. A global flag is not added when the runner's [argParser]
+///   or any command's parser already defines an option with the same name (or
+///   `no-color` for `--color`); the user's option wins. An abbreviation that
+///   is already taken is left out.
+/// * Help in the layout of Cobra and gh, wrapped to `usageLineLength`: the
 ///   description, `Usage:`, commands grouped by [Command.category] in
 ///   aligned columns, flags with their defaults and allowed values,
 ///   [CliCommand.examples], and the footer. Colour follows the logger:
@@ -252,8 +252,8 @@ class CliRunner<T> extends CommandRunner<T> {
   ///
   /// Exit codes: the command's result when it is an `int`, else 0; 64 for a
   /// [UsageException], with a one-line error, "did you mean" suggestions and
-  /// the command's usage on stderr; 70 for any other exception, with a
-  /// one-line error (and the stack trace with `--verbose`) on stderr.
+  /// the command's usage on stderr; 70 for any other error, with a one-line
+  /// error (and the stack trace with `--verbose`) on stderr.
   Future<Never> runAndExit(Iterable<String> args) async {
     if (_completing(args)) {
       await _printCompletions(args.skip(1).toList());
@@ -395,7 +395,8 @@ class CliRunner<T> extends CommandRunner<T> {
 ///
 ///   @override
 ///   int run() {
-///     logger.info(argResults!.flag('release') ? 'Release build' : 'Debug build');
+///     final release = argResults!.flag('release');
+///     logger.info(release ? 'Release build' : 'Debug build');
 ///     return 0; // the exit code
 ///   }
 /// }
@@ -424,8 +425,9 @@ abstract class CliCommand<T> extends Command<T> {
   /// the runner keeps only the values that start with it. An entry can add
   /// a description after a tab: `'42\tBuy milk'`. Options with `allowed`
   /// values never reach this. Return nothing to get the shell's file
-  /// completion. It runs on every Tab: keep it fast, and never prompt,
-  /// read stdin or write output.
+  /// completion (for options, and for positional arguments when the command
+  /// takes arguments and has no subcommands). It runs on every Tab: keep it
+  /// fast, and never prompt, read stdin or write output.
   FutureOr<Iterable<String>> completeValue(String option, String partial) =>
       const [];
 

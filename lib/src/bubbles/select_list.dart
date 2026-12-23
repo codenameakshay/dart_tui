@@ -26,7 +26,7 @@ final class ListStyles {
   /// Applied to the cursor indicator character (`›`).
   final Style cursor;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const ListStyles defaults = ListStyles(
     title: Style(
       foregroundRgb: RgbColor(205, 214, 244), // Text
@@ -56,7 +56,7 @@ final class ListStyles {
 final class SelectListModel extends Model {
   /// A list of [items], with the cursor on [cursor] (default the first item).
   /// [items] must not be empty: an assertion checks it, and without assertions
-  /// [view] throws an `ArgumentError`.
+  /// [view] and navigation in [update] throw an `ArgumentError`.
   SelectListModel({
     required this.items,
     this.cursor = 0,
@@ -70,8 +70,8 @@ final class SelectListModel extends Model {
 
   /// The index of the highlighted item, from 0, as it was given.
   ///
-  /// A value past either end highlights the nearest item, and the next key
-  /// press brings it back into the list.
+  /// A value past either end highlights the nearest item, and the next
+  /// navigation key (`up`/`k` or `down`/`j`) brings it back into the list.
   final int cursor;
 
   /// A heading above the list, or `''` for none.

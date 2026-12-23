@@ -59,7 +59,7 @@ final class Group {
 
   /// Hides this page while it returns true for the values of the form, or null
   /// for a page that always shows. A hidden page is skipped, and its fields
-  /// have no values.
+  /// are omitted from [Form.values].
   final bool Function(FormValues)? hidden;
 
   /// The narrowest column of [Group.rows], in cells.
@@ -120,7 +120,7 @@ final class _CheckDoneMsg extends Msg {
 /// The columns between two fields in a row.
 const _columnGap = 2;
 
-/// An immutable form: pages ([Group]s) of [Field]s, each with a key.
+/// An immutable form: pages ([Group]s) of [FormField]s made with [Field].
 ///
 /// ```dart
 /// final form = Form([
@@ -183,7 +183,8 @@ final class Form extends Model implements OutcomeModel<FormValues> {
   /// first one, in plain mode by asking that field again. Any changed value
   /// clears these errors until the rules run again, because the form cannot
   /// know which fields a rule reads. An error for a hidden field is ignored,
-  /// and one for a field on another page waits until submit.
+  /// and one for a field on another page shows when the user leaves that page
+  /// or submits.
   ///
   /// A key that no field has throws an [ArgumentError], so that a typing
   /// mistake cannot turn a rule off. Exceptions of [validate] are not caught.
@@ -247,8 +248,8 @@ final class Form extends Model implements OutcomeModel<FormValues> {
   /// Whether the user submitted the form, and every field passed its checks.
   final bool submitted;
 
-  /// Whether the user cancelled with Esc or ctrl+c. Then the values are not
-  /// returned.
+  /// Whether the user cancelled with Esc or ctrl+c. Then [outcome] and [run]
+  /// return null.
   final bool cancelled;
 
   /// The async checks by field key.
@@ -328,6 +329,9 @@ final class Form extends Model implements OutcomeModel<FormValues> {
     return FormValues(raw);
   }
 
+  /// The [values] once [submitted], or null before that (including when
+  /// [cancelled]). Unlike [run], [update] does not emit `quit` on cancel, so
+  /// use [run] instead of `Program.runForResult`.
   @override
   FormValues? get outcome => submitted ? values : null;
 

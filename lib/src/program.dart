@@ -438,9 +438,9 @@ ProgramOption withContext(Future<void> Function() cancellation) {
 /// easier.
 ///
 /// Without this option a [Program] reads the process stdin, which only the main
-/// isolate may do: a program in another isolate must pass a stream or null, or
-/// [Program.run] throws a [StateError]. The program keeps drawing with a custom
-/// input, even when stdout is not a terminal.
+/// isolate may do: a program in another isolate must pass another stream or
+/// null, or [Program.run] throws a [StateError]. With a custom stream or null
+/// the program keeps drawing even when stdout is not a terminal.
 ProgramOption withInput(Stream<List<int>>? input) {
   return (p) {
     p._input = input;
@@ -473,16 +473,20 @@ ProgramOption withEnvironment(Map<String, String> env) {
 
 /// Forces plain mode on or off for this program.
 ///
-/// In plain mode the one-shot helpers ([promptSelect], [promptConfirm],
-/// [promptInput], [filter], [spin], [pager] and `Form.run`) ask plain line
-/// questions and write no escape codes, for pipes, CI, screen readers and AI
-/// agents. Without this option plain mode is on when `DART_TUI_ACCESSIBLE` or
-/// `ACCESSIBLE` is set (see [withEnvironment]), or when the helper uses the
-/// real stdin and stdout and either is not a terminal, or `TERM=dumb`. A
+/// In plain mode the one-shot helpers (such as [promptSelect],
+/// [promptMultiSelect], [promptConfirm], [promptInput], [filter], [spin],
+/// [pager] and `Form.run`) ask plain line questions and write no escape codes,
+/// for pipes, CI, screen readers and AI agents. Without this option a helper
+/// uses plain mode when `DART_TUI_ACCESSIBLE` or `ACCESSIBLE` is set to a value
+/// other than empty, `0` or `false` (see [withEnvironment]), or when it uses
+/// the real stdin and stdout and either is not a terminal, or `TERM=dumb`. A
 /// forced `false` wins over all of these.
 ///
-/// A custom [Program] in plain mode renders nothing while it runs and writes
-/// its final frame as plain text once on exit.
+/// Without this option a custom [Program] uses plain mode only when it uses the
+/// default stdin and real stdout and stdout is not a terminal (not for
+/// `ACCESSIBLE`, `DART_TUI_ACCESSIBLE`, `TERM=dumb` or piped stdin). In plain
+/// mode it renders nothing while it runs, writes [println] lines at once, and
+/// writes its final frame as plain text once on exit.
 ProgramOption withPlainMode([bool on = true]) => (p) => p._plain = on;
 
 /// Does not listen to signals.
@@ -519,7 +523,8 @@ ProgramOption withCellRenderer() => (p) => p._useCellRenderer = true;
 ///
 /// It gets the current model and the message, also those that `update` never
 /// gets, such as [QuitMsg]. Return the message to let it through, another one
-/// to replace it, or null to drop it.
+/// to replace it, or null to drop it. An error thrown here ends the program,
+/// and [Program.run] throws it after the terminal is restored.
 ///
 /// ```dart
 /// Program(options: [
@@ -584,8 +589,9 @@ ProgramOption withHideCursor([bool hide = true]) => (p) => p._hideCursor = hide;
 ProgramOption withTickInterval(Duration interval) =>
     (p) => p._tickInterval = interval;
 
-/// Adds each frame to the end of [file]: a line with `--- frame`, then the
-/// content of the view with its ANSI codes.
+/// Adds each frame to the end of [file]: a header line (`--- frame ...`, or
+/// `--- cell frame ...` with [withCellRenderer]), then the content of the view
+/// with its ANSI codes.
 ///
 /// Frames that change nothing are left out. In plain mode and with
 /// [withoutRenderer] nothing is written. For lines of your own, use a
@@ -616,7 +622,8 @@ ProgramOption withReportFocus() => (p) => p._defaultReportFocus = true;
 ///
 /// ```dart
 /// Future<void> main() async {
-///   final model = await Program(options: [withAltScreen()]).run(CounterModel());
+///   final program = Program(options: [withAltScreen()]);
+///   final model = await program.run(CounterModel());
 ///   print((model as CounterModel).count);
 /// }
 /// ```
@@ -735,13 +742,14 @@ final class Program {
   ///
   /// The messages at the start are always a [WindowSizeMsg], a
   /// [ColorProfileMsg] and an [EnvMsg], and the first frame is drawn before
-  /// them. The model comes back in every case: after `quit`, `interrupt`, a
-  /// signal, [kill] or a command that threw. To know why it ended, keep that in
-  /// the model.
+  /// them. Unless one of the errors below is thrown, the model comes back:
+  /// after `quit`, `interrupt`, a signal, [kill] or a failing command, mouse
+  /// handler or input. To know why it ended, keep that in the model.
   ///
-  /// Throws what `init`, `update` or `view` throws, after the terminal is
-  /// restored. Throws a [StateError] when the program is already running, or
-  /// when it would read stdin outside the main isolate (see [withInput]).
+  /// Throws what `init`, `update`, `view`, a [withFilter] filter or
+  /// [execProcess] throws, after the terminal is restored. Throws a
+  /// [StateError] when the program is already running, or when it would read
+  /// stdin outside the main isolate (see [withInput]).
   Future<Model> run(Model initial) async {
     final hook = _testHook;
     final runZone = Zone.current.fork(
@@ -1579,7 +1587,7 @@ final class Program {
     return (_killed ? StateError('program killed') : null, runModel);
   }
 
-  /// The [withColorProfile] profile, or the detected one.
+  /// The [withColorProfile] profile, the detected one for stdout, or trueColor.
   ColorProfile _resolveProfile() =>
       _profile ??
       (identical(_output, stdout)

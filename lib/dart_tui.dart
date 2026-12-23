@@ -14,9 +14,9 @@
 ///
 /// **Several questions.** A [Form] has pages of [Field]s, with validation.
 ///
-/// **An app.** Write a [Model] with `init`, `update` and `view`, and run it with
-/// a [Program]. `update` gets each [Msg], such as a [KeyPressMsg], and returns
-/// the next model and a [Cmd] for work that takes time.
+/// **An app.** Write a [Model] with `init`, `update` and `view`, and run it
+/// with a [Program]. `update` gets each [Msg], such as a [KeyPressMsg], and
+/// returns the next model and a [Cmd] for work that takes time.
 ///
 /// ```dart
 /// final class CounterModel extends Model {
@@ -41,8 +41,8 @@
 ///
 /// **The parts of an app.** Components are models too: [ListModel],
 /// [TableModel], [TextInputModel], [ViewportModel], [ModalModel] and more.
-/// [Style] colours and frames text, [CellLayout] divides the screen, and [Theme]
-/// gives all components matching styles.
+/// [Style] colours and frames text, [CellLayout] divides the screen, and
+/// [Theme] gives styled components matching styles.
 ///
 /// Command-line tools with a logger and commands start at
 /// `package:dart_tui/cli.dart`, and tests at `package:dart_tui/testing.dart`.

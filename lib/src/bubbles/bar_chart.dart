@@ -53,11 +53,12 @@ enum BarChartDirection {
 /// of one cell between them when every bar fits with it.
 ///
 /// **Data.** Bars always start at zero, and negative values grow the other way
-/// from the axis. A value that is not zero always shows, however small, unless
-/// one cell has to hold both sides of zero. NaN has no bar and the value `n/a`;
-/// an infinite bar has the full length. Bars that do not fit are left out from
-/// the end, and counted where there is room for it, as in `+3 more`.
-/// Without bars the chart shows [emptyText].
+/// from the axis. A non-zero value always shows when its side of zero has cells
+/// in the scale, however small, unless one cell has to hold both sides of zero.
+/// NaN has no bar and the default value `n/a`; an infinite bar fills its side
+/// of the scale. Bars that do not fit are left out from the end, and counted
+/// where there is room for it, as in `+3 more`. Without bars the chart shows
+/// [emptyText].
 ///
 /// **Plain mode.** A program in plain mode prints the chart as it is. Use
 /// [plainText] for a log or a screen reader.

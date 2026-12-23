@@ -75,8 +75,8 @@ class DevCommand extends CliCommand<int> {
   );
 }
 
-/// `bin/<package>.dart` for the package in [root], or null without a
-/// pubspec.yaml.
+/// Relative path `bin/<package>.dart` for the package in [root], or null
+/// when [root] has no `pubspec.yaml` with a `name`.
 String? defaultDevFile(String root) {
   final pubspec = File(p.join(root, 'pubspec.yaml'));
   if (!pubspec.existsSync()) return null;
@@ -87,7 +87,7 @@ String? defaultDevFile(String root) {
 }
 
 /// Whether a change to [path] (relative to the project) should reload: a
-/// `.dart` file outside hidden directories such as `.dart_tool`.
+/// non-hidden `.dart` file outside hidden directories such as `.dart_tool`.
 bool isWatchedChange(String path) =>
     path.endsWith('.dart') &&
     !p
@@ -100,7 +100,8 @@ bool isWatchedDirectory(String path) => !p
     .split(path)
     .any((part) => part.startsWith('.') && part != '.' && part != '..');
 
-/// Whether the Linux watcher should descend into [path].
+/// Whether a watcher should watch or descend into [path]: true when its
+/// basename does not start with `.`.
 bool shouldWatchDirectory(String path) => !p.basename(path).startsWith('.');
 
 /// Calls an action once no call has come for [delay].
@@ -125,8 +126,8 @@ final class Debouncer {
   void cancel() => _timer?.cancel();
 }
 
-/// The first `file:line:col: Error: ...` line of compiler output, without
-/// the `Error: ` word: `bin/app.dart:3:9: Expected ';' after this.`
+/// The first line of [message] with `: Error: `, shortened to `: ` (such
+/// as `bin/app.dart:3:9: Expected ';' after this.`), or its first line.
 String firstErrorLine(String message) {
   final lines = message.split('\n');
   return lines
@@ -184,7 +185,7 @@ final class DevSession {
   /// The project directory. `dart_tui dev` passes the current directory.
   final String root;
 
-  /// The app's entry file, as the user named it.
+  /// The app's entry file, relative to [root] or absolute.
   final String file;
 
   /// The arguments for the app, given after `--`.
@@ -222,7 +223,8 @@ final class DevSession {
   /// When the app last read its sources: at its start or its last reload.
   DateTime _sourcesReadAt = DateTime.now();
 
-  /// Runs the app until it exits and returns its exit code.
+  /// Runs the app, restarting it when a reload requires a restart, and
+  /// returns its [shellExitCode] when it exits.
   Future<int> run() async {
     _temp = Directory.systemTemp.createTempSync('dart_tui_dev');
     // Ctrl+C reaches the whole foreground process group. The app decides

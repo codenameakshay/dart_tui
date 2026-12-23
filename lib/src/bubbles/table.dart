@@ -53,7 +53,7 @@ final class TableStyles {
   /// the default row style.
   final TableStyleFunc? styleFunc;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const TableStyles defaults = TableStyles(
     header: Style(
       foregroundRgb: RgbColor(205, 214, 244), // Text
@@ -108,8 +108,8 @@ final class TableModel extends Model {
   /// move it so that the cursor stays on screen.
   final int scrollOffset;
 
-  /// The number of data rows shown, not counting the header and the separator.
-  /// The default is 10.
+  /// The maximum number of data rows shown, not counting the header and
+  /// separator. The default is 10.
   final int height;
 
   /// The colours of the header, the rows and the separators.
@@ -117,9 +117,9 @@ final class TableModel extends Model {
 
   /// Vertical screen offset (rows) of this component's top edge.
   ///
-  /// Set by the parent to enable click-to-select mouse handling. The header
-  /// occupies rows 0–1 (header + separator), so data rows start at
-  /// `viewOffsetY + 2`. Leave at 0 when the component renders at the top.
+  /// Set by the parent to enable click-to-select mouse handling. The header and
+  /// separator take 2 rows, so data rows start at `viewOffsetY + 2`. Leave at 0
+  /// when the component renders at the top.
   final int viewOffsetY;
 
   /// Returns a copy with the given fields changed. A parameter that is left

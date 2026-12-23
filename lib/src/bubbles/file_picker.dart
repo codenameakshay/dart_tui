@@ -86,8 +86,8 @@ final class FilePickerModel extends Model {
   /// cursor stays on screen. A negative value is treated as 0.
   final int scrollOffset;
 
-  /// The number of entry rows shown, at least 1. The path, the rules and the
-  /// footer are drawn outside these rows.
+  /// Maximum number of entry rows shown, at least 1. The path, the rules and
+  /// the footer are drawn outside these rows.
   final int height;
 
   /// Whether names that start with a dot are listed. The h key toggles it and
@@ -295,10 +295,10 @@ final class FilePickerModel extends Model {
   }
 
   /// Draws the directory path, a rule, the visible entries with `>` on the
-  /// cursor row, a rule and a footer. While loading it draws `Loading...`, and
-  /// after a failed load it draws the error. An empty directory draws
-  /// `(empty)`. The footer names Esc, but this model does not handle Esc: the
-  /// parent must.
+  /// cursor row, a rule and a footer. While loading it draws `Loading...`
+  /// instead of the entries and footer; after a failed load it draws the error
+  /// instead. An empty directory draws `(empty)`. The footer names Esc, but
+  /// this model does not handle Esc: the parent must.
   @override
   View view() {
     final b = StringBuffer();

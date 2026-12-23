@@ -32,7 +32,7 @@ final class CursorStyles {
   /// its colour is not written, such as with `NO_COLOR`, it is faint.
   final Style blurred;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const CursorStyles defaults = CursorStyles(
     focused: Style(
       foregroundRgb: RgbColor(203, 166, 247), // Mauve
@@ -47,24 +47,24 @@ final class CursorStyles {
 /// A blinking cursor bubble.
 ///
 /// Designed to be embedded inside text-input components. The cursor renders
-/// as a single styled character (block `█`, underline `_`, or bar `|`) that
-/// blinks on each [TickMsg].
+/// as a single styled character (block `█`, underline `_`, or bar `|`) or a
+/// space while hidden, blinking on each [TickMsg] when focused and [blink]
+/// is true.
 ///
 /// Typical usage inside a parent model:
 /// ```dart
 /// // In parent update():
 /// if (msg is TickMsg) {
 ///   final (next, cmd) = cursor.update(msg);
-///   cursor = next as CursorModel;
-///   return (this.copyWith(cursor: cursor), cmd);
+///   return (copyWith(cursor: next as CursorModel), cmd);
 /// }
 ///
 /// // In parent view():
 /// '$text${cursor.view().content}';
 /// ```
 final class CursorModel extends Model {
-  /// A cursor in [mode] that has the focus, is shown and blinks when [blink]
-  /// is true.
+  /// Creates a cursor in [mode]. By default it is focused, visible, and blinks
+  /// on each [TickMsg].
   CursorModel({
     this.mode = CursorMode.block,
     this.blink = true,
@@ -79,7 +79,8 @@ final class CursorModel extends Model {
   /// Whether the cursor should blink (toggle on [TickMsg]).
   final bool blink;
 
-  /// Current visibility state (toggled by blink).
+  /// Current visibility state (toggled by blink). Ignored when [focused] is
+  /// false.
   final bool visible;
 
   /// Whether the parent field is focused. When `false`, renders with
@@ -96,7 +97,8 @@ final class CursorModel extends Model {
         CursorMode.bar => '|',
       };
 
-  /// A copy with the focus. The cursor is shown, and blinks again.
+  /// Returns a copy with focus and [visible] set to true. It blinks again when
+  /// [blink] is true.
   CursorModel focus() => _copy(focused: true, visible: true);
 
   /// A copy without the focus. It does not blink, and it is always shown, in

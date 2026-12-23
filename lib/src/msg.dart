@@ -19,10 +19,11 @@ final class QuitMsg extends Msg {}
 /// Ends the program as [QuitMsg] does. `Program.run` returns the model and does
 /// not say which of the two ended it.
 ///
-/// The program sends it on SIGINT, when a command throws, and when reading the
-/// input fails. In raw mode Ctrl+C is not SIGINT but the key `ctrl+c`, so
-/// handle that key to let the user quit. `update` never gets this message; a
-/// `withFilter` filter does.
+/// The program sends it on SIGINT, when `withContext` completes, when a
+/// command or `View.onMouse` throws, and when reading the input fails; send it
+/// yourself with `interrupt`. In raw mode Ctrl+C is not SIGINT but the key
+/// `ctrl+c`, so handle that key to let the user quit. `update` never gets this
+/// message; a `withFilter` filter does.
 final class InterruptMsg extends Msg {}
 
 /// Gives the terminal back and stops the process, as Ctrl+Z does in a shell.
@@ -47,7 +48,8 @@ final class TickMsg extends Msg {
   /// When the tick happened.
   final DateTime when;
 
-  /// Which component the tick is for, or null for a tick that is for everyone.
+  /// Which component the tick is for, or null for a tick without a target
+  /// (components with an id ignore it).
   final Object? id;
 
   /// Chain counter for models that run their own tick loop, such as
@@ -100,8 +102,8 @@ final class SequenceMsg extends Msg {
 /// it. Send it with the `clearScreen` command.
 final class ClearScreenMsg extends Msg {}
 
-/// Writes [value] to the terminal as it is. `update` never gets it. Send it
-/// with the `raw` command.
+/// Writes [value] to the terminal as it is. Plain output drops it, and `update`
+/// never gets it. Send it with the `raw` command.
 final class RawMsg extends Msg {
   /// Makes a message that writes [value].
   RawMsg(this.value);
@@ -147,8 +149,8 @@ final class ColorProfileMsg extends Msg {
   /// Makes a message for [profile].
   ColorProfileMsg(this.profile);
 
-  /// The profile of this run: the one of `withColorProfile`, or the detected
-  /// one.
+  /// The profile of this run: the one from `withColorProfile`, the detected
+  /// one for stdout, or [ColorProfile.trueColor] for a custom `withOutput`.
   final ColorProfile profile;
 }
 
@@ -177,16 +179,19 @@ final class ForegroundColorMsg extends Msg {
   /// Makes a message for the colour [rgb].
   ForegroundColorMsg(this.rgb);
 
-  /// The colour as `0xRRGGBB`.
+  /// The colour as `0xRRGGBB`, or `0xFFFFFF` when the program has no input.
   final int rgb;
 }
 
 /// The terminal's background colour.
 ///
-/// Every program that reads input asks for it once at the start, and
-/// `requestBackgroundColor` asks again. A terminal that does not know the
-/// question sends nothing. The program updates `Style.hasDarkBackground` before
-/// `update` gets this message; `isDarkRgb` tells whether [rgb] is dark.
+/// Outside plain mode, every program that reads input asks for it once at the
+/// start, and `requestBackgroundColor` asks again. A terminal that does not
+/// know the question sends nothing; without input (`withInput(null)`),
+/// `requestBackgroundColor` answers with `0x000000` and leaves
+/// `Style.hasDarkBackground` alone. Otherwise the program updates
+/// `Style.hasDarkBackground` before `update` gets this message; `isDarkRgb`
+/// tells whether [rgb] is dark.
 final class BackgroundColorMsg extends Msg {
   /// Makes a message for the colour [rgb]. Tests use it to try a light
   /// terminal.
@@ -202,7 +207,7 @@ final class CursorColorMsg extends Msg {
   /// Makes a message for the colour [rgb].
   CursorColorMsg(this.rgb);
 
-  /// The colour as `0xRRGGBB`.
+  /// The colour as `0xRRGGBB`, or `0xFFFFFF` when the program has no input.
   final int rgb;
 }
 
@@ -270,7 +275,7 @@ final class CapabilityMsg extends Msg {
   CapabilityMsg(this.content);
 
   /// The capability as `name=value`, or only its name when the terminal gives
-  /// no value.
+  /// no value. `<name>=unknown` when the program has no input.
   final String content;
 }
 
@@ -289,8 +294,9 @@ final class TerminalVersionMsg extends Msg {
 /// Whether the terminal has a mode, and whether it is on (the answer to
 /// DECRQM).
 ///
-/// Every program that reads input asks for modes 2026 (synchronized output) and
-/// 2027 (grapheme clusters) at the start and uses them when they exist, so
+/// Outside plain mode, every program that reads input asks for modes 2026
+/// (synchronized output) and 2027 (grapheme clusters) at the start and turns
+/// them on when supported (values 1 or 2 for 2026; 1, 2 or 3 for 2027), so
 /// `update` can get two of these that the app did not ask for.
 final class ModeReportMsg extends Msg {
   /// Makes a message about [mode].
@@ -308,7 +314,8 @@ final class ModeReportMsg extends Msg {
 }
 
 /// Prints a line above the view. `update` never gets it. Send it with the
-/// `println` or `printf` command, or with `Program.println`.
+/// `println` or `printf` command, or with `Program.println` or
+/// `Program.printf`.
 final class PrintLineMsg extends Msg {
   /// Makes a message that prints [messageBody].
   PrintLineMsg(this.messageBody);
@@ -318,6 +325,7 @@ final class PrintLineMsg extends Msg {
 }
 
 /// Where the terminal's cursor is: the answer to `requestCursorPosition`.
+/// Reports `(0, 0)` when the program has no input.
 final class CursorPositionMsg extends Msg {
   /// Makes a message for the cell at [x], [y].
   CursorPositionMsg({
@@ -334,10 +342,10 @@ final class CursorPositionMsg extends Msg {
 
 /// Which parts of the Kitty keyboard protocol are on.
 ///
-/// The program turns the protocol on with the first frame, and a terminal that
-/// has it answers with this message. No message means that the terminal has
-/// only the old key codes: no [KeyReleaseMsg], and no difference between `tab`
-/// and `ctrl+i`.
+/// The renderer turns the protocol on with the first frame (and again when
+/// `View.keyboardEnhancements` or the screen changes), and a terminal that
+/// supports it answers with this message. Without a reply, Kitty-only features
+/// such as [KeyReleaseMsg] and [TeaKey.isRepeat] are not reported.
 final class KeyboardEnhancementsMsg extends Msg {
   /// Makes a message for [flags].
   KeyboardEnhancementsMsg(this.flags);
@@ -364,8 +372,8 @@ final class KeyboardEnhancementsMsg extends Msg {
   bool get supportsAssociatedText => (flags & kittyReportAssociatedText) != 0;
 }
 
-/// Kitty keyboard flag 1: every key has its own code, so `esc` and `alt`
-/// combinations are not mixed up. The program always asks for it.
+/// Kitty keyboard flag 1: disambiguates keys such as `esc`, `alt` and `ctrl`
+/// combinations, and keypad keys. The renderer always asks for it.
 const int kittyDisambiguateEscapeCodes = 1;
 
 /// Kitty keyboard flag 2: reports key repeats and releases. See
@@ -396,7 +404,8 @@ const int kittyAllKeyboardEnhancements = kittyDisambiguateEscapeCodes |
 /// Terminals without the Kitty keyboard protocol report only [shift], [alt] and
 /// [ctrl], and not for every key.
 enum KeyMod {
-  /// Shift. A typed capital letter has no [shift]: it is the letter `A`.
+  /// Shift. Without [kittyReportAllKeysAsEscapeCodes], a typed capital letter
+  /// has no [shift] and arrives as `A`.
   shift,
 
   /// Alt, or Option on a Mac when the terminal sends it as Alt.
@@ -458,8 +467,8 @@ final class TeaKey {
   /// The modifiers that were held and the locks that were on.
   final Set<KeyMod> modifiers;
 
-  /// The key's code point in the Kitty keyboard protocol, or null when the
-  /// terminal sent the key in the old way.
+  /// The key's Unicode or Kitty code point from CSI-u or xterm
+  /// `modifyOtherKeys`, or null when the terminal did not send one.
   final int? codePoint;
 
   /// The code point of the same key on the standard (US) layout, or null.
@@ -502,9 +511,10 @@ final class TeaKey {
 /// Which key was pressed.
 ///
 /// The comment of each value gives its name in `KeyMsg.key`. Keys that type a
-/// character are all [rune]. The keypad, media, lock and modifier keys, and F21
-/// to F35, are reported only by terminals with the Kitty keyboard protocol;
-/// others send a keypad key as the character or arrow that it stands for.
+/// character are all [rune]. The keypad, media, lock, modifier, Print Screen,
+/// Pause and Menu keys, and F21 to F35, are reported only by terminals with
+/// the Kitty keyboard protocol; others send a keypad key as the character or
+/// arrow that it stands for.
 enum KeyCode {
   /// A key of the Kitty keyboard protocol that has no value here. Named
   /// `kitty+<code point>`, or `extended` without a [TeaKey.codePoint].
@@ -552,8 +562,9 @@ enum KeyCode {
   /// Escape. Named `esc`.
   escape,
 
-  /// Ctrl+Space from the Kitty keyboard protocol, named `ctrl+space`. The space
-  /// bar alone is a [rune] with the text `' '`; both are named `space`.
+  /// The space key. Named `space`. The space bar alone arrives as [rune] with
+  /// text `' '`; the decoder also uses this value for Kitty code point 0 (NUL)
+  /// without text, with [KeyMod.ctrl] added.
   space,
 
   /// F1. Named `f1`.
@@ -936,8 +947,9 @@ enum KeyCode {
   /// The ISO level 5 shift key of some layouts. Named `isoLevel5Shift`.
   isoLevel5Shift,
 
-  /// A key that types a character. Named by its [TeaKey.text], such as `a`, `A`
-  /// or `ü`; a space is named `space`.
+  /// A key that types a character. Named by its [TeaKey.text] (or
+  /// [TeaKey.codePoint] when text is empty, else `rune`), such as `a`, `A` or
+  /// `ü`; a space is named `space`.
   rune,
 
   /// An escape sequence or byte that names no known key. Named `unknown`.
@@ -1034,7 +1046,7 @@ final class KeyReleaseMsg extends KeyMsg {
 
 /// A mouse button or a direction of the wheel.
 enum MouseButton {
-  /// No button: the mouse moved without one.
+  /// No button: the mouse moved without one, or a release did not name one.
   none,
 
   /// The left button.
@@ -1086,8 +1098,8 @@ final class Mouse {
   /// The column, counted from 0 at the left of the terminal.
   final int x;
 
-  /// The row, counted from 0 at the top of the terminal, not of the view. Only
-  /// in the alternate screen are the two the same.
+  /// The row, counted from 0 at the top of the terminal, not of the view. In
+  /// the alternate screen the two are always the same.
   final int y;
 
   /// The button of the event, or [MouseButton.none].
@@ -1105,8 +1117,8 @@ final class Mouse {
 /// [MouseMotionMsg].
 ///
 /// Sent only with `withMouseCellMotion`, `withMouseAllMotion` or a
-/// `View.mouseMode`. The program first gives it to `View.onMouse` of the last
-/// view, then to `update`.
+/// `View.mouseMode` other than `MouseMode.none`. The program first gives it to
+/// `View.onMouse` of the last view, then to `update`.
 abstract interface class MouseMsg implements Msg {
   /// Where it happened, and with which button.
   Mouse get mouse;
@@ -1138,9 +1150,9 @@ final class MouseWheelMsg extends Msg implements MouseMsg {
 
 /// The mouse moved to another cell.
 ///
-/// With `withMouseCellMotion` it comes only while a button is held, which
-/// [Mouse.button] names. With `withMouseAllMotion` it also comes without one,
-/// as [MouseButton.none].
+/// In `MouseMode.cellMotion` (`withMouseCellMotion`) it comes only while a
+/// button is held, which [Mouse.button] names. In `MouseMode.allMotion`
+/// (`withMouseAllMotion`) it also comes without one, as [MouseButton.none].
 final class MouseMotionMsg extends Msg implements MouseMsg {
   /// Makes a motion event.
   MouseMotionMsg(this.mouse);

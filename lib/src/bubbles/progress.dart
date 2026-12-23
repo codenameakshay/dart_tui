@@ -35,7 +35,7 @@ final class ProgressStyles {
   /// Applied to the percentage readout.
   final Style percent;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const ProgressStyles defaults = ProgressStyles(
     filled: Style(foregroundRgb: RgbColor(203, 166, 247)), // Mauve
     empty: Style(foregroundRgb: RgbColor(88, 91, 112)), // Surface2
@@ -49,14 +49,14 @@ final class ProgressStyles {
   );
 }
 
-/// Simple determinate progress bar (0.0–1.0).
+/// Simple determinate progress bar (0.0 to 1.0).
 ///
 /// ```dart
 /// final bar = ProgressModel(fraction: 0.5, width: 20, label: 'Upload');
 /// ```
 final class ProgressModel extends Model {
-  /// Creates a bar that is [fraction] full. The defaults are 40 cells wide,
-  /// with no label and no colours.
+  /// Creates a bar that is [fraction] full. Defaults to [width] 40, no [label],
+  /// [ProgressStyles.defaults] and an empty [colors] list.
   ProgressModel({
     required this.fraction,
     this.width = 40,
@@ -75,7 +75,7 @@ final class ProgressModel extends Model {
   final double fraction;
 
   /// The width of the bar in terminal cells, not counting the label and the
-  /// percentage. The default is 40.
+  /// percentage. Must not be negative (asserted). The default is 40.
   final int width;
 
   /// Text drawn before the bar, followed by a space. Empty for no label.

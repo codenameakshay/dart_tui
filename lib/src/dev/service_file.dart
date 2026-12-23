@@ -25,7 +25,7 @@ import 'windows_private_file.dart';
 String serviceFilePath(String root) =>
     p.join(root, '.dart_tool', 'dart_tui', 'service.json');
 
-/// What a service file says. [uri] is null while the app starts.
+/// What a service file says. `uri` is null while the app starts.
 typedef ServiceFile = ({String session, Uri? uri});
 
 /// Whether [error] says that Windows has the file locked
@@ -35,9 +35,9 @@ bool isLocked(FileSystemException error) =>
     Platform.isWindows && error.osError?.errorCode == 32;
 
 /// Reads the service file of the project in [root]; null when there is none,
-/// it is not valid, or Windows keeps it locked. Only a loopback URI counts:
-/// the file never names another machine, so one that does was not written by
-/// `dart_tui dev`.
+/// it cannot be read, it is not valid, or Windows keeps it locked. Only an
+/// `http` loopback URI with a port (and no userinfo, query or fragment)
+/// counts: `dart_tui dev` never writes another address.
 ServiceFile? readServiceFile(String root) {
   final file = File(serviceFilePath(root));
   final clock = Stopwatch()..start();

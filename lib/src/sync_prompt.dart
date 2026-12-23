@@ -14,8 +14,8 @@ abstract interface class SyncPromptInput {
 /// Internal zone key: a [SyncPromptInput] for the sync prompts.
 final Object syncPromptInputKey = Object();
 
-/// Internal zone key: the `Never Function(int)` a sync prompt calls with 130
-/// after Ctrl+C. Without one it is `dart:io`'s `exit`.
+/// Internal zone key: the `Never Function(int)` an interactive sync prompt
+/// calls with 130 after Ctrl+C. Without one it is `dart:io`'s `exit`.
 final Object promptExitKey = Object();
 
 /// How long a sync prompt waits after `ESC` for the rest of a key sequence.
@@ -129,10 +129,11 @@ void _closeSyncInput(SyncPromptInput input, [List<int> leftover = const []]) {
   }
 }
 
-/// Runs [initial] without an event loop: raw mode, `readByteSync`, the same
-/// key decoder, `update` and `view` as a [Program], and an inline repaint.
-/// Returns the final model, or null when input ended first. Ctrl+C restores
-/// the terminal and then exits with code 130.
+/// Runs [initial] without an event loop: raw mode (when rendered), blocking
+/// byte reads, and the same key decoder, `update`, `view` and renderer
+/// settings as [Program]. Returns the final model, or null when input is
+/// disabled (`withInput(null)`) or ends first. Ctrl+C restores the terminal
+/// and then exits with code 130.
 ///
 /// No commands run: a command is called only to see whether it quits. The
 /// prompt models need nothing else.
@@ -231,7 +232,7 @@ bool _quits(Cmd? cmd) {
 }
 
 /// [PlainSession] without an event loop: the same questions, rule and
-/// output, read with `stdin.readLineSync`.
+/// output, read synchronously from stdin.
 final class SyncPlainSession {
   SyncPlainSession._(this._out, this._input, this._realStdin);
 
@@ -269,14 +270,14 @@ final class SyncPlainSession {
   void writeln([String text = '']) => write('$text\n');
 
   /// Writes [heading] and the numbered [labels], then asks for a number, as
-  /// [PlainSession.askChoice] does. Returns the index, or null at the end of
-  /// input.
+  /// [PlainSession.askChoice] does. Returns the 0-based index, or null at the
+  /// end of input.
   int? askChoice(List<String> heading, List<String> labels,
           {int? defaultIndex}) =>
       _ask(_choiceQuestion(heading, labels, defaultIndex: defaultIndex));
 
   /// Asks for comma-separated numbers, as [PlainSession.askMany] does. Returns
-  /// null at the end of input.
+  /// 0-based indexes, or null at the end of input.
   Set<int>? askMany(List<String> heading, List<String> labels,
           {Set<int> defaults = const {}}) =>
       _ask(_manyQuestion(heading, labels, defaults: defaults));
@@ -287,6 +288,7 @@ final class SyncPlainSession {
       _ask(_confirmQuestion(question, defaultValue));
 
   /// Writes [prompt] and reads one line, as [PlainSession.askText] does.
+  /// Returns null at the end of input.
   String? askText(String prompt, {String initial = '', bool secret = false}) =>
       _ask(_textQuestion(prompt, initial: initial, secret: secret));
 

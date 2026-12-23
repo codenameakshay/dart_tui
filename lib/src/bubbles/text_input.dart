@@ -19,7 +19,7 @@ enum EchoMode {
   none,
 }
 
-/// Style configuration for [TextInputModel] and [TextAreaModel].
+/// Style configuration for [TextInputModel].
 final class InputStyles {
   /// Creates styles for the label, the focused label, the text, the placeholder
   /// and the suggestion.
@@ -40,7 +40,7 @@ final class InputStyles {
   factory InputStyles.forBackground(int rgb) =>
       InputStyles.forDarkBackground(isDarkRgb(rgb));
 
-  /// Applied to the label when unfocused.
+  /// Applied to the label when unfocused and the value is not empty.
   final Style label;
 
   /// Applied to the label when the field is focused.
@@ -49,8 +49,8 @@ final class InputStyles {
   /// Applied to the typed text.
   final Style text;
 
-  /// Applied to the placeholder when value is empty and unfocused. Where its
-  /// colour is not written, such as with `NO_COLOR`, it is faint.
+  /// Applied to the label and placeholder when value is empty and unfocused.
+  /// Where its colour is not written, such as with `NO_COLOR`, it is faint.
   final Style placeholder;
 
   /// Applied to the autocomplete suggestion after the text. Where its colour is
@@ -143,9 +143,8 @@ final class TextInputModel extends Model {
         _matchedSuggestionsCache = matchedSuggestionsCache,
         assert(suggestionIndex >= 0, 'suggestionIndex must not be negative');
 
-  /// The text in the field. Its length and the cursor count graphemes, so one
-  /// visible character counts once even when it is built from several code
-  /// units.
+  /// The text in the field. [charLimit] and [cursorPos] count graphemes, so
+  /// one visible character counts once even across several code units.
   final String value;
 
   /// Grapheme index within [value] (zero is before the first grapheme).
@@ -178,7 +177,8 @@ final class TextInputModel extends Model {
   /// match is drawn only in normal echo mode.
   final List<String> suggestions;
 
-  /// Requested selection within [matchedSuggestions].
+  /// Requested selection within [matchedSuggestions]. Must not be negative
+  /// (asserted).
   final int suggestionIndex;
 
   /// The colours of the label, the text, the placeholder and the suggestion.
@@ -188,8 +188,8 @@ final class TextInputModel extends Model {
 
   /// Returns a copy with the given fields changed. A parameter that is left
   /// out, or null, keeps the current value. [validate] cannot be cleared.
-  /// Passing a new [value] or [suggestions] resets [suggestionIndex] to 0,
-  /// unless [suggestionIndex] is passed too.
+  /// Passing [value] or [suggestions] resets [suggestionIndex] to 0, unless
+  /// [suggestionIndex] is passed too.
   TextInputModel copyWith({
     String? value,
     int? cursorPos,
@@ -467,13 +467,14 @@ final class TextInputModel extends Model {
     }
   }
 
-  /// Draws the label and the value, then the rest of the selected suggestion in
-  /// faint style, in normal echo mode only. An unfocused empty field draws the
-  /// label and the placeholder in faint style. When focused, the terminal
-  /// cursor sits after the label and the first [cursorPos] graphemes, measured
-  /// with their own widths. With [EchoMode.password] that measure still uses
-  /// the hidden characters, not the bullets, so the cursor lands too far right
-  /// after wide characters.
+  /// Draws the label and the value, then the rest of the selected suggestion
+  /// with [InputStyles.suggestion], in normal echo mode only. An unfocused
+  /// empty field draws the label and the placeholder with
+  /// [InputStyles.placeholder]. When focused, the terminal cursor sits after
+  /// the label and the first [cursorPos] graphemes, measured with their own
+  /// widths. With [EchoMode.password] that measure still uses the hidden
+  /// characters, not the bullets, so the cursor lands too far right after wide
+  /// characters.
   @override
   View view() {
     final chars = _graphemes;

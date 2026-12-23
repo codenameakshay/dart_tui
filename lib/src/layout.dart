@@ -248,7 +248,11 @@ final class CellRect {
 /// CellLayout get screen => CellLayout.column([
 ///       CellLayout(header, size: const LayoutSize.fixed(1)),
 ///       CellLayout.row(gap: 1, [
-///         CellLayout(id: 'list', size: const LayoutSize.percent(30, min: 20), list),
+///         CellLayout(
+///           list,
+///           id: 'list',
+///           size: const LayoutSize.percent(30, min: 20),
+///         ),
 ///         CellLayout(id: 'detail', detail),
 ///       ]),
 ///     ]);

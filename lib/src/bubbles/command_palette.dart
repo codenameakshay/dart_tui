@@ -378,7 +378,8 @@ final class CommandPaletteModel<T> extends Model
   /// Shown while the query is empty. Default `Type a command`.
   final String placeholder;
 
-  /// Shown when nothing matches. Default `No matching commands`.
+  /// Shown when [commands] is empty or nothing matches. Default
+  /// `No matching commands`.
   final String noResults;
 
   /// The most rows of the list on show, headings included (must be positive,
@@ -414,7 +415,7 @@ final class CommandPaletteModel<T> extends Model
   String get query => _input.value;
 
   /// The commands that match [query], best first. Without a query, all of them
-  /// in the order they are listed.
+  /// in the order shown: [suggested] first, then by group.
   List<PaletteCommand<T>> get results => [
         for (final row in _rows)
           if (row >= 0) commands[row],

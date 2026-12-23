@@ -116,15 +116,16 @@ final class TextAreaModel extends Model {
   /// [visibleScrollOffset] is the value that [view] uses.
   final int scrollOffset;
 
-  /// Maximum number of visual rows displayed at once.
+  /// Maximum number of visual rows displayed at once. 0 or less means no limit.
   final int maxHeight;
 
-  /// Minimum displayed height when [dynamicHeight] is enabled.
+  /// Minimum displayed height when [dynamicHeight] is enabled. Values below 1
+  /// count as 1.
   final int minHeight;
 
   /// Whether the area grows and shrinks with its content, between [minHeight]
-  /// and [maxHeight]. Rows beyond the content are drawn blank, up to
-  /// [minHeight].
+  /// and [maxHeight] (no upper bound when [maxHeight] is 0 or less). Blank
+  /// rows pad up to [minHeight], except when empty and unfocused.
   final bool dynamicHeight;
 
   /// Maximum accepted content height in soft-wrapped visual rows. Zero is
@@ -171,9 +172,10 @@ final class TextAreaModel extends Model {
   /// The most rows that [view] draws.
   ///
   /// Without [dynamicHeight] it is [maxHeight], or the number of visual rows
-  /// when [maxHeight] is 0; a shorter text draws fewer rows. With
-  /// [dynamicHeight] it is the number of visual rows, kept between [minHeight]
-  /// and [maxHeight], and [view] always draws that many.
+  /// when [maxHeight] is 0 or less; shorter text draws fewer rows. With
+  /// [dynamicHeight] it is the visual row count, at least [minHeight] and at
+  /// most [maxHeight] when positive; [view] pads to this height except when
+  /// empty and unfocused.
   int get visibleHeight {
     final contentHeight = visualLineCount;
     if (!dynamicHeight) {
@@ -580,10 +582,10 @@ final class TextAreaModel extends Model {
   }
 
   /// Draws the visible rows from [visibleScrollOffset]. When the value is empty
-  /// and the area is not focused, it draws [placeholder] in faint style
-  /// instead. When focused, it places the terminal cursor on the cursor's row,
-  /// if that row is visible. Rows are padded to [visibleHeight] only with
-  /// [dynamicHeight].
+  /// and the area is not focused, it draws [placeholder] with
+  /// [TextAreaStyles.placeholder] instead. When focused, it places the
+  /// terminal cursor on the cursor's row, if that row is visible. Non-empty or
+  /// focused views pad to [visibleHeight] only with [dynamicHeight].
   @override
   View view() {
     if (value.isEmpty && !focused) {

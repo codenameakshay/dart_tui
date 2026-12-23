@@ -78,7 +78,7 @@ final class TreeStyles {
   /// Applied to the collapse indicator (`▸`) for collapsed nodes.
   final Style collapsedIcon;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const TreeStyles defaults = TreeStyles(
     connector: Style(foregroundRgb: RgbColor(88, 91, 112)), // Surface2
     selectedLabel: Style(
@@ -185,7 +185,8 @@ final class TreeModel extends Model {
 
   int get _safeCursor => cursor.clamp(0, _flat.isEmpty ? 0 : _flat.length - 1);
 
-  /// Total number of currently visible (expanded) nodes in the tree.
+  /// Number of rows in the tree under its current expand state, including rows
+  /// scrolled off screen.
   int get nodeCount => _flat.length;
 
   /// This tree with other [styles], for example after a change of theme. The
@@ -341,8 +342,8 @@ final class TreeModel extends Model {
   /// down/j (one row, stopping at the ends), enter and space (toggle the node
   /// under the cursor), right/l (expand), left/h (collapse an expanded node; it
   /// never moves to the parent), the mouse wheel (one row), and a left click,
-  /// which selects the row at the click. The parent must send only clicks
-  /// inside the tree, because a click above its top edge is not ignored.
+  /// which selects the row at the click without scrolling. The parent must send
+  /// only clicks inside the tree, because clicks outside it are not ignored.
   /// Returns a [TreeModel] as [Model], so cast it. The command is always null.
   @override
   (Model, Cmd?) update(Msg msg) {

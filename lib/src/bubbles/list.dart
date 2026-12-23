@@ -77,10 +77,10 @@ final class FullListStyles {
   /// Applied to the filter input text.
   final Style filterInput;
 
-  /// Applied to the status bar (`x/y` count line).
+  /// Applied to the status bar (`12 items` or `3/12 items`).
   final Style statusBar;
 
-  /// Applied when no items match the filter.
+  /// Applied to the `No results` line when [ListModel.filteredItems] is empty.
   final Style noResults;
 
   /// Colours for a dark terminal background, in Catppuccin Mocha.
@@ -160,9 +160,9 @@ final class FullListStyles {
 /// - `Esc` or `ctrl+c`: clear the filter, if there is one.
 ///
 /// While the user types a filter ([filterMode]), characters go to it, backspace
-/// removes one, `↑`/`ctrl+p` and `↓`/`ctrl+n` move the cursor, `Enter` keeps
-/// the filter, and `Esc` clears it. The space bar does nothing there: a filter
-/// cannot have a space.
+/// removes one (or leaves filter mode when empty), `↑`/`ctrl+p` and
+/// `↓`/`ctrl+n` move the cursor, `Enter` keeps the filter, and `Esc` clears it.
+/// The space bar does nothing there: a filter cannot have a space.
 ///
 /// The wheel moves the cursor and a left click selects an item, see
 /// [viewOffsetY]. The list does not act on `Enter`: read [selected] in your
@@ -171,12 +171,11 @@ final class FullListStyles {
 /// ```dart
 /// (Model, Cmd?) update(Msg msg) {
 ///   final (nextList, cmd) = listModel.update(msg);
-///   final isTyping = listModel.filterMode;
-///   listModel = nextList as ListModel;
-///   if (msg is KeyMsg && msg.key == 'enter' && !isTyping) {
-///     handleSelection(listModel.selected);
+///   final next = nextList as ListModel;
+///   if (msg is KeyPressMsg && msg.key == 'enter' && !listModel.filterMode) {
+///     handleSelection(next.selected);
 ///   }
-///   return (this.copyWith(list: listModel), cmd);
+///   return (copyWith(list: next), cmd);
 /// }
 /// ```
 final class ListModel extends Model {
@@ -253,7 +252,7 @@ final class ListModel extends Model {
         .toList();
   }
 
-  /// The currently highlighted item, or null if the list is empty.
+  /// The currently highlighted item, or null when [filteredItems] is empty.
   ListItem? get selected {
     final fi = filteredItems;
     if (fi.isEmpty) return null;
@@ -484,8 +483,8 @@ final class ListModel extends Model {
     return _withState(items: [...items]..[index] = item);
   }
 
-  /// A copy with the cursor on [index], clamped to the length of [items]. With
-  /// a filter, [index] counts in [filteredItems].
+  /// A copy with the cursor on [index], clamped to the indices of [items]
+  /// (0 when empty). With a filter, [index] counts in [filteredItems].
   ListModel select(int index) => _withState(
         cursor: index.clamp(0, items.isEmpty ? 0 : items.length - 1),
       );

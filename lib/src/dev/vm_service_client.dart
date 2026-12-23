@@ -29,7 +29,7 @@ final class RpcException implements Exception {
   String toString() => 'RpcException($code): $message';
 }
 
-/// The connection closed before the reply came.
+/// The connection is closed, or closed before the reply came.
 final class ServiceClosedException implements Exception {
   @override
   String toString() => 'The VM service connection closed.';
@@ -92,7 +92,10 @@ final class VmServiceClient {
     );
   }
 
-  /// Connects to the VM service at [serviceUri] (its HTTP URI).
+  /// Connects to the VM service at [serviceUri] (its HTTP or HTTPS URI).
+  ///
+  /// Calls time out after [timeout] (default 30 s). When [connectTimeout] is
+  /// set, opening the socket throws [TimeoutException] after that time.
   static Future<VmServiceClient> connect(
     Uri serviceUri, {
     Duration timeout = const Duration(seconds: 30),
@@ -139,8 +142,8 @@ final class VmServiceClient {
   bool get isClosed => _done.isCompleted;
 
   /// Calls [method] and returns its `result`. Throws [RpcException] for an
-  /// error reply, [ServiceClosedException] when the connection drops and
-  /// [TimeoutException] when no reply comes within [timeout].
+  /// error reply, [ServiceClosedException] when the connection is closed or
+  /// drops, and [TimeoutException] when no reply comes within [timeout].
   Future<Object?> call(String method,
       [Map<String, Object?> params = const {}]) {
     if (isClosed) return Future.error(ServiceClosedException());

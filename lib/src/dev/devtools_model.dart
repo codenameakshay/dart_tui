@@ -19,7 +19,7 @@ final class LogChangedMsg extends Msg {
   const LogChangedMsg();
 }
 
-/// What `ext.dart_tui.model` answered; null when the app did not.
+/// What `ext.dart_tui.model` answered; [models] is null when the app did not.
 final class ModelsMsg extends Msg {
   /// Creates the message with the [models] that were fetched, and the [visit]
   /// they were asked for.
@@ -29,8 +29,8 @@ final class ModelsMsg extends Msg {
   /// did not answer.
   final List<(String, String?)>? models;
 
-  /// The visit of the model tab that asked for them. The model ignores the
-  /// answer when the visit is no longer the current one.
+  /// The visit of the model tab that asked for them, or null to match any
+  /// visit. Non-null visits that are no longer current are ignored.
   final int? visit;
 }
 
@@ -49,8 +49,7 @@ const _selected = Style(isReverse: true);
 /// Tabs for messages, commands, frames and the model, with a filter, pause
 /// and a detail view.
 final class DevtoolsModel extends Model {
-  /// Creates the model over [log]. [fetchModels] asks the app for its model
-  /// types.
+  /// Creates the model over [log]. [fetchModels] asks the app for its models.
   DevtoolsModel({
     required this.log,
     this.raw = false,
@@ -63,7 +62,8 @@ final class DevtoolsModel extends Model {
   /// Whether the app was asked for its text too.
   final bool raw;
 
-  /// Asks the app for its model types. When null, nothing is asked.
+  /// Asks the app for its models as `(type, text)` pairs. When null, nothing
+  /// is asked.
   final Future<List<(String, String?)>?> Function()? fetchModels;
 
   // 0 until the terminal size is known. The first frame comes before that,
@@ -71,7 +71,7 @@ final class DevtoolsModel extends Model {
   int _width = 0;
   int _height = 0;
 
-  /// 0–2 are [LogTab]s, 3 is the model.
+  /// 0 to 2 are [LogTab]s, 3 is the model.
   int _tab = 0;
 
   /// The selected entry, or null to follow the newest one.

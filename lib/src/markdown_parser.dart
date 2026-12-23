@@ -30,10 +30,10 @@ final class MdHeading extends MdBlock {
   /// Creates a heading of [level] with the inline markdown [text].
   const MdHeading(this.level, this.text);
 
-  /// The number of `#` marks.
+  /// The heading level, 1 to 6.
   final int level;
 
-  /// The inline markdown of the heading, without its `#` marks.
+  /// The inline markdown of the heading, without its `#` marks or underline.
   final String text;
 }
 
@@ -843,7 +843,7 @@ final class MdSpan {
   /// Bits of [MdFlag].
   final int flags;
 
-  /// The destination of the link this is in, as written, or null.
+  /// The link this span is in, or null.
   final MdLink? link;
 }
 
@@ -852,7 +852,7 @@ final class MdLink {
   /// Creates a link to [destination].
   const MdLink(this.destination);
 
-  /// The URL or path the link points to, as written.
+  /// The URL or path the link points to, with escapes and entities decoded.
   final String destination;
 }
 

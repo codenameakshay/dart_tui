@@ -98,11 +98,15 @@ extension AlignDouble on Align {
 /// ```
 ///
 /// **Colours.** The text can have several colours at once, and the first of
-/// these wins: [foregroundComplete], [adaptiveForeground], [foregroundRgb],
-/// [foreground256]. Setting one keeps the others, so [foregroundColor256] on a
+/// these wins: [foregroundComplete] (when it has a value for the active
+/// profile), [adaptiveForeground], [foregroundRgb], [foreground256]. Setting
+/// one keeps the others (except an ansi-only [foregroundComplete] on a style
+/// with another text colour; see [copyWith]), so [foregroundColor256] on a
 /// style with an RGB colour changes nothing. The background works the same. The
-/// border does too, without the 256-colour index. To replace a colour, set one
-/// of the same kind, or start from a style without it.
+/// border foreground does too, without the 256-colour index;
+/// [borderBackground], [marginBackground] and [underlineColor] take only an
+/// [RgbColor]. To replace a colour, set one of the same kind, or start from a
+/// style without it.
 ///
 /// Each colour becomes the nearest one that the terminal has, see [profile].
 /// With [ColorProfile.noColor] the colours go, and bold, underline and the
@@ -114,8 +118,9 @@ extension AlignDouble on Align {
 final class Style {
   /// Makes a style.
   ///
-  /// Without arguments it changes nothing: no colours, attributes, size or
-  /// border. Only tabs become 4 spaces, see [tabWidth].
+  /// Without arguments it adds no colours, attributes, size or border. In block
+  /// mode [render] still expands tabs to 4 spaces (see [Style.tabWidth]), pads
+  /// shorter lines with spaces to the widest line, and balances ANSI codes.
   const Style({
     this.foreground256,
     this.background256,
@@ -163,12 +168,14 @@ final class Style {
   });
 
   /// The text colour as an index of the 256-colour palette, 0 to 255, or null
-  /// for none. It is used only when no other text colour is set. The value is
-  /// not checked.
+  /// for none. Used when [adaptiveForeground] and [foregroundRgb] are null and
+  /// [foregroundComplete] has no value for the active profile. The value is not
+  /// checked.
   final int? foreground256;
 
   /// The background colour as an index of the 256-colour palette, 0 to 255, or
-  /// null for none. It is used only when no other background is set.
+  /// null for none. Used when [adaptiveBackground] and [backgroundRgb] are null
+  /// and [backgroundComplete] has no value for the active profile.
   final int? background256;
 
   /// The text colour, or null for none. It wins over [foreground256], but not
@@ -184,10 +191,11 @@ final class Style {
   /// in use.
   ///
   /// With only a [CompleteColor.ansi] value, it counts as the 16-colour version
-  /// of the text colour next to it: when [copyWith] or a method such as
-  /// [foregroundColorRgb] gives a new text colour, this one is dropped. That
-  /// happens also when the new colour itself is hidden by an
-  /// [adaptiveForeground].
+  /// of another text colour already on the style: when [copyWith] or a method
+  /// such as [foregroundColorRgb] sets a new text colour without setting
+  /// [foregroundComplete], this one is dropped. That happens also when the new
+  /// colour itself is hidden by an [adaptiveForeground]. When no other text
+  /// colour was set, this value is kept.
   final CompleteColor? foregroundComplete;
 
   /// The background colour with a value for each colour profile, or null for
@@ -207,16 +215,17 @@ final class Style {
   /// terminal.
   final AdaptiveColor? adaptiveBackground;
 
-  /// SGR 1 — bold / increased intensity. `null` = unset (inheritable).
+  /// Bold text (SGR 1). Null leaves it unset so [inherit] can set it.
   final bool? isBold;
 
-  /// SGR 2 — faint / decreased intensity. `null` = unset (inheritable).
+  /// Faint or dim text (SGR 2). Null leaves it unset so [inherit] can set it.
   final bool? isDim;
 
-  /// SGR 3 — italic. `null` = unset (inheritable).
+  /// Italic text (SGR 3). Null leaves it unset so [inherit] can set it.
   final bool? isItalic;
 
-  /// SGR 4 — underline. `null` = unset (inheritable).
+  /// Underlined text (SGR 4). Null leaves it unset so [inherit] can set it.
+  /// Overridden by [underlineStyle] when set.
   final bool? isUnderline;
 
   /// The shape of the underline, or null to follow [isUnderline]. It wins over
@@ -228,16 +237,17 @@ final class Style {
   /// that do not know it use the colour of the text.
   final RgbColor? underlineColor;
 
-  /// SGR 9 — crossed-out / strikethrough. `null` = unset (inheritable).
+  /// Crossed-out text (SGR 9). Null leaves it unset so [inherit] can set it.
   final bool? isStrikethrough;
 
-  /// SGR 7 — reverse video (swap foreground and background). `null` = unset.
+  /// Reverse video, swapping text and background colours (SGR 7). Null leaves
+  /// it unset so [inherit] can set it.
   final bool? isReverse;
 
-  /// SGR 5 — slow blink. `null` = unset (inheritable).
+  /// Slow blink (SGR 5). Null leaves it unset so [inherit] can set it.
   final bool? isBlink;
 
-  /// SGR 53 — overline. `null` = unset (inheritable).
+  /// Overlined text (SGR 53). Null leaves it unset so [inherit] can set it.
   final bool? isOverline;
 
   /// Whether spaces in underlined text are underlined too. Default true.
@@ -258,12 +268,15 @@ final class Style {
   /// The frame around the text and its padding. Default [Border.none].
   final Border border;
 
-  /// The colour of the border, or null to draw it in the colours of the text.
+  /// The colour of the border, or null to use the text colour when no other
+  /// border foreground colour is set. Overridden by [adaptiveBorderForeground]
+  /// and [borderForegroundComplete].
   final RgbColor? borderForeground;
 
-  /// [borderForeground] per terminal colour profile. Takes precedence over
-  /// [adaptiveBorderForeground] and [borderForeground]. With only
-  /// [CompleteColor.ansi], it goes when the border colour is replaced, like
+  /// [borderForeground] per terminal colour profile. Wins over
+  /// [adaptiveBorderForeground] and [borderForeground] unless it has no value
+  /// for the active profile. With only [CompleteColor.ansi], it is dropped when
+  /// another border colour was already set and is replaced, like
   /// [foregroundComplete].
   final CompleteColor? borderForegroundComplete;
 
@@ -321,8 +334,8 @@ final class Style {
   ///
   /// The text moves as one block: its lines are first filled with spaces to the
   /// widest one, so a short line does not move on its own. To align each line,
-  /// use [placeHorizontal] or [joinVertical]. Without a [width], or when the
-  /// widest line fills it, nothing moves.
+  /// use [placeHorizontal] or pass each line to [joinVertical]. Without a
+  /// [width], or when the widest line fills it, nothing moves.
   final Align align;
 
   /// Where the content is in the [height]. Without a height it does nothing.
@@ -331,8 +344,9 @@ final class Style {
 
   /// Whether to render one line without a layout. Default false.
   ///
-  /// Line breaks become spaces, and the padding, margin, border, width and
-  /// height are not used. Colours, attributes, [tabWidth] and [transform] are.
+  /// Line breaks become spaces, and padding, margin, border, size, wrapping and
+  /// alignment are not used. Colours, attributes, hyperlinks, [tabWidth] and
+  /// [transform] still apply.
   final bool inline;
 
   /// Whether long lines are wrapped at spaces to fit in [width] or [maxWidth],
@@ -342,8 +356,8 @@ final class Style {
   /// nothing.
   final bool wordWrap;
 
-  /// How many spaces replace each tab character. Default 4. With 0 tabs stay,
-  /// and the width of the text is then wrong.
+  /// How many spaces replace each tab character. Default 4. With 0 or less,
+  /// tabs stay as they are, and the measured width of the text is then wrong.
   final int tabWidth;
 
   /// The colours that this style may use, or null, the default, for
@@ -352,23 +366,25 @@ final class Style {
 
   /// The [ColorProfile] every style uses when its own [profile] is null.
   ///
-  /// Outside a [Program] it is [ColorProfile.trueColor], or
-  /// [ColorProfile.noColor] when `NO_COLOR` is set (https://no-color.org).
-  /// A [Program] that writes to the real stdout sets it to
-  /// [detectColorProfile] for the run, and restores it afterwards. Scripts
-  /// can opt in to detection with `Style.defaultProfile =
-  /// detectColorProfile();`.
+  /// Outside a [Program] it is [ColorProfile.noColor] when `NO_COLOR` is
+  /// non-empty (https://no-color.org) and `FORCE_COLOR` does not force colour,
+  /// and [ColorProfile.trueColor] otherwise. A [Program] sets it for the run
+  /// (from `withColorProfile`, [detectColorProfile] for real stdout, or
+  /// [ColorProfile.trueColor] for a custom output) and restores it afterwards.
+  /// Scripts can opt in to detection with
+  /// `Style.defaultProfile = detectColorProfile();`.
   ///
   /// The value is per isolate. Programs that overlap in one isolate share
   /// it, and each restores the value it found when it started.
   static ColorProfile defaultProfile = environmentDefaultProfile();
 
   /// Whether the terminal background is dark, for [AdaptiveColor] in styles
-  /// with no background of their own.
+  /// without a fixed text background of their own.
   ///
   /// Starts from `COLORFGBG` (for example `15;0`) and is otherwise `true`. A
-  /// [Program] updates it when the terminal answers the background colour
-  /// query ([BackgroundColorMsg]), and restores it when the run ends.
+  /// [Program] applies `COLORFGBG` from its environment if set, updates this
+  /// when the terminal answers the background colour query
+  /// ([BackgroundColorMsg]), and restores it when the run ends.
   static bool hasDarkBackground = environmentHasDarkBackground();
 
   /// Changes the finished text, with its colours, border and margin, as the
@@ -388,14 +404,14 @@ final class Style {
 
   /// A copy with [foreground256] set.
   ///
-  /// It shows only when the style has no other text colour: an RGB, adaptive or
-  /// complete one wins over it.
+  /// An [adaptiveForeground], [foregroundRgb], or a [foregroundComplete] with a
+  /// value for the active profile still wins over it.
   Style foregroundColor256(int value) => copyWith(foreground256: value);
 
   /// A copy with [background256] set.
   ///
-  /// It shows only when the style has no other background: an RGB, adaptive or
-  /// complete one wins over it.
+  /// An [adaptiveBackground], [backgroundRgb], or a [backgroundComplete] with a
+  /// value for the active profile still wins over it.
   Style backgroundColor256(int value) => copyWith(background256: value);
 
   /// A copy with [foregroundRgb] set. Each part is 0 to 255.
@@ -669,8 +685,11 @@ final class Style {
   /// cannot be removed: start from a style without them.
   ///
   /// A new colour does not replace one of a kind that wins over it (see
-  /// [Style]). It does drop a [foregroundComplete], [backgroundComplete] or
-  /// [borderForegroundComplete] that has only a [CompleteColor.ansi] value.
+  /// [Style]). When this style already has another colour in that slot and a
+  /// new one is given without a new complete colour, a
+  /// [Style.foregroundComplete], [Style.backgroundComplete] or
+  /// [Style.borderForegroundComplete] with only a [CompleteColor.ansi] value is
+  /// dropped.
   Style copyWith({
     int? foreground256,
     int? background256,
@@ -813,8 +832,9 @@ final class Style {
   ///   and [maxHeight].
   /// - A [borderTitle] is taken without its alignment: the
   ///   [borderTitleAlignment] of this style applies.
-  /// - [hyperlinkParams] belong to the [hyperlinkUrl]: without a URL here, both
-  ///   come from [parent], and parameters set here are lost.
+  /// - [hyperlinkParams] belong to [hyperlinkUrl]: when [hyperlinkUrl] is null,
+  ///   both come from [parent] and parameters set here are lost. An empty URL
+  ///   blocks inheriting both.
   Style inherit(Style parent) {
     final hasForeground = foreground256 != null ||
         foregroundRgb != null ||
@@ -883,10 +903,10 @@ final class Style {
 
   /// Returns [value] with the colours, size, border and margin of this style.
   ///
-  /// The steps are: tabs become spaces, long lines are wrapped or cut, then
-  /// come the padding, the alignment, the height, the border, the margin, the
-  /// colours and [transform]. Every line of the result has its own codes, so it
-  /// can be placed next to other text.
+  /// The steps are: tabs become spaces, [wordWrap] wraps long lines, then come
+  /// padding, width cutting and alignment, height, border, margin, colours and
+  /// [transform]. Every line of the result has its own codes, so it can be
+  /// placed next to other text.
   ///
   /// [value] can have ANSI codes of its own. It cannot throw for any size, also
   /// not for a negative one.
@@ -1777,8 +1797,9 @@ String stripAnsi(String s) {
 /// line things up.
 ///
 /// ANSI codes take none, wide characters such as CJK and most emoji take two,
-/// and a character made of several code points counts once. It is for one line:
-/// a line break counts as nothing, so the lines of a longer text are added up.
+/// and combining marks add none (spacing marks and joined letters in scripts
+/// such as Devanagari add a cell each). It is for one line: a line break counts
+/// as nothing, so the lines of a longer text are added up.
 int getWidth(String s) => _visibleWidth(s);
 
 /// How many rows [s] takes: the number of line breaks plus 1. An empty string
@@ -1790,8 +1811,8 @@ int getHeight(String s) => s.split('\n').length;
 ///
 /// ANSI codes are kept, and styles that are open at the cut are closed. A wide
 /// character that fits only in part is left out. Returns [s] itself when it
-/// fits, and an empty string when [maxWidth] is not positive. Use it for one
-/// line at a time.
+/// fits; otherwise returns an empty string when [maxWidth] is not positive. Use
+/// it for one line at a time.
 String truncate(String s, int maxWidth) => _truncateVisible(s, maxWidth);
 
 /// Keeps the last [maxWidth] columns of [s] and cuts the start.
@@ -1896,8 +1917,9 @@ String _alignLine(String line, int maxWidth, Align align) {
 /// Puts [blocks] side by side, without a gap.
 ///
 /// [alignment] places the shorter blocks: at the top, in the middle or at the
-/// bottom of the tallest one. Each block is filled with spaces to its own
-/// width, so the columns line up. Returns an empty string for no blocks.
+/// bottom of the tallest one. When there are two or more blocks, each block is
+/// filled with spaces to its own width, so the columns line up. Returns an
+/// empty string for no blocks, and the single block unchanged for one.
 ///
 /// ```dart
 /// joinHorizontal(AlignVertical.top, [leftPane, rightPane])
@@ -1949,7 +1971,8 @@ String joinHorizontal(AlignVertical alignment, List<String> blocks) {
 ///
 /// [alignment] places each line in the width of the widest one. With
 /// [Align.left] nothing is added, so the lines keep their own widths; with the
-/// others they are filled with spaces. Returns an empty string for no blocks.
+/// others they are filled with spaces. Returns an empty string for no blocks,
+/// and the single block unchanged for one.
 ///
 /// ```dart
 /// joinVertical(Align.left, [topBlock, bottomBlock])
@@ -2302,8 +2325,10 @@ final class CompleteColor {
 
 /// A colour for light backgrounds and one for dark backgrounds.
 ///
-/// A [Style] looks at its own background colour first. Without one, it looks at
-/// the terminal's, see [Style.hasDarkBackground].
+/// A [Style] looks at its own [Style.backgroundComplete], [Style.backgroundRgb]
+/// or [Style.background256] first (not [Style.adaptiveBackground] or
+/// [Style.borderBackground]). Without one, it looks at the terminal's, see
+/// [Style.hasDarkBackground].
 final class AdaptiveColor {
   /// Makes a colour pair.
   const AdaptiveColor({required this.light, required this.dark});
@@ -2346,8 +2371,9 @@ String gradientText(String text, List<RgbColor> colors) {
 
 /// Like [gradientText], for the background.
 ///
-/// [foreground] gives the whole text one text colour and attributes such as
-/// bold. Its background, padding, border and the like are not used.
+/// The gradient uses [Style.defaultProfile]. [foreground] gives the whole text
+/// one text colour (using its own [Style.profile] if set) and attributes such
+/// as bold. Its background, padding, border and the like are not used.
 String gradientBackground(
   String text,
   List<RgbColor> colors, {

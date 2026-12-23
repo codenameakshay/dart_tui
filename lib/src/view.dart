@@ -152,7 +152,7 @@ final class ProgressBar {
   /// How the bar looks.
   final ProgressBarState state;
 
-  /// The percentage. It is clamped to 0 to 100.
+  /// The percentage; clamped to 0 to 100 when sent to the terminal.
   final int value;
 }
 

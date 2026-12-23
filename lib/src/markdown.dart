@@ -112,7 +112,8 @@ final class MarkdownStyles {
   /// Defaults for light and dark terminal backgrounds.
   ///
   /// Body text keeps the terminal's own colour. Text colours have a contrast
-  /// of at least 4.5:1 on white and on black. Rules and quote bars are fainter.
+  /// of at least 4.5:1 on white and on black. Rules, quote bars and table
+  /// borders are fainter.
   /// The attributes (bold, underline) still show the structure when `NO_COLOR`
   /// is set.
   static const MarkdownStyles defaults = MarkdownStyles(
@@ -240,32 +241,35 @@ final class MarkdownStyles {
 /// hard line breaks, backslash escapes, and the common HTML entities.
 ///
 /// **What it does not read.** Footnotes, math, definition lists, front
-/// matter, and link definitions that span lines are shown as plain text. Known
-/// HTML tags are dropped and their content is kept, so `<br>` starts a new
-/// line but `<b>` has no effect; HTML comments are dropped; anything else in
-/// angle brackets stays, so `List<int>` and `Box<A>` are readable. Images
-/// without alt text and links without text are not shown. Quotes and lists
-/// nest up to 16 levels; deeper markers are shown as text. It follows
-/// CommonMark for everyday documents, not in every edge case.
+/// matter, and link definitions that span lines are not supported and are
+/// parsed as ordinary markdown (for example, `---` in front matter becomes a
+/// rule or heading). Known HTML tags are dropped and their content is kept, so
+/// `<br>` starts a new line but `<b>` has no effect; HTML comments are dropped;
+/// anything else in angle brackets stays, so `List<int>` and `Box<A>` are
+/// readable. Images without alt text and links without text are not shown.
+/// Quotes and lists nest up to 16 levels; deeper markers are shown as text. It
+/// follows CommonMark for everyday documents, not in every edge case.
 ///
-/// **Links.** With [hyperlinks] on, the text of an `http`, `https` or `mailto`
-/// link is clickable (OSC 8), and its URL is only shown when the text looks
-/// like another URL. With it off, the URL follows the text in brackets. The
-/// default is [detectHyperlinks]. Links with any other scheme, relative URLs,
-/// and very long URLs are never clickable, and show their URL in brackets even
-/// when [hyperlinks] is on.
+/// **Links.** With [hyperlinks] on (and [plain] off), the text of an `http`,
+/// `https` or `mailto` link is clickable (OSC 8), and its URL is only shown
+/// when the text looks like another URL. With it off, the URL follows the text
+/// in brackets unless the destination is empty, starts with `#`, or already
+/// matches the text. The default is [detectHyperlinks]. Links with any other
+/// scheme, relative URLs, and URLs over 2000 characters are never clickable,
+/// and follow the same bracket rule even when [hyperlinks] is on.
 ///
 /// **Narrow widths.** Long words and code lines break at [width], and a
 /// character wider than [width] is shown as `?`.
 ///
 /// A table that is too wide gets narrower columns, and its cells wrap. Each
-/// column keeps at least 6 cells, or the width of its widest line when that is
-/// less: a column of numbers stays as it is. When there is no room for that
-/// and for the 3 cells of each border between two columns, the table becomes a
-/// list: every cell on its own line as `Header: value`, with an empty line
-/// between rows. So two columns of long text need a [width] of 15, and three
-/// need 24. When such a table has no rows, its header
-/// cells are listed, one per line.
+/// column keeps at least 6 cells, or the width of its widest line (at least 1)
+/// when that is less: a column of numbers stays as it is. When there is no
+/// room for that and for the 3 cells of each border between two columns
+/// (capped at 500 cells total), the table becomes a list: every non-empty cell
+/// on its own line as `Header: value` (or just `value` when the header is
+/// empty, with headers cut to 40 cells), with an empty line between rows. So
+/// two columns of long text need a [width] of 15, and three need 24. When such
+/// a table has no rows, its header cells are listed, one per line.
 ///
 /// A quote's bar goes when less than 4 cells
 /// would remain for its text, and a list's text moves below its marker when

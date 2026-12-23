@@ -131,17 +131,20 @@ ImageProtocol detectImageProtocol({
 ///
 /// [protocol] defaults to [detectImageProtocol]. Output that is not a terminal,
 /// or `TERM=dumb`, gets the line `[image: alt]` (or `[image]` when [alt] is
-/// empty), whatever [protocol] is. So does a terminal that cannot show this
-/// file. Kitty and half blocks take only PNG, and half blocks also refuse
-/// interlaced PNGs and PNGs over 16 million pixels. A file that is cut short,
-/// has no IHDR, IDAT or IEND chunk, is over 10 MiB, or is over 10000 pixels
-/// wide or high is never sent, and gets the alt text.
+/// empty), whatever [protocol] is. So does a size of 0 or less, or a terminal
+/// that cannot show this file. Kitty and half blocks take only PNG, and half
+/// blocks also refuse interlaced PNGs and PNGs over 16,777,216 pixels. A file
+/// that is over 10 MiB, over 10000 pixels wide or high, lacks a valid header
+/// (or, for PNG, is cut short or lacks an IHDR, IDAT or IEND chunk) is never
+/// sent, and gets the alt text.
 ///
-/// A PNG whose pixel data is damaged, with its chunks intact, is sent as it is
-/// to kitty and iTerm2, and the terminal may show nothing for it. Half blocks
-/// decode the pixels themselves, so for them the alt text shows when the data
-/// cannot be decoded (a broken zlib stream, a bad filter byte, or rows that do
-/// not match the size), and the picture shows the wrong pixels when it can.
+/// A PNG with intact chunks but damaged pixel data or bad IHDR format fields
+/// is sent as it is to kitty and iTerm2, and a JPEG or GIF cut short or
+/// damaged after its size header is sent as it is to iTerm2; the terminal may
+/// show nothing for it. Half blocks decode PNGs themselves, so for them the
+/// alt text shows when the data cannot be decoded (a broken zlib stream, a
+/// bad filter byte, bad IHDR or palette data, or rows that do not match the
+/// size), and the picture shows the wrong pixels when it can.
 ///
 /// The picture stays in the scrollback. In a program use `ImageModel`.
 void printImage(
@@ -244,8 +247,9 @@ final _random = math.Random();
 
 /// Internal: an image file, its size, and its forms for the terminal.
 final class ImageSource {
-  /// Reads the type and size from [bytes]. A file over 10 MiB is treated as
-  /// empty, and so is one whose header is broken.
+  /// Reads the type and size from [bytes]. A file over 10 MiB is stored as
+  /// empty; one with a broken header or broken PNG chunks is treated as
+  /// unreadable.
   ImageSource(List<int> bytes)
       : bytes = bytes.length > _maxBytes
             ? Uint8List(0)
@@ -329,8 +333,8 @@ final class ImageSource {
     ].join('\n');
   }
 
-  /// The picture as `▀` cells, or null when [profile] has fewer than 256
-  /// colours or the file cannot be decoded.
+  /// The picture as `▀` and `▄` cells, or null when the size is not positive,
+  /// [profile] has fewer than 256 colours, or the file cannot be decoded.
   String? halfBlocks(int columns, int rows, ColorProfile profile) {
     if (columns <= 0 ||
         rows <= 0 ||

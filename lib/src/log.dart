@@ -38,7 +38,7 @@ final class FileLog {
   /// `[2030-01-31T12:00:00.000] text`.
   ///
   /// Call the log itself: `log('text')`. It returns before the line is on the
-  /// disk, and throws a [StateError] after [close].
+  /// disk. On a file-backed log, it throws a [StateError] after [close].
   void call(Object? message) {
     _sink?.writeln('[${_clock().toIso8601String()}] $message');
   }

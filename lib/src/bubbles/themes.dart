@@ -25,9 +25,9 @@ import 'tree.dart';
 
 /// A named collection of [Style] presets for common semantic roles.
 ///
-/// Use a built-in theme (see [builtIn]) or construct your own. Component
-/// `XxxStyles.defaults` are pre-wired with [catppuccin] colors so you get
-/// beautiful output out of the box, with no configuration required.
+/// Use a built-in theme (see [builtIn]) or construct your own. Most component
+/// `*.defaults` constants use [catppuccin] colours (charts use adaptive
+/// colours in [ChartStyles.defaults]).
 ///
 /// To theme a whole app, keep one [Theme] in your model, give each component
 /// the styles made from it, and [paint] the view:
@@ -45,8 +45,9 @@ import 'tree.dart';
 /// give each one its new styles with `withStyles`, for example
 /// `list.withStyles(next.listStyles)`. It keeps the rest of the component, such
 /// as the cursor. [TextInputModel], [TextAreaModel] and [TableModel] have
-/// `copyWith(styles: ...)` for this instead. [auto] needs no switch: its
-/// colours follow the terminal background on every render.
+/// `copyWith(styles: ...)` instead, and [DialogModel], [CommandPaletteModel]
+/// and [StatusBarModel] take new styles when constructed. [auto] needs no
+/// switch: its colours follow the terminal background on every render.
 ///
 /// In true colour, the themes other than [catppuccin], [nord] and [dracula]
 /// have a contrast of at least 4.5:1 for text (7:1 in the high-contrast
@@ -107,8 +108,8 @@ final class Theme {
 
   // ── Built-in themes ──────────────────────────────────────────────────────
 
-  /// Catppuccin Mocha: dark, soft purples. This is the default theme used
-  /// by all component `*.defaults` style constants.
+  /// Catppuccin Mocha: dark, soft purples. Used by most component `*.defaults`
+  /// style constants (except [ChartStyles.defaults]).
   static const Theme catppuccin = Theme(
     name: 'catppuccin',
     base: Style(
@@ -191,7 +192,7 @@ final class Theme {
     ),
   );
 
-  /// Dracula: vivid purples and vibrant accents.
+  /// Dracula: dark grey background with purple and bright accents.
   static const Theme dracula = Theme(
     name: 'dracula',
     base: Style(
@@ -447,7 +448,8 @@ final class Theme {
     ),
   );
 
-  /// Alias for [catppuccin]: the default theme applied to all component styles.
+  /// Alias for [catppuccin], the palette used by most component `*.defaults`
+  /// style constants.
   static const Theme defaultTheme = catppuccin;
 
   /// Every built-in theme, [auto] first. Each has a different [name].

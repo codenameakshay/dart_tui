@@ -18,8 +18,8 @@ double fpsToDelta(num fps) => fps <= 0 ? 0 : 1 / fps;
 /// (pos, vel) = spring.update(pos, vel, target);
 /// ```
 ///
-/// - [frequency] (Hz) controls how quickly it moves toward the target.
-/// - [damping] is the damping ratio: `< 1` under-damped (overshoots and
+/// - `frequency` (Hz) controls how quickly it moves toward the target.
+/// - `damping` is the damping ratio: `< 1` under-damped (overshoots and
 ///   oscillates), `1` critically damped, `> 1` over-damped (no overshoot).
 final class Spring {
   /// A spring that is advanced [fps] times a second, toward a target at

@@ -11,8 +11,8 @@ import '../view.dart';
 import 'style.dart';
 
 /// Builds the gutter text drawn before each row, such as a line number. The
-/// gutter is as wide as its widest text, and its cells are part of
-/// [ViewportModel.width].
+/// widest text it returns is reserved out of [ViewportModel.width]; shorter
+/// gutter strings are not padded.
 typedef ViewportGutterBuilder = String Function(ViewportGutterContext context);
 
 /// Returns the style of the text of one logical line, given its 0-based index.
@@ -214,8 +214,8 @@ final class ViewportModel extends Model {
   /// default is -1.
   final int selectedHighlightIndex;
 
-  /// The query of the last [withSearch] call. It is empty after
-  /// [withHighlights] or [clearHighlights].
+  /// The query of the last [withSearch] call. It is empty after [setContent],
+  /// [withHighlights], or [clearHighlights].
   final String searchQuery;
 
   /// Whether the last [withSearch] matched letter case exactly. The default is
@@ -385,14 +385,14 @@ final class ViewportModel extends Model {
   ViewportModel scrollLeft(int columns) =>
       _withXOffset(xOffset - columns.clamp(0, _maxXOffset));
 
-  /// Returns a viewport scrolled right by [columns] cells, to no more than the
-  /// longest line. A negative count is treated as 0. It does nothing with
-  /// [softWrap].
+  /// Returns a viewport scrolled right by [columns] cells, clamped so the view
+  /// stops at the end of the longest line. A negative count is treated as 0. It
+  /// does nothing with [softWrap].
   ViewportModel scrollRight(int columns) =>
       _withXOffset(xOffset + columns.clamp(0, _maxXOffset));
 
-  /// Scrolls sideways so that [column] is the first one that shows. Does
-  /// nothing with [softWrap].
+  /// Scrolls sideways so that [column] is the first one that shows, clamped
+  /// between 0 and the end of the longest line. Does nothing with [softWrap].
   ViewportModel scrollToColumn(int column) => _withXOffset(column);
 
   /// The same content, options and highlights in another size.
@@ -550,8 +550,10 @@ final class ViewportModel extends Model {
   /// - pgup/ctrl+b and pgdown/ctrl+f/space: a page of [height] rows.
   /// - home/g and end/G: the top and the bottom.
   /// - left and right: [horizontalStep] cells, only without [softWrap].
-  /// - The mouse wheel, also when the pointer is elsewhere: [mouseWheelDelta]
-  ///   rows. With Shift it scrolls sideways, only without [softWrap].
+  /// - The mouse wheel, when [mouseWheelEnabled] is true (also when the pointer
+  ///   is elsewhere): [mouseWheelDelta] rows. Horizontal wheel events, or Shift
+  ///   with the vertical wheel, scroll sideways by [horizontalStep] cells when
+  ///   [softWrap] is false.
   ///
   /// The model it returns is a [ViewportModel], typed as [Model], so cast it.
   /// The command is always null.
@@ -592,10 +594,10 @@ final class ViewportModel extends Model {
     };
   }
 
-  /// Draws up to [height] rows from [yOffset], each wrapped at [width] and
-  /// drawn after its gutter. It draws nothing when [width] or [height] is 0 or
-  /// less. The text has no border, title or status line. With [fillHeight] it
-  /// always draws [height] rows.
+  /// Draws up to [height] rows from [yOffset], wrapped to fit [width] (with
+  /// [softWrap]) or sliced from [xOffset], after any gutter. It draws nothing
+  /// when [width] or [height] is 0 or less; otherwise [fillHeight] pads to
+  /// [height] rows. The text has no border, title or status line.
   @override
   View view() {
     if (width <= 0 || height <= 0) return newView('');

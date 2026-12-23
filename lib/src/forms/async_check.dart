@@ -21,14 +21,15 @@ import 'dart:async';
 /// meanwhile, and the user can go on to the next field. The last field of a
 /// page waits for the checks of that page, and submitting waits for all of
 /// them. Then the form goes on by itself, or goes to the field with the error.
-/// A key other than next (or the end of the form) stops that wait. Each value
-/// is checked once, and the answer for a value that has changed is dropped.
+/// A key other than next (or the end of the form) stops that wait. A passed
+/// value is not checked again until it changes, and the answer for a value that
+/// has changed is dropped.
 ///
-/// An exception or a timeout is shown as an error of the field. Enter on the
-/// field runs a failed check again.
+/// An error, exception or timeout shows on the field. Leaving the field again
+/// (with Enter, Tab or ctrl+d) runs a failed check again.
 ///
-/// In plain mode the form writes `Checking <title>…` and waits after each
-/// answer.
+/// In plain mode the form writes `Checking <title>…` (or `Checking…` without a
+/// title) and waits after each answer.
 ///
 /// A check cannot be cancelled: when the user cancels the form its result is
 /// ignored, but the request goes on until it ends.

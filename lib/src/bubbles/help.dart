@@ -116,7 +116,7 @@ final class HelpModel extends Model {
   final String title;
 
   /// Whether to draw a top rule with the title and a closing rule under the
-  /// entries. There are no side borders, and the closing rule is always 24
+  /// entries. There are no side borders, and the closing rule is always 25
   /// cells wide.
   final bool showBorder;
 
@@ -136,11 +136,11 @@ final class HelpModel extends Model {
   @override
   (Model, Cmd?) update(Msg msg) => (this, null);
 
-  /// Draws the title, then one line per entry. The key is padded to 12
-  /// characters, followed by two spaces and the description. A longer key is
-  /// not cut, so its description moves right. With [showBorder] the title line
-  /// becomes a top rule, and a closing rule follows the entries. An empty list
-  /// draws only the title.
+  /// Draws the title, then one indented line per entry. Each key is padded with
+  /// `padRight(12)`, followed by two spaces and the description. A longer key
+  /// is not cut, so its description moves right. With [showBorder] the title
+  /// line becomes a top rule, and a closing rule follows the entries. An empty
+  /// list draws only the title, plus the rules when [showBorder] is true.
   @override
   View view() {
     final b = StringBuffer();

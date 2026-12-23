@@ -49,18 +49,19 @@ final class TaskContext {
   /// Adds [line] to the task's output. In a live list, the last line shows
   /// dim under the task, and a failed task shows its output. In plain mode
   /// each line is printed at once, prefixed with the task's title. At
-  /// [Level.verbose] each line is also printed above the list. Nothing is
-  /// printed at [Level.warning] or higher, where a failed task's output goes
-  /// to stderr. A newline in [line] starts a new output line, and a `\r`
-  /// keeps only the text after it.
+  /// [Level.verbose] each line is also printed above the list. At
+  /// [Level.warning] or higher, lines are not printed as they arrive; if the
+  /// task fails, its output goes to stderr. A newline in [line] starts a new
+  /// output line, and a `\r` keeps only the text after it.
   void log(String line) => _run._log(this, line);
 
   /// Ends the task as skipped, with an optional [reason]. It throws, so
   /// nothing after it runs.
   Never skip([String? reason]) => throw _Skip(reason);
 
-  /// Runs [tasks] as nested steps under this one, indented. A succeeded
-  /// task with steps collapses to one line.
+  /// Runs [tasks] as nested steps under this one, indented. Up to
+  /// [concurrency] steps run at once; throws [ArgumentError] when below 1. A
+  /// succeeded task collapses to one line unless a nested step failed.
   ///
   /// With the list's `exitOnError`, a failed step throws [TasksFailed],
   /// which fails this task too. Without it, the failed step is only reported
@@ -74,8 +75,8 @@ final class _Skip {
   final String? reason;
 }
 
-/// Thrown by [Logger.tasks] (and [TaskContext.tasks]) with `exitOnError`
-/// when tasks fail, after the list has drawn its final frame.
+/// Thrown by [Logger.tasks] (after the final frame) and [TaskContext.tasks]
+/// when tasks fail with `exitOnError`.
 final class TasksFailed implements Exception {
   /// Creates the error for [failures].
   const TasksFailed(this.failures);
@@ -153,7 +154,7 @@ final class TaskNode {
   String? skipReason;
 
   /// The nested steps. They are drawn under the task while it runs, and
-  /// after it fails.
+  /// after it or a nested step fails.
   final List<TaskNode> children;
 
   bool get _hasFailure =>
@@ -164,15 +165,15 @@ final class TaskNode {
 /// spinner [frame], the title and the time once finished.
 ///
 /// A running task shows its last output line under it, and its steps. A
-/// task whose steps all succeeded collapses to one line. A failure stays
-/// expanded with the tail of its output ([height] set) or all of it (the
-/// final frame, [height] null).
+/// succeeded task collapses to one line when none of its steps failed. A
+/// failure stays expanded with the tail of its output ([height] set) or all
+/// of it (the final frame, [height] null).
 ///
 /// With [height], the list keeps to `height - 1` rows: finished tasks fold
 /// into one `… n done` line first, and a [height] of 1 or less gives no rows.
 /// Every row is cut to `width - 1` columns, so none wraps. [spinner] gives
 /// the frames that running tasks show, and [frame] picks one of them. [paint]
-/// colours the marks; the default adds no escapes.
+/// styles the marks, dim text and errors; the default adds no escapes.
 List<String> renderTasks(
   List<TaskNode> roots, {
   required int width,

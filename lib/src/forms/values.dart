@@ -9,15 +9,16 @@ final class FormValues {
   const FormValues(this._map);
   final Map<String, Object?> _map;
 
-  /// The value for [key] cast to [T], or `null` when [key] is absent.
+  /// The value for [key] cast to [T], or `null` when [key] is absent or unset.
   ///
-  /// A key is absent when no visible field has it, so a hidden field gives
-  /// `null`. A value of another type throws a `TypeError`, for example
-  /// `get<int>` on a text field.
+  /// In [Form.values] a hidden field is absent, so it gives `null`; callbacks
+  /// such as `hidden`, `titleFor` and `optionsFor` receive all keyed fields. A
+  /// value of another type throws a `TypeError`, for example `get<int>` on a
+  /// text field.
   T? get<T>(String key) => _map[key] as T?;
 
-  /// Whether [key] has a value: a visible, keyed field produced it. A field
-  /// with an empty value, such as `''`, counts.
+  /// Whether [key] is present. A visible, keyed field is present in
+  /// [Form.values] even when its value is `''` or `null`.
   bool has(String key) => _map.containsKey(key);
 
   /// An unmodifiable copy of the underlying map.

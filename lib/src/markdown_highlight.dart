@@ -103,7 +103,7 @@ final class SyntaxStyles {
   /// Applied to numbers.
   final Style number;
 
-  /// Applied to `true`, `false` and `null`.
+  /// Applied to constants such as `true`, `false` and `null`.
   final Style constant;
 
   /// Applied to shell variables, YAML anchors and Dart interpolation.
@@ -121,7 +121,7 @@ final class SyntaxStyles {
   /// Applied to the removed lines of a diff.
   final Style deleted;
 
-  /// Applied to the `@@` lines of a diff.
+  /// Applied to the `@@` hunk headers of a diff.
   final Style hunk;
 
   /// Applied to the file headers of a diff.
@@ -296,8 +296,8 @@ String highlightCode(
 /// The colours and attributes of [style], with those of [base] where [style]
 /// has none. Layout is dropped, and tabs stay tabs. Internal.
 ///
-/// Unlike [Style.inherit], a colour of any kind replaces the colour of [base],
-/// so an RGB colour wins over an adaptive one.
+/// Like [Style.inherit] (and unlike [Style.copyWith]), a colour of any kind
+/// replaces the colour of [base], so an RGB colour wins over an adaptive one.
 Style textOnlyStyle(Style style, [Style base = const Style()]) {
   final fg = style.foregroundComplete != null ||
           style.adaptiveForeground != null ||

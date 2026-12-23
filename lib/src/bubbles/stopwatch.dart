@@ -13,7 +13,8 @@ import '../view.dart';
 /// watch = watch.update(msg).$1 as StopwatchModel;
 /// ```
 final class StopwatchModel extends Model {
-  /// Creates a stopped stopwatch at zero, or at [elapsed] when it is given.
+  /// Creates a stopwatch. By default it is stopped, [elapsed] is
+  /// [Duration.zero], and [lastTick] and [id] are null.
   StopwatchModel({
     this.elapsed = Duration.zero,
     this.running = false,

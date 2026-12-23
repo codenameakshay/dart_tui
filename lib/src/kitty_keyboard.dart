@@ -14,11 +14,12 @@ int keyboardEnhancementFlags(KeyboardEnhancements enhancements) {
   return flags;
 }
 
-/// Decodes Kitty CSI keyboard sequences.
+/// Decodes a CSI keyboard sequence without its leading `ESC [` (Kitty `u`,
+/// xterm `modifyOtherKeys`, and legacy CSI keys).
 ///
-/// Returns `null` when [sequence] is not a keyboard sequence, an empty list
-/// when it is a complete but malformed keyboard sequence, and one message for
-/// a valid capability report or key event.
+/// Returns `null` when [sequence] does not end with a keyboard final byte,
+/// an empty list when it is malformed or unsupported, and a single-element
+/// list for a valid capability report or key event.
 List<Msg>? decodeKittyKeyboard(String sequence) {
   if (sequence.startsWith('?') && sequence.endsWith('u')) {
     final body = sequence.substring(1, sequence.length - 1);

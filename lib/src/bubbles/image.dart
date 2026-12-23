@@ -26,11 +26,12 @@ export '../image.dart' show ImageProtocol, detectImageProtocol, printImage;
 ///
 /// **What is drawn.** In kitty and Ghostty, the real picture. In other
 /// terminals with 256 colours, blocks of two pixels per cell. In every other
-/// case, a box with [alt]: fewer colours, `NO_COLOR` with blocks, a file that
-/// is not a PNG, or one that is damaged, over 10 MiB, or over 10000 pixels
-/// wide or high. Blocks also need a picture that is not interlaced and has at
-/// most 16 million pixels. A PNG damaged inside its pixel data can leave an
-/// empty area in kitty and Ghostty. Nothing is thrown for a bad file.
+/// case, a box with [alt] (or `image` when [alt] is empty): fewer colours,
+/// `NO_COLOR` with blocks, a file that is not a PNG, or one that is damaged,
+/// over 10 MiB, or over 10000 pixels wide or high. Blocks also need a picture
+/// that is not interlaced and has at most 16,777,216 pixels. A PNG with
+/// intact chunks but damaged pixel data or bad IHDR format fields can leave
+/// an empty area in kitty and Ghostty. Nothing is thrown for a bad file.
 ///
 /// **Size.** The picture keeps its shape and fits in [width] x [height] cells,
 /// with a cell taken to be twice as high as it is wide. Use [resize] to change

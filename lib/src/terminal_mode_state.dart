@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'view.dart';
 
-/// Owns terminal modes shared by every renderer implementation. It writes an
-/// escape sequence only when a mode changes.
+/// Owns terminal modes shared by the terminal renderers. Updates write an
+/// escape sequence only when a mode changes; [reset] restores all modes.
 final class TerminalModeState {
   /// Creates the state, with the modes that every view starts from. A view's
   /// own settings are combined with these defaults.

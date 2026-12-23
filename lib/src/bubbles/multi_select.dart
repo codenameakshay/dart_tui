@@ -18,7 +18,8 @@ final class MultiSelectItem {
   /// Display label shown in the list.
   final String label;
 
-  /// Arbitrary value associated with this item (defaults to [label]).
+  /// Arbitrary value associated with this item. Defaults to `''`, in which
+  /// case [MultiSelectModel.selectedValues] uses [label].
   final String value;
 
   /// Whether the item is currently checked.
@@ -55,10 +56,10 @@ final class MultiSelectStyles {
   /// Applied to the cursor indicator character (`›`).
   final Style cursor;
 
-  /// Applied to selected (checked) item text.
+  /// Applied to the highlighted (cursor) item text.
   final Style selectedItem;
 
-  /// Applied to unselected item text.
+  /// Applied to non-highlighted item text.
   final Style normalItem;
 
   /// Applied to the checked box character (`[x]`).
@@ -67,10 +68,10 @@ final class MultiSelectStyles {
   /// Applied to the unchecked box character (`[ ]`).
   final Style uncheckedBox;
 
-  /// Applied to the status bar (`n selected`).
+  /// Applied to the status bar (`n/m selected`).
   final Style statusBar;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const MultiSelectStyles defaults = MultiSelectStyles(
     title: Style(
       foregroundRgb: RgbColor(205, 214, 244), // Text
@@ -102,7 +103,7 @@ final class MultiSelectStyles {
 /// Scrollable checkbox list supporting multiple concurrent selections.
 ///
 /// Navigation: `↑`/`k` up, `↓`/`j` down, `Space` or `x` toggle selection,
-/// `a` toggle all, `Enter` confirm (propagated to parent).
+/// `a` toggle all. `Enter` is ignored so the parent can confirm.
 ///
 /// Typical usage:
 /// ```dart
@@ -115,7 +116,7 @@ final class MultiSelectStyles {
 /// // In parent update():
 /// final (nextMulti, cmd) = multi.update(msg);
 /// multi = nextMulti as MultiSelectModel;
-/// if (msg is KeyMsg && msg.key == 'enter') {
+/// if (msg is KeyPressMsg && msg.key == 'enter') {
 ///   handleSelections(multi.selected);
 /// }
 /// ```
@@ -137,8 +138,8 @@ final class MultiSelectModel extends Model {
   /// The options, in the order they are shown.
   final List<MultiSelectItem> items;
 
-  /// The index of the highlighted item, from 0, as it was given. A value past
-  /// the end highlights the last item.
+  /// The index of the highlighted item, from 0, as it was given. Out-of-range
+  /// values highlight the nearest item.
   final int cursor;
 
   /// A heading above the list, or `''` for none.
@@ -148,7 +149,7 @@ final class MultiSelectModel extends Model {
   final int height;
 
   /// Whether to show how many items are selected, as `2/5 selected`, under the
-  /// list. Default true.
+  /// list when [items] is not empty. Default true.
   final bool showStatusBar;
 
   /// Whether the cursor goes from the last item to the first and back. Default

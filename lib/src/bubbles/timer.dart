@@ -13,8 +13,8 @@ import '../view.dart';
 /// timer = timer.update(msg).$1 as TimerModel;
 /// ```
 final class TimerModel extends Model {
-  /// Creates a stopped timer that counts down from [duration]. Nothing has
-  /// elapsed, and the timer has no last tick and no id.
+  /// Creates a timer that counts down from [duration]. By default it is
+  /// stopped, [elapsed] is [Duration.zero], and [lastTick] and [id] are null.
   TimerModel({
     required this.duration,
     this.elapsed = Duration.zero,

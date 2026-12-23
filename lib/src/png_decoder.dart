@@ -3,12 +3,12 @@ import 'dart:typed_data';
 
 import 'bubbles/style.dart' show RgbColor;
 
-/// The most pixels [decodePng] takes: 16 million, or 64 MB decoded.
+/// The most pixels [decodePng] takes: 16,777,216 (64 MiB decoded).
 const _maxPixels = 16 * 1024 * 1024;
 const _pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-/// Decodes a PNG file, or returns null when it is damaged, has more than 16
-/// million pixels, or is interlaced (rare, and not worth the code).
+/// Decodes a PNG file, or returns null when it is damaged, has more than
+/// 16,777,216 pixels, or is interlaced (rare, and not worth the code).
 DecodedPng? decodePng(Uint8List bytes) {
   try {
     return _decode(bytes);

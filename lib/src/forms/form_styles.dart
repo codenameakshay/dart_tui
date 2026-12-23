@@ -40,13 +40,14 @@ final class FormStyles {
   factory FormStyles.forBackground(int rgb) =>
       FormStyles.forDarkBackground(isDarkRgb(rgb));
 
-  /// The title of a field that does not have the focus.
+  /// The title of an input field that does not have the focus.
   final Style title;
 
-  /// The title of the focused field.
+  /// The title of the focused field, a note, or a single visible page.
   final Style activeTitle;
 
-  /// The description below a field, or the text of a note.
+  /// The description below a field, the text of a note, the `checking…` label
+  /// and the date note of a date field.
   final Style description;
 
   /// The inline validation error of a field.
@@ -55,10 +56,12 @@ final class FormStyles {
   /// The focus marker, `›`, in front of the focused field's title.
   final Style cursor;
 
-  /// An option that is not chosen.
+  /// An unchosen option in a select or confirm field, and every option label
+  /// in a multi-select.
   final Style option;
 
-  /// The option that is highlighted or chosen.
+  /// The chosen option in a select, confirm or file field, and the active part
+  /// of a date or time field.
   final Style selectedOption;
 
   /// The `[x]` of a checked option of a multi-select.
@@ -75,8 +78,8 @@ final class FormStyles {
   /// 2/3`. The title of an only page has the style [activeTitle].
   final Style pageIndicator;
 
-  /// Typed text and placeholder of input and password fields. Null, the
-  /// default, means [InputStyles.defaults], which is for a dark background.
+  /// Typed text and placeholder of input, password, date and time fields. Null,
+  /// the default, means [InputStyles.defaults], which is for a dark background.
   final InputStyles? input;
 
   /// Typed text of multi-line text fields. Null, the default, means

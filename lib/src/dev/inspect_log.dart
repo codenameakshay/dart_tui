@@ -13,7 +13,7 @@ import '../ansi_state.dart' show stripAnsiSequences;
 
 /// The lists of the inspector.
 enum LogTab {
-  /// Messages the app updated with.
+  /// Messages seen by the app, plus program and connection markers.
   messages,
 
   /// Commands that the app ran.
@@ -47,14 +47,14 @@ final class LogEntry {
   /// The row without its time: `KeyPressMsg enter`.
   final String title;
 
-  /// How long the update, the command or the render took; null when it does
-  /// not apply.
+  /// How long the update, command or render took, in microseconds; null when
+  /// it does not apply.
   final int? micros;
 
   /// A failed command, or a frame that took longer than 16 ms.
   final bool warn;
 
-  /// A message's id, and for a command the id of the message that caused it.
+  /// A message's id, or null for other entries.
   final String? id;
 
   /// The id of the message that caused this command, or null.
@@ -78,7 +78,7 @@ enum LinkState {
   /// The app has not started yet.
   starting('waiting for the app to start'),
 
-  /// The app runs, but it has no Program.
+  /// The app runs, but no Program has registered the inspector extension.
   noProgram('waiting for a Program (the app needs dart_tui 3.4.0 or later)'),
 
   /// Events are arriving.
@@ -90,7 +90,7 @@ enum LinkState {
   /// The app stopped. The link waits for `dart_tui dev` to run again.
   ended('the app ended; waiting for dart_tui dev'),
 
-  /// The app cannot be reached. `dart_tui dev` must run again.
+  /// The app cannot be reached. The link keeps trying.
   unreachable('cannot reach the app; start dart_tui dev again');
 
   /// Creates a state with its [text] for the inspector.
@@ -102,7 +102,9 @@ enum LinkState {
 
 /// The history of a `dart_tui devtools` session, across restarts of the app.
 final class InspectLog {
-  /// [limit] is how many entries each list keeps; older ones go first.
+  /// Creates a log where each list keeps up to [limit] entries (default
+  /// 2000), dropping the oldest first. Throws [RangeError] if [limit] is
+  /// negative.
   InspectLog({this.limit = 2000}) {
     RangeError.checkNotNegative(limit, 'limit');
   }

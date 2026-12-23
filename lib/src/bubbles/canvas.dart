@@ -412,11 +412,10 @@ final class _Grid {
   static const _linkClose = '\x1b]8;;\x1b\\';
 }
 
-/// A [Canvas]-backed `Model`-compatible helper that wraps a [Canvas] in a
-/// static (non-interactive) view. Useful for compositing views inside larger
-/// layouts.
+/// Wraps a [Canvas] and exposes [render] to produce its string output.
 ///
-/// For interactive canvases, embed [Canvas] in your own `Model.view`.
+/// It does not extend `Model`. For interactive canvases, embed [Canvas] in your
+/// own `Model.view`.
 final class CanvasView {
   /// A view that shows [canvas] as text.
   CanvasView(this.canvas);

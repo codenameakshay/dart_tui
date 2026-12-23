@@ -11,7 +11,9 @@ import 'printf_format.dart';
 /// the [Msg] it returns to `update`. Return null to send nothing.
 ///
 /// ```dart
-/// Cmd load(String path) => () async => LoadedMsg(await File(path).readAsString());
+/// Cmd load(String path) => () async {
+///       return LoadedMsg(await File(path).readAsString());
+///     };
 /// ```
 ///
 /// A command that throws ends the program: the error goes to stderr and the
@@ -174,7 +176,8 @@ Cmd raw(Object value) => () => RawMsg(value);
 /// your own instead.
 ///
 /// When the process cannot be started, for example because [executable] does
-/// not exist, `Program.run` throws the `ProcessException`.
+/// not exist, `Program.run` throws the `ProcessException`. It also throws
+/// whatever [onExit] throws.
 Cmd execProcess(
   String executable,
   List<String> arguments, {

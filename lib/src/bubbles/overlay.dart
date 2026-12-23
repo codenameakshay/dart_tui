@@ -282,7 +282,7 @@ final class ModalModel extends Model {
     return _forward(WindowSizeMsg(width, inner.height));
   }
 
-  /// The space inside the box on a [width] x [height] screen; [boxed] is
+  /// The space inside the box on a [width] x [height] screen; `boxed` is
   /// false when there is no room for the box itself.
   ({int width, int height, bool boxed}) _innerSize(int width, int height) {
     final chrome = _chrome(styles.box);
@@ -341,8 +341,9 @@ final class ModalModel extends Model {
   /// height), and a larger [behind] is cut to it. Before the first
   /// [WindowSizeMsg] it is exactly as large as [behind].
   ///
-  /// Window title, screen and terminal modes come from [behind]; the cursor
-  /// and the mouse handler come from the content.
+  /// Window title, screen and terminal modes come from [behind], except
+  /// [View.mouseMode] which takes the higher of [behind] and the content. The
+  /// cursor and the mouse handler come from the content.
   View over(View behind) {
     final content = _content;
     if (content == null) {
@@ -480,7 +481,7 @@ MouseMsg? _toLocal(MouseMsg msg, CellRect? rect) {
 /// Style configuration for [DialogModel].
 ///
 /// Inline text styling applies (colours, bold, italic, underline, etc.); box
-/// padding, borders, margins and height are ignored.
+/// padding, borders, margins, width and height are ignored.
 final class DialogStyles {
   /// Styles of a dialog. Each defaults to no styling; [DialogStyles.defaults]
   /// has colours.
@@ -503,7 +504,7 @@ final class DialogStyles {
   /// Applied to the focused button, which also gets `[ ]` around its label.
   final Style focusedButton;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const DialogStyles defaults = DialogStyles(
     title: Style(
       foregroundRgb: RgbColor(203, 166, 247), // Mauve
@@ -838,7 +839,7 @@ final class ToastStyles {
   /// The box of an error toast.
   final Style error;
 
-  /// Beautiful defaults using the Catppuccin Mocha palette.
+  /// Default styles using the Catppuccin Mocha palette.
   static const ToastStyles defaults = ToastStyles(
     info: Style(
       border: Border.rounded,
@@ -935,13 +936,15 @@ final class ToastModel extends Model {
   /// The widest the text of a toast gets before it wraps. Default 40.
   final int maxWidth;
 
-  /// Where the toasts go. Default top right.
+  /// Where the toasts go from left to right. Default [Align.right].
   final Align align;
 
   /// Where the stack of toasts is, from top to bottom. Default top.
   final AlignVertical alignVertical;
 
-  /// See [ModalModel.fillScreen].
+  /// Whether a view shorter than the terminal is filled up to its height.
+  /// Default true. When false, the view grows only as needed and [rects] is
+  /// empty; see [ModalModel.fillScreen].
   final bool fillScreen;
 
   /// Box styles per level. Default [ToastStyles.defaults].
@@ -1198,7 +1201,7 @@ List<String> _wrap(String text, int width) => [
 final RegExp _singleLineBreak = RegExp(r'\r\n|[\r\n\t]');
 String _singleLine(String value) => value.replaceAll(_singleLineBreak, ' ');
 
-/// [text] on one line, cut to [width] columns with `…` when it is wider.
+/// [value] on one line, cut to [width] columns with `…` when it is wider.
 String _fit(String value, int width) {
   final text = _singleLine(value);
   if (getWidth(text) <= width) return text;

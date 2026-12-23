@@ -20,7 +20,7 @@ final class AnsiToken {
   /// for text, and for the start of a sequence that is cut short.
   final bool isControl;
 
-  /// Whether the token is a line break.
+  /// Whether the token is a newline (`\n`).
   bool get isNewline => value == '\n';
 
   /// Whether the token is a plain space.
@@ -90,15 +90,16 @@ String stripAnsiSequences(String input) {
   return output.toString();
 }
 
-/// Closes active SGR and OSC 8 state at newlines and reopens it afterwards.
+/// Closes active SGR and OSC 8 state at `\n` newlines and reopens it after.
 ///
 /// Active state is also closed at the end so callers cannot leak it into the
 /// rest of a terminal frame.
 ///
 /// Text that never fully resets opens every earlier style again on each line.
-/// With [limitStyles], lines open only what is still on once that has reached
-/// 256 characters. This changes bytes but not the picture, so the renderers do
-/// not ask for it.
+/// With [limitStyles], once the open SGR sequence reaches 256 characters,
+/// that newline and later ones collapse it via
+/// [AnsiStateTracker.dropEndedStyles] (`keepEnds: true`). Renderers leave it
+/// off to keep the bytes unchanged.
 String balanceAnsiState(String input, {bool limitStyles = false}) {
   if (!input.contains(_escape)) return input;
   final state = AnsiStateTracker();

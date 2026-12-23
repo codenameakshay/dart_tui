@@ -20,20 +20,23 @@ enum ChartGlyphs {
 
 /// Formats a value for an axis or a bar.
 ///
-/// The result may hold wide characters and emoji. Escape codes and line breaks
-/// in it are removed.
+/// The result may hold wide characters and emoji. Escape codes are removed,
+/// and line breaks and control characters become spaces.
 typedef ChartValueFormat = String Function(double value);
 
 /// Style configuration for [SparklineModel], [BarChartModel] and
 /// [LineChartModel].
 ///
-/// Charts have an exact size, so only colours and text attributes of a [Style]
-/// are used: its padding, margin, border, width, height and transform are
-/// ignored.
+/// Charts have an exact size, so only colours, text attributes and hyperlinks
+/// of a [Style] are used: its padding, margin, border, width, height,
+/// alignment and transform are ignored.
 ///
 /// ```dart
 /// final quiet = ChartStyles(axis: Style(isDim: true));
-/// final chart = SparklineModel(values: [1, 4, 2], styles: quiet);
+/// final chart = BarChartModel(
+///   bars: [ChartBar('a', 1), ChartBar('b', 4)],
+///   styles: quiet,
+/// );
 /// ```
 final class ChartStyles {
   /// Styles for a chart. Each one defaults to no styling; [defaults] has the

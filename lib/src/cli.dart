@@ -28,7 +28,8 @@ enum Level {
   /// [Logger.detail] and up.
   debug,
 
-  /// The default: [Logger.info], [Logger.success], progress and up.
+  /// The default: [Logger.info], [Logger.success], [Logger.progress],
+  /// [Logger.tasks] and up.
   info,
 
   /// [Logger.warn] and up.
@@ -40,7 +41,8 @@ enum Level {
   /// Only [Logger.alert].
   critical,
 
-  /// Nothing is logged. [Logger.write] still writes.
+  /// No log messages are written. [Logger.write] still writes, and
+  /// [Logger.tasks] still writes failures and its summary to stderr.
   quiet,
 }
 
@@ -111,10 +113,10 @@ abstract interface class _Live {
 /// mode, the prompt returns its default instead. The blocking twins throw a
 /// [StateError] when this logger was given its own `stdin` stream.
 ///
-/// [stdout], [stderr], [stdin] and [environment] replace the real ones, for
-/// tests. A custom [stdin] is listened to once per prompt, so pass a
-/// broadcast stream to answer several prompts. [exit] replaces `dart:io`'s
-/// `exit` for the cancel case.
+/// The constructor's `stdout`, `stderr`, `stdin` and `environment` replace
+/// the real ones, for tests. A custom `stdin` is listened to once per prompt,
+/// so pass a broadcast stream to answer several prompts. `exit` replaces
+/// `dart:io`'s `exit` for the cancel case.
 ///
 /// ```dart
 /// final logger = Logger(level: Level.debug);
@@ -144,7 +146,8 @@ final class Logger {
   /// The lowest level that is written.
   Level level;
 
-  /// The options [progress] uses when it gets none.
+  /// The options [progress] uses when it gets none. [tasks] also uses
+  /// [ProgressOptions.animation].
   ProgressOptions progressOptions;
 
   final io.IOSink _out;
@@ -286,7 +289,7 @@ final class Logger {
   /// is [Level.warning] or higher. A null message writes `null`.
   ///
   /// [style] builds the text from the message. It may return null to write
-  /// the message without colour.
+  /// the message without styling.
   void info(String? message, {String? Function(String? message)? style}) =>
       _log(Level.info, _out, message, const Style(), style);
 
@@ -302,7 +305,7 @@ final class Logger {
 
   /// Writes `[tag] message` to stderr in bold yellow. An empty [tag] writes
   /// the message alone. It is shown unless [level] is [Level.error] or
-  /// higher.
+  /// higher. See [info] for [style]; it receives the tagged text.
   void warn(
     String? message, {
     String tag = 'WARN',
@@ -367,7 +370,7 @@ final class Logger {
   /// normally, and the failures are only reported.
   ///
   /// Throws [ArgumentError] when [concurrency] is below 1, and [StateError]
-  /// when another task list is running on this logger.
+  /// when another live task list is running on this logger.
   ///
   /// In plain mode (pipes, CI) it writes one line per finished task, and
   /// each logged line prefixed with its task's title. At [Level.warning] and
@@ -468,8 +471,8 @@ final class Logger {
 
   /// Asks for any number of [choices], shown with [display]. The ones in
   /// [defaultValues] start checked. It returns the checked choices in the
-  /// order of [choices]. In plain mode, the end of input returns the
-  /// checked defaults.
+  /// order of [choices]. An empty [choices] returns an empty list without
+  /// asking. In plain mode, the end of input returns the checked defaults.
   Future<List<T>> chooseAny<T extends Object?>(
     String? message, {
     required List<T> choices,
@@ -600,8 +603,9 @@ final class Logger {
 /// A spinner line from [Logger.progress].
 ///
 /// On a terminal it rewrites one line on a timer: the frame, the message
-/// and the elapsed time. In plain mode it writes one line when it starts and
-/// one when it ends. At [Level.warning] and higher it writes nothing.
+/// and the elapsed time. In plain mode (or inside [Logger.tasks]) it writes
+/// one line when it starts and one when it ends with [complete] or [fail].
+/// At [Level.warning] and higher it writes nothing.
 ///
 /// ```dart
 /// final progress = logger.progress('Fetching packages');
