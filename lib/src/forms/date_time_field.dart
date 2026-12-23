@@ -383,9 +383,16 @@ final class _PartsField<T extends Comparable<T>> extends FormField
               );
       default:
         final key = msg.keyEvent;
-        final text = key.code == KeyCode.space && key.modifiers.isEmpty
-            ? ' '
-            : typedText(key) ?? '';
+        final text = typedText(
+              key.code == KeyCode.space
+                  ? TeaKey(
+                      code: KeyCode.rune,
+                      text: ' ',
+                      modifiers: key.modifiers,
+                    )
+                  : key,
+            ) ??
+            '';
         if (RegExp(r'^\d$').hasMatch(text)) return _type(text);
         // The digits before it can have moved on to the next part already.
         final isSeparator =

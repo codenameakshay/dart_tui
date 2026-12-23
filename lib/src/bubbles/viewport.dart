@@ -588,7 +588,7 @@ final class ViewportModel extends Model {
       'pgup' || 'ctrl+b' => (scrollBy(-height), null),
       'pgdown' || 'ctrl+f' || 'space' => (scrollBy(height), null),
       'home' || 'g' => (scrollTo(0), null),
-      'end' || 'G' => (scrollTo(totalLines), null),
+      'end' || 'G' || 'shift+G' => (scrollTo(totalLines), null),
       'left' => (scrollLeft(horizontalStep), null),
       'right' => (scrollRight(horizontalStep), null),
       _ => (this, null),

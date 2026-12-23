@@ -557,9 +557,11 @@ final class _ConfirmPromptModel extends Model implements OutcomeModel<bool> {
     switch (msg.key) {
       case 'y':
       case 'Y':
+      case 'shift+Y':
         return (_with(true), null);
       case 'n':
       case 'N':
+      case 'shift+N':
         return (_with(false), null);
       case 'enter':
       case 'ctrl+j':

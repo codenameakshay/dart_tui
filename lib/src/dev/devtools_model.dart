@@ -247,7 +247,7 @@ final class DevtoolsModel extends Model {
       'pgup' || 'ctrl+b' => at - _bodyHeight,
       'pgdown' || 'ctrl+f' => at + _bodyHeight,
       'home' || 'g' => 0,
-      'end' || 'G' => rows.length,
+      'end' || 'G' || 'shift+G' => rows.length,
       _ => null,
     };
     if (next == null) return;

@@ -1510,9 +1510,11 @@ final class _ConfirmField extends FormField with _FieldCommon {
     switch (msg.key) {
       case 'y':
       case 'Y':
+      case 'shift+Y':
         return state ? this : _copy(state: true);
       case 'n':
       case 'N':
+      case 'shift+N':
         return !state ? this : _copy(state: false);
       case 'left':
       case 'right':

@@ -365,6 +365,7 @@ final class ListModel extends Model {
         return (_copy(cursor: 0), null);
       case 'end':
       case 'G':
+      case 'shift+G':
         return (
           _copy(cursor: fi.isEmpty ? 0 : fi.length - 1),
           null,
