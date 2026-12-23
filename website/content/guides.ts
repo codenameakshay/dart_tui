@@ -1614,7 +1614,7 @@ class DeployCommand extends CliCommand<int> {
         headers: ["Flag", "What it does"],
         rows: [
           ["`-v`, `--verbose`", "Sets `Level.verbose`: `detail` lines show, and a stack trace shows on an unexpected error."],
-          ["`-q`, `--quiet`", "Sets `Level.quiet`. Errors still show."],
+          ["`-q`, `--quiet`", "Sets `Level.quiet`. It hides what a command logs, errors from `logger.err` too. An error that ends the command still shows."],
           ["`--[no-]color`", "`--no-color` turns colour off. `--color` turns it on, even in a pipe, as `FORCE_COLOR=1` does."],
           ["`--plain`", "The logger's prompts ask plain line questions, as in [plain mode](/guides/plain-mode)."],
           ["`--version`", "Prints `<name> version <version>` and exits. Only added when you pass `version:`."],
@@ -1649,7 +1649,7 @@ Flags:
   -h, --help             Print this usage information.
   -c, --config=<value>   Read settings from this file. (default: tool.yaml)
   -v, --verbose          Show all log output, and stack traces on errors.
-  -q, --quiet            Hide log output. Errors still show.
+  -q, --quiet            Hide log output and logged errors.
       --[no-]color       Force colour on, even in pipes, or off with --no-color.
       --plain            Ask prompts as plain lines, without the terminal UI.
       --version          Print the version and exit.
@@ -1914,7 +1914,7 @@ void main() {
       },
       {
         type: "prose",
-        md: "Only the zsh install edits an rc file. The block sits between `# >>> notes completion >>>` and `# <<< notes completion <<<`. It puts the directory on `fpath` and calls `compdef`, or runs `compinit` when it has not run. Before the edit, the command prints the lines and asks. `--yes` skips the question. In plain mode (a pipe, CI, `ACCESSIBLE=1` or `--plain`), it never edits the file. It prints the lines for you to add.\n\nInstall twice changes nothing. Uninstall removes what install added: the script, the zsh directory when it is empty, and the rc block. Your `.zshrc` is then byte for byte what it was.",
+        md: "Only zsh needs a change in an rc file, which install makes and uninstall takes back. The block sits between `# >>> notes completion >>>` and `# <<< notes completion <<<`. It puts the directory on `fpath` and calls `compdef`, or runs `compinit` when it has not run. Before the edit, the command prints the lines and asks. `--yes` skips the question. In plain mode (a pipe, CI, `ACCESSIBLE=1` or `--plain`), it never edits the file. It prints the lines for you to add.\n\nInstall twice changes nothing. Uninstall removes what install added: the script, the zsh directory when it is empty, and the rc block. Your `.zshrc` is then byte for byte what it was.",
       },
       { type: "heading", text: "What Tab completes" },
       {
