@@ -1552,13 +1552,13 @@ final class Program {
 
       // Send capability queries AFTER the first frame so the first visible
       // output reaches the terminal without being delayed by query bytes.
-      if (!_disableInput && !plainOutput) {
+      if (!_disableInput && !muted) {
         pendingReplies.addAll(const [2026, 2027, 11]);
-        _output.write('\x1b[?2026\$p');
-        _output.write('\x1b[?2027\$p');
+        control('\x1b[?2026\$p');
+        control('\x1b[?2027\$p');
         // OSC 11: auto-detect terminal background color.
         // The response arrives as BackgroundColorMsg in the event loop.
-        _output.write('\x1b]11;?\x07');
+        control('\x1b]11;?\x07');
       }
 
       if (initCmd != null) {

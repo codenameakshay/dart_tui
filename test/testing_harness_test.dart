@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dart_tui/dart_tui.dart';
@@ -304,6 +305,33 @@ void main() {
     final t = TuiTester(_Queries(), options: [withOutput(own)]);
     await t.waitFor((screen) => screen == 'dark');
     await t.quit();
+    expect(own.text, contains('\x1b]11;?'));
+  });
+
+  test('startup queries with custom input stay out of test stdout', () async {
+    final out = _CountingStdout();
+    final input = StreamController<List<int>>();
+    addTearDown(input.close);
+    await IOOverrides.runZoned(() async {
+      final t = TuiTester(_Queries(), options: [withInput(input.stream)]);
+      addTearDown(t.dispose);
+      await t.send(WindowSizeMsg(80, 24));
+      await t.quit();
+    }, stdout: () => out);
+    expect(out.text.toString(), isEmpty);
+
+    // Passing a custom output sink still writes the startup queries there.
+    final own = CaptureSink();
+    final ownInput = StreamController<List<int>>();
+    addTearDown(ownInput.close);
+    final t = TuiTester(
+      _Queries(),
+      options: [withInput(ownInput.stream), withOutput(own)],
+    );
+    addTearDown(t.dispose);
+    await t.send(WindowSizeMsg(80, 24));
+    await t.quit();
+    expect(own.text, contains('\x1b[?2026\$p'));
     expect(own.text, contains('\x1b]11;?'));
   });
 }
