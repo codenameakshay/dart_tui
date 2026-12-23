@@ -399,9 +399,9 @@ final class Files extends Model {
       rows: [
         { name: "columns", type: "List<TableColumn>", description: "Each one has a title and a width. Longer text is cut." },
         { name: "rows", type: "List<List<String>>", description: "One inner list of texts per row." },
-        { name: "cursor", type: "int", description: "The selected row, from 0." },
+        { name: "cursor", type: "int", description: "The selected row, from 0. With -1, no row is selected." },
         { name: "height", type: "int", description: "The most rows shown, without the header. Defaults to 10." },
-        { name: "scrollOffset", type: "int", description: "The first row shown, from 0. The keys and the mouse move it." },
+        { name: "scrollOffset", type: "int", description: "The first row shown, from 0. The keys and the mouse move it. The selected row stays on screen, so use cursor -1 to scroll freely." },
         { name: "styles", type: "TableStyles", description: "Header, rows and separator, and a styleFunc(row, col) for single cells." },
         { name: "viewOffsetY", type: "int", description: "The screen row where the table starts, from 0. Clicks need it when something is above the table." },
         { name: "copyWith(...)", type: "TableModel", description: "The same table with other rows, columns, height, cursor, scrollOffset, styles or viewOffsetY." },

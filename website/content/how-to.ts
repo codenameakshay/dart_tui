@@ -43,7 +43,7 @@ Future<void> main() async {
   });
 
   final values = await form.run();
-  if (values == null) return; // Esc, Ctrl+C or the end of the input
+  if (values == null) return; // Esc, Ctrl+C or no more input
   print('Off from \${values.get<CalendarDate>('from')} '
       'to \${values.get<CalendarDate>('to')}.');
 }
@@ -74,7 +74,7 @@ First day (YYYY-MM-DD): 2027-01-14
 Last day (YYYY-MM-DD): 2027-01-15
 Team code: blue
 Checking Team code…` },
-      { type: "prose", md: "When the input ends, `form.run()` returns `null`, as it does for Esc. In a narrow terminal, the two dates go below each other. A row needs 24 columns for each field, or the value of `minColumnWidth`, plus 2 columns between them (50 columns for two fields)." },
+      { type: "prose", md: "When the input of a pipe ends, `form.run()` returns `null`, as it does for Esc. So it does with `</dev/null`, or `NUL` on Windows. In a narrow terminal, the two dates go below each other. A row needs 24 columns for each field, or the value of `minColumnWidth`, plus 2 columns between them (50 columns for two fields)." },
     ],
     related: ["forms", "prompts", "pipes-ci-and-windows"],
   },

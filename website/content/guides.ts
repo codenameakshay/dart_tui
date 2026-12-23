@@ -78,7 +78,7 @@ dart_tui create`,
         type: "table",
         headers: ["Flag", "Meaning"],
         rows: [
-          ["`-t, --template`", "`script`, `cli` or `app`."],
+          ["`-t, --template`", "`script`, `cli` or `app`. `--starter` is another name for it."],
           ["`--name`", "The package name. The default is made from the directory name (`My-App` becomes `my_app`)."],
           ["`--[no-]git`", "Run `git init` (default on)."],
           ["`--[no-]pub-get`", "Run `dart pub get` (default on)."],
@@ -93,7 +93,7 @@ dart_tui create`,
       { type: "heading", text: "Safety" },
       {
         type: "prose",
-        md: "The name must be a valid Dart package name, not a reserved word and not `dart_tui`. A directory that is not empty is refused (exit 73) unless you pass `--force`. Even then nothing is deleted: the starter's files are added or overwritten, and each one is listed. When `dart pub get` or `git init` fails, the files stay, the command's output and the command to run again are printed, and the exit code is 1.",
+        md: "The name must be a valid Dart package name and not a reserved word. It cannot be underscores only, or the name of a dependency of the starter, such as `dart_tui`, `lints` or `test`. A directory that is not empty is refused (exit 73) unless you pass `--force`. Even then nothing is deleted: the starter's files are added or overwritten, and each one is listed. When `dart pub get` or `git init` fails, the files stay, the command's output and the command to run again are printed, and the exit code is 1.",
       },
       {
         type: "prose",
@@ -938,7 +938,7 @@ dart run example/form.dart | cat`,
       {
         type: "callout",
         variant: "warn",
-        md: "End of input cancels. When stdin closes, a helper returns `null`, like `Esc`, and `Form.run` returns `null`. It does not hang and it does not loop. Check for `null` in scripts.",
+        md: "The end of the input cancels. A prompt helper returns `null`, like `Esc`. `Form.run` returns `null` in plain mode, which is also what `</dev/null`, or `NUL` on Windows, gives in a terminal. Check for `null` in scripts. Only a form on a terminal goes on waiting when you gave it an input stream of your own and that closes.",
       },
       { type: "heading", text: "Custom programs" },
       {
@@ -1586,7 +1586,7 @@ class DeployCommand extends CliCommand<int> {
       },
       {
         type: "prose",
-        md: "In a pipe, the logger removes colours and bold from your text (unless `--color` or `FORCE_COLOR` asks for colour). `--no-color` and `NO_COLOR` also turn colours off, while bold stays on a terminal.",
+        md: "In a pipe, the logger removes colours and bold from your text (unless `--color`, `FORCE_COLOR` or `CLICOLOR_FORCE` asks for colour). `--no-color` and `NO_COLOR` also turn colours off, while bold stays on a terminal.",
       },
       {
         type: "callout",
