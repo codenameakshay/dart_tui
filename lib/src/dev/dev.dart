@@ -129,11 +129,12 @@ final class Debouncer {
 /// The first line of [message] with `: Error: `, shortened to `: ` (such
 /// as `bin/app.dart:3:9: Expected ';' after this.`), or its first line.
 String firstErrorLine(String message) {
-  final lines = message.split('\n');
+  final lines = message.split(RegExp(r'\r?\n'));
   return lines
       .firstWhere((line) => line.contains(': Error: '),
           orElse: () => lines.first)
-      .replaceFirst(': Error: ', ': ');
+      .replaceFirst(': Error: ', ': ')
+      .replaceAll('\r', '');
 }
 
 /// The exit code a shell would report for a child's [code] (`-N` = signal N).
