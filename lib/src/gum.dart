@@ -37,7 +37,7 @@ Future<String?> filter(
   String title = '',
 }) async {
   if (choices.isEmpty) return null;
-  final program = Program(options: options);
+  final program = Program(options: [endsWithInput(), ...options]);
   final plain = PlainSession.open(program);
   if (plain != null) {
     return plain.run((io) async {
@@ -137,7 +137,7 @@ Future<void> pager(
   int height = 20,
   List<ProgramOption> options = const [],
 }) async {
-  final program = Program(options: options);
+  final program = Program(options: [endsWithInput(), ...options]);
   final plain = PlainSession.open(program);
   if (plain != null) {
     plain.write(content.endsWith('\n') ? content : '$content\n');

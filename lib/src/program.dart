@@ -619,6 +619,24 @@ ProgramOption withMouseAllMotion() =>
 /// the focus, in terminals that report it.
 ProgramOption withReportFocus() => (p) => p._defaultReportFocus = true;
 
+/// Internal: the program ends, as with `interrupt`, when its input does. For
+/// prompts, which nothing else can answer then.
+ProgramOption endsWithInput() => (p) => p._endsWithInput = true;
+
+/// Internal: passes the signal that ended [program] on to this process, now
+/// that the terminal is restored. [ctrlC] stands for the key, which is no
+/// signal in raw mode.
+///
+/// It comes back when the app handles the signal, and does nothing in tests.
+void passSignalOn(Program program, {required bool ctrlC}) {
+  if (ctrlC && program._usesSharedStdin && program._testHook == null) {
+    if (Platform.isWindows) exit(130);
+    HiddenPosixInput.raise(ProcessSignal.sigint);
+  } else if (program._endSignal case final signal?) {
+    Process.killPid(pid, signal);
+  }
+}
+
 /// Runs a [Model]: reads input, sends messages to `update`, and draws `view` in
 /// the terminal.
 ///
@@ -674,6 +692,10 @@ final class Program {
   bool _disableCatchPanics = false;
   bool _disableSignalHandler = false;
   bool _useCellRenderer = false;
+  bool _endsWithInput = false;
+
+  /// The signal that ended the last run, or null.
+  ProcessSignal? _endSignal;
 
   bool _altScreen = false;
   bool _hideCursor = true;
@@ -879,6 +901,7 @@ final class Program {
     _unreadLeftover = null;
     _killed = false;
     _endedInAltScreen = false;
+    _endSignal = null;
     _terminalReleased = false;
     final runId = ++_runs;
     final usesSharedStdin = _usesSharedStdin;
@@ -1431,6 +1454,7 @@ final class Program {
 
       if (!_disableSignalHandler) {
         _sigintSub = ProcessSignal.sigint.watch().listen((_) {
+          _endSignal = ProcessSignal.sigint;
           if (_running) enqueue(InterruptMsg());
         });
         if (Platform.isWindows) {
@@ -1440,6 +1464,7 @@ final class Program {
               ProcessSignal.sigwinch.watch().listen((_) => scheduleResizeMsg());
           // As in Bubble Tea, SIGTERM quits so the terminal is restored.
           _sigtermSub = ProcessSignal.sigterm.watch().listen((_) {
+            _endSignal = ProcessSignal.sigterm;
             if (_running) enqueue(QuitMsg());
           });
         }
@@ -1489,6 +1514,15 @@ final class Program {
               stderr.writeln(stackTrace);
             }
             enqueue(InterruptMsg());
+          },
+          onDone: () {
+            if (!_endsWithInput) return;
+            _loneEscTimer?.cancel();
+            splitter.takeLoneEscape().forEach(accept);
+            // Behind the keys that still wait.
+            queue.add((InterruptMsg(), null, null));
+            _activityWake?.complete();
+            _activityWake = null;
           },
           cancelOnError: true,
         );

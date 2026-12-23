@@ -9,6 +9,8 @@ export 'program.dart'
     hide
         PlainSession,
         ProgramTestHook,
+        endsWithInput,
+        passSignalOn,
         programTestHookKey,
         SyncPlainSession,
         SyncPromptInput,

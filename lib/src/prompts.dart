@@ -44,8 +44,7 @@ String _answered(String title, String answer) {
 }
 
 /// Single-choice list; returns the selected string, or `null` if cancelled.
-/// In interactive mode, Esc and Ctrl+C cancel; in plain mode, the end of
-/// input cancels. Empty [choices] returns `null` without asking.
+/// Esc, Ctrl+C and the end of the input cancel. Empty [choices] returns `null` without asking.
 ///
 /// ```dart
 /// final color = await promptSelect(['red', 'green'], title: 'Color?');
@@ -66,7 +65,7 @@ Future<String?> promptSelect(
 }) async {
   if (choices.isEmpty) return null;
   final start = initial?.clamp(0, choices.length - 1);
-  final program = Program(options: options);
+  final program = Program(options: [endsWithInput(), ...options]);
   final plain = PlainSession.open(program);
   if (plain != null) {
     return plain.run((io) async {
@@ -117,7 +116,7 @@ Future<List<String>?> promptMultiSelect(
   if (choices.isEmpty) return const [];
   List<String> pick(Iterable<int> picks) =>
       [for (final i in picks.toList()..sort()) choices[i]];
-  final program = Program(options: options);
+  final program = Program(options: [endsWithInput(), ...options]);
   final plain = PlainSession.open(program);
   if (plain != null) {
     return plain.run((io) async {
@@ -145,8 +144,7 @@ Future<List<String>?> promptMultiSelect(
   return picks == null ? null : pick(picks);
 }
 
-/// Yes / no; returns `null` on cancel (Esc or Ctrl+C in interactive mode,
-/// end of input in plain mode). Enter returns [defaultValue] (false by
+/// Yes / no; returns `null` on cancel (Esc, Ctrl+C or the end of the input). Enter returns [defaultValue] (false by
 /// default).
 ///
 /// ```dart
@@ -162,7 +160,7 @@ Future<bool?> promptConfirm(
   List<ProgramOption> options = const [],
   bool defaultValue = false,
 }) async {
-  final program = Program(options: options);
+  final program = Program(options: [endsWithInput(), ...options]);
   final plain = PlainSession.open(program);
   if (plain != null) {
     return plain.run((io) => io.askConfirm(question, defaultValue));
@@ -175,8 +173,8 @@ Future<bool?> promptConfirm(
   return program.runForResult(model);
 }
 
-/// Single-line text; returns `null` on cancel (Esc or Ctrl+C in interactive
-/// mode, end of input in plain mode). Empty input returns [defaultValue]
+/// Single-line text; returns `null` on cancel (Esc, Ctrl+C or the end of the
+/// input). Empty input returns [defaultValue]
 /// (default `''`). The prompt does not show that value, so name it in the
 /// [label].
 ///
@@ -195,7 +193,7 @@ Future<String?> promptInput(
   bool hidden = false,
   String defaultValue = '',
 }) async {
-  final program = Program(options: options);
+  final program = Program(options: [endsWithInput(), ...options]);
   final plain = PlainSession.open(program);
   if (plain != null) {
     final prompt = label.isEmpty || label.endsWith(' ') ? label : '$label ';
