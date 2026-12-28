@@ -9,7 +9,7 @@ dart_tui follows [semantic versioning](https://semver.org):
 
 - A major version (4.0.0) can break your code.
 - A minor version (3.8.0) adds features.
-- A patch version (3.7.1) fixes bugs.
+- A patch version (3.7.2) fixes bugs.
 
 The [changelog](CHANGELOG.md) has a "Breaking changes" section for each version
 that has them. Versions 2.0.0 and 3.0.0 have one, with migration notes.
