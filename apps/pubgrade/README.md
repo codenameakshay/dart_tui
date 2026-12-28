@@ -159,13 +159,17 @@ you run it.
 
 ## Develop
 
-In the repository, `pubspec_overrides.yaml` makes pubgrade use the dart_tui next to
-it, not the one on pub.dev.
+The source lives in
+[apps/pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade)
+in the dart_tui repository. In that checkout, `pubspec_overrides.yaml` makes
+pubgrade use the local dart_tui instead of the one on pub.dev, and
+`tool/pty_test.py` runs the terminal tests. Both are left out of the pub.dev
+package.
 
 ```sh
 dart pub get
 dart test                  # includes the real `dart pub` against a local server
-python3 tool/pty_test.py   # in a pseudo-terminal; macOS and Linux
+python3 tool/pty_test.py   # in a pseudo-terminal; macOS and Linux (repository only)
 ```
 
 `DART_TUI_UPDATE_GOLDENS=1 dart test test/tui_test.dart` updates the screens in

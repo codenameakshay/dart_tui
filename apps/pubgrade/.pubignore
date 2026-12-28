@@ -1,5 +1,5 @@
 pubspec.lock
 pubspec_overrides.yaml
-# Recording scripts and terminal tests; they need the repository.
+# Recording scripts (need the repository) and dev-only terminal tests.
 tape/
 tool/

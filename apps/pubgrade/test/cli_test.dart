@@ -26,7 +26,8 @@ void main() {
     final result = await runCli(['--version'], FakeTools(sampleOutdated()).run);
     final version = RegExp(r'^version: (\S+)$', multiLine: true)
         .firstMatch(File('pubspec.yaml').readAsStringSync())![1]!;
-    expect(result.out, contains(version));
+    expect(result.code, 0);
+    expect(result.out.trim(), '$appName version $version');
     expect(File('CHANGELOG.md').readAsStringSync(), startsWith('## $version '));
   });
 
