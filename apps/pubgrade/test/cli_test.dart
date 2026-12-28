@@ -21,6 +21,16 @@ List<Object?> pluck(Object? list, String key) =>
     [for (final item in list! as List<Object?>) (item! as Map)[key]];
 
 void main() {
+  test('--version, the pubspec and the changelog name the same version',
+      () async {
+    final result = await runCli(['--version'], FakeTools(sampleOutdated()).run);
+    final version = RegExp(r'^version: (\S+)$', multiLine: true)
+        .firstMatch(File('pubspec.yaml').readAsStringSync())![1]!;
+    expect(result.code, 0);
+    expect(result.out.trim(), '$appName version $version');
+    expect(File('CHANGELOG.md').readAsStringSync(), startsWith('## $version '));
+  });
+
   test('without flags it reports, changes nothing and asks nothing', () async {
     final root = makeProject({'pubspec.yaml': samplePubspec});
     final before = snapshot(root);

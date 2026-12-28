@@ -71,6 +71,63 @@ void main() {
     return jsonDecode(result.stdout as String) as Map<String, Object?>;
   }
 
+  test('a closed pipe does not end the app, or an upgrade halfway', () async {
+    final root = await project({'pubspec.yaml': pubspec});
+    final sync = p.join(shared.path, 'pipe_sync');
+    if (FileSystemEntity.typeSync(sync) != FileSystemEntityType.notFound) {
+      File(sync).deleteSync();
+    }
+    expect(Process.runSync('mkfifo', [sync]).exitCode, 0);
+    addTearDown(() {
+      if (FileSystemEntity.typeSync(sync) != FileSystemEntityType.notFound) {
+        File(sync).deleteSync();
+      }
+    });
+
+    // The reader closes its end of the pipe before unblocking the writer,
+    // deterministically triggering EPIPE as `head` does when it has enough.
+    Future<ProcessResult> closedStdout(List<String> args) => run(root, 'sh', [
+          '-c',
+          'sync=\$1; app=\$2; shift 2; '
+              '{ read _ < "\$sync"; "\$app" "\$@"; echo "exit \$?" >&2; } | '
+              '{ exec <&-; : > "\$sync"; }',
+          '_',
+          sync,
+          app,
+          ...args,
+        ]);
+
+    Future<ProcessResult> closedStderr(List<String> args) => run(root, 'sh', [
+          '-c',
+          'sync=\$1; app=\$2; shift 2; exec 3>&1; '
+              '{ read _ < "\$sync"; "\$app" "\$@" 2>&1 1>&3; '
+              'echo "exit \$?" >&3; } | { exec <&- 3>&-; : > "\$sync"; }',
+          '_',
+          sync,
+          app,
+          ...args,
+        ]);
+
+    final report = await closedStdout(const []);
+    expect(report.stderr, 'exit 0\n');
+
+    final beforeFail = snapshot(root);
+    final failed = await closedStderr(
+        const ['-p', 'alpha@latest', '-p', 'needs_old_alpha@latest']);
+    expect(failed.stdout, endsWith('exit ${ExitCode.rolledBack}\n'));
+    expect(snapshot(root), beforeFail);
+    expect(Backup.findFor(root), isNull);
+
+    final upgraded = await closedStdout(const ['--safe']);
+    expect(upgraded.stderr, 'exit 0\n');
+    expect(
+        File(p.join(root, 'pubspec.yaml')).readAsStringSync(),
+        pubspec
+            .replaceFirst('^1.0.0 #', '^1.2.0 #')
+            .replaceFirst('^0.1.0', '^0.1.1'));
+    expect(Backup.findFor(root), isNull);
+  }, testOn: '!windows');
+
   test('--safe upgrades, installs and tests', () async {
     final root = await project({
       'pubspec.yaml': pubspec,

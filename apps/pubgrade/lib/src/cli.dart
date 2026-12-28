@@ -26,8 +26,13 @@ import 'tui.dart';
 const _version = '0.1.0';
 
 /// Runs the app with [args] and exits the process.
-Future<Never> runApp(List<String> args) =>
-    createRunner().runAndExit(withDefaultCommand(args));
+Future<Never> runApp(List<String> args) {
+  // When the reader of a pipe goes away (`pubgrade | head`), the output is lost
+  // but the work goes on: an upgrade must never stop halfway.
+  io.stdout.done.ignore();
+  io.stderr.done.ignore();
+  return createRunner().runAndExit(withDefaultCommand(args));
+}
 
 /// The runner's flags that can stand before the command.
 const _globalFlags = {

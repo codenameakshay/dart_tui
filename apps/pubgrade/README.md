@@ -6,7 +6,7 @@ it breaks something.** For Dart and Flutter projects.
 ![pubgrade: read the changelog of a breaking upgrade, apply it, see the tests fail, roll back, and take the safe upgrades](https://raw.githubusercontent.com/codenameakshay/dart_tui/main/website/public/gifs/pubgrade.gif)
 
 ```sh
-dart pub global activate --source git https://github.com/codenameakshay/dart_tui --git-path apps/pubgrade
+dart pub global activate pubgrade
 ```
 
 Run `pubgrade` in the folder with your `pubspec.yaml`. Three keys are enough:
@@ -22,9 +22,8 @@ In this screen, no file changes before the second `enter`. The flags `--safe`,
 diff only. When `pub get` or your tests fail,
 `r` puts every file back, byte for byte. `?` shows help.
 
-It is not on pub.dev, and its name may still change. It is built with
-[dart_tui](https://pub.dev/packages/dart_tui) and is also its largest example
-app.
+It is built with [dart_tui](https://pub.dev/packages/dart_tui) and is also its
+largest example app.
 
 ## All keys
 
@@ -160,10 +159,17 @@ you run it.
 
 ## Develop
 
+The source lives in
+[apps/pubgrade](https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade)
+in the dart_tui repository. In that checkout, `pubspec_overrides.yaml` makes
+pubgrade use the local dart_tui instead of the one on pub.dev, and
+`tool/pty_test.py` runs the terminal tests. Both are left out of the pub.dev
+package.
+
 ```sh
 dart pub get
 dart test                  # includes the real `dart pub` against a local server
-python3 tool/pty_test.py   # in a pseudo-terminal; macOS and Linux
+python3 tool/pty_test.py   # in a pseudo-terminal; macOS and Linux (repository only)
 ```
 
 `DART_TUI_UPDATE_GOLDENS=1 dart test test/tui_test.dart` updates the screens in
