@@ -196,15 +196,23 @@ export default function HomePage() {
               puts your files back.
             </p>
             <p className="mt-4 leading-relaxed text-muted-foreground">
-              pubgrade is built with dart_tui and is part of its repository. It
-              is not on pub.dev, and its name can still change.{" "}
+              pubgrade is built with dart_tui and is part of its repository.{" "}
+              <a
+                href="https://pub.dev/packages/pubgrade"
+                target="_blank"
+                rel="noreferrer"
+                className={link}
+              >
+                Install it from pub.dev
+              </a>
+              ,{" "}
               <a
                 href={`${siteConfig.github}/tree/main/apps/pubgrade`}
                 target="_blank"
                 rel="noreferrer"
                 className={link}
               >
-                Try it or read the source
+                read the source
               </a>
               , or see{" "}
               <Link href="/made-with" className={link}>

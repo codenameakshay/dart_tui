@@ -1,9 +1,16 @@
+# To publish, export this folder to a place outside the repository, and delete
+# pubspec_overrides.yaml there. Inside it, the root .pubignore hides apps/.
 name: pubgrade
 description: Interactive dependency upgrader for Dart and Flutter projects. Pick packages, preview the pubspec diff, apply, test, and roll back when something breaks.
 version: 0.1.0
 repository: https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade
-# Remove this line to publish, after dart_tui below is a hosted dependency.
-publish_to: none
+issue_tracker: https://github.com/codenameakshay/dart_tui/issues
+topics:
+  - cli
+  - dependencies
+  - pub
+  - terminal
+  - tui
 
 environment:
   sdk: ">=3.5.0 <4.0.0"
@@ -12,10 +19,7 @@ executables:
   pubgrade: pubgrade
 
 dependencies:
-  # Becomes `dart_tui: ^3.6.0` (the first release with renderMarkdown) when this
-  # package is published.
-  dart_tui:
-    path: ../..
+  dart_tui: ^3.7.0
   path: ^1.9.0
   pub_semver: ^2.1.4
   yaml: ^3.1.2

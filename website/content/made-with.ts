@@ -13,6 +13,7 @@ export const projects: Project[] = [
     name: "pubgrade",
     what: "Upgrades the packages of a Dart or Flutter project: read what changed, apply it, run the tests, and roll back when they fail.",
     links: [
+      { label: "pub.dev", href: "https://pub.dev/packages/pubgrade" },
       {
         label: "Source",
         href: "https://github.com/codenameakshay/dart_tui/tree/main/apps/pubgrade",

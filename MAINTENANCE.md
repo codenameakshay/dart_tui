@@ -1,8 +1,7 @@
 # Maintenance
 
 This page says how dart_tui is maintained. It describes what the repository
-shows on 23 December 2026, at version 3.7.0. A **TODO** marks a promise that only
-the maintainer can make.
+shows on 28 December 2026, at version 3.7.0, and what the maintainer promises.
 
 ## Versions
 
@@ -28,7 +27,8 @@ its own.
 - Work on the package itself needs Dart 3.11 or later. See the
   [README](README.md#prerequisites).
 
-TODO (maintainer): say which kind of release can raise the lowest Dart version.
+Only a minor or a major release can raise the lowest Dart version. A patch
+release never does.
 
 ## Platforms
 
@@ -91,8 +91,7 @@ own.
 So far, every fix has shipped in a new version. The repository has no
 maintenance branches for older major versions.
 
-TODO (maintainer): say how long an older major version gets fixes, or that only
-the latest version does.
+Only the latest major version gets fixes. Today that is 3.x.
 
 ## Questions and bugs
 
@@ -100,14 +99,10 @@ Use [GitHub issues](https://github.com/codenameakshay/dart_tui/issues). Eight
 issues were opened up to 22 December 2026, and all eight are closed. They took
 between 1 and 83 days to close. This is a record, not a promise.
 
-TODO (maintainer): say how soon a new issue gets a first reply.
+A new issue gets a first reply within 7 days.
 
 ## Security reports
 
-There is no private way to report a security problem yet. The repository has no
-`SECURITY.md`, and GitHub's private vulnerability reporting is off. GitHub issues
-are public.
-
-TODO (maintainer): turn on
-[private vulnerability reporting](https://docs.github.com/en/code-security/security-advisories/working-with-repository-security-advisories/configuring-private-vulnerability-reporting-for-a-repository)
-or add a security contact, then link it here with a response time.
+Do not open a public issue for a security problem.
+[Report it privately on GitHub](https://github.com/codenameakshay/dart_tui/security/advisories/new).
+You need a GitHub account. A report gets a first reply within 7 days.

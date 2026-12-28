@@ -1,0 +1,4 @@
+# In the repository, build and test with the dart_tui next to it. Not published.
+dependency_overrides:
+  dart_tui:
+    path: ../..

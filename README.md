@@ -46,10 +46,10 @@ Next: [what `create` can make](https://dart-tui.vercel.app/guides/get-started), 
 
 ![pubgrade: read a changelog, apply a breaking upgrade, see the tests fail, and roll back](https://dart-tui.vercel.app/gifs/pubgrade.gif)
 
-It is not on pub.dev, and its name can still change. To try it:
+To try it:
 
 ```bash
-dart pub global activate --source git https://github.com/codenameakshay/dart_tui --git-path apps/pubgrade
+dart pub global activate pubgrade
 pubgrade --safe --dry-run    # in a folder with a pubspec.yaml: shows the diff, changes nothing
 ```
 

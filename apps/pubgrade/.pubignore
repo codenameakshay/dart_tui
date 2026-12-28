@@ -1,0 +1,5 @@
+pubspec.lock
+pubspec_overrides.yaml
+# Recording scripts and terminal tests; they need the repository.
+tape/
+tool/
