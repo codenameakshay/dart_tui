@@ -259,6 +259,12 @@ class CliRunner<T> extends CommandRunner<T> {
   /// [UsageException], with a one-line error, "did you mean" suggestions and
   /// the command's usage on stderr; 70 for any other error, with a one-line
   /// error (and the stack trace with `--verbose`) on stderr.
+  ///
+  /// When the reader of a pipe goes away, as in `my_app | head`, Dart ends the
+  /// program at its next write to stdout, with a stack trace and exit code 255.
+  /// For work that must not stop halfway, call `stdout.done.ignore()` and
+  /// `stderr.done.ignore()` before this. The output is then lost, but the
+  /// command runs on, so do not do it in a command that prints forever.
   Future<Never> runAndExit(Iterable<String> args) async {
     if (_completing(args)) {
       await _printCompletions(args.skip(1).toList());
