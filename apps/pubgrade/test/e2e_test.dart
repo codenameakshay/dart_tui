@@ -71,6 +71,24 @@ void main() {
     return jsonDecode(result.stdout as String) as Map<String, Object?>;
   }
 
+  test('a closed pipe does not end the app, or an upgrade halfway', () async {
+    final root = await project({'pubspec.yaml': pubspec});
+    // `:` reads nothing and exits, as `head` does when it has enough.
+    Future<ProcessResult> closed(String args) => run(root, 'sh',
+        ['-c', '{ sleep 0.2; "$app" $args; echo "exit \$?" >&2; } | :']);
+
+    final report = await closed('');
+    expect(report.stderr, endsWith('exit 0\n'));
+    expect(report.stderr, isNot(contains('Exception')));
+
+    final upgraded = await closed('--safe');
+    expect(upgraded.stderr, endsWith('exit 0\n'));
+    expect(upgraded.stderr, isNot(contains('Exception')));
+    expect(
+        File(p.join(root, 'pubspec.yaml')).readAsStringSync(), isNot(pubspec));
+    expect(Backup.findFor(root), isNull);
+  }, testOn: '!windows');
+
   test('--safe upgrades, installs and tests', () async {
     final root = await project({
       'pubspec.yaml': pubspec,
