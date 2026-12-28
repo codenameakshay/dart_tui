@@ -15,6 +15,7 @@ See the diff first. This changes nothing:
 
 ```console
 $ pubgrade --safe --dry-run
+✓ Looking for newer versions (0.4s)
 --- a/pubspec.yaml
 +++ b/pubspec.yaml
 @@ -3,6 +3,6 @@
