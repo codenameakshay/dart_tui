@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.7.1 - 2026-12-28
+
+Only text changes. The code of the library is the same as in 3.7.0.
+
+- The README gives the install command of
+  [pubgrade](https://pub.dev/packages/pubgrade), which is on pub.dev now.
+- The docs of `CliRunner.runAndExit` say what happens when the reader of a pipe
+  goes away, as in `my_app | head`, and how to finish the work anyway.
+- `MAINTENANCE.md` says how to report a security problem in private, and how soon
+  a report or an issue gets a reply.
+
 ## 3.7.0 - 2026-12-23
 
 Fixes for the first hour with dart_tui, and documentation for all of it. Every

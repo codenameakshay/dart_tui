@@ -1,7 +1,7 @@
 # Maintenance
 
 This page says how dart_tui is maintained. It describes what the repository
-shows on 28 December 2026, at version 3.7.0, and what the maintainer promises.
+shows on 28 December 2026, at version 3.7.1, and what the maintainer promises.
 
 ## Versions
 
@@ -81,8 +81,9 @@ There is no fixed schedule. These are the dates on pub.dev:
 | 3.3.0 | 26 November | 7 |
 | 3.6.0 | 23 December | 27 |
 | 3.7.0 | 23 December | 0 |
+| 3.7.1 | 28 December | 5 |
 
-That is 14 releases in nine months. The gaps ran from the same day to 78 days.
+That is 15 releases in nine months. The gaps ran from the same day to 78 days.
 Versions 3.4.0 and 3.5.0 are in the git history, but were not published on their
 own.
 

@@ -2,7 +2,7 @@ name: dart_tui
 description: >-
   Build terminal programs in Dart: scripts with prompts, command-line tools and
   full-screen apps, with forms, themes, charts, markdown, hot reload and a test harness.
-version: 3.7.0
+version: 3.7.1
 homepage: https://github.com/codenameakshay/dart_tui
 repository: https://github.com/codenameakshay/dart_tui
 issue_tracker: https://github.com/codenameakshay/dart_tui/issues
